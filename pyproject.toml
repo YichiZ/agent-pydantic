@@ -24,4 +24,4 @@ dev = [
 testpaths = ["agents"]
 pythonpath = ["."]
 addopts = "-m 'not e2e'"  # stay offline by default; `uv run pytest -m e2e` runs the live tests
-markers = ["e2e: live runs against the real model; need ANTHROPIC_API_KEY"]
+markers = ["e2e: live runs against the real model; each needs its agent's credentials (ANTHROPIC_API_KEY, or the Codex login) and skips without them"]
