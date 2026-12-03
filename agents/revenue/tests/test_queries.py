@@ -324,3 +324,17 @@ def test_no_visibility_wall(world):
     ctx = Ctx(world, BOT)  # scope none, yet reads any account
     assert get_account(ctx, GLOBEX)['opportunities'][0]['id'] == GLOBEX_DEAL
     assert ids(list_items(ctx, GLOBEX)) == [GLOBEX_ORDER]
+
+
+# Review fixes.
+
+def test_mine_by_account_team_leaves_out_a_membership_that_starts_after_now(world):
+    world.execute("INSERT INTO account_team (id, account_id, role, since, user_id) "
+                  "VALUES ('at_future', ?, 'Account Manager', '2026-10-15', ?)", (ACME, CAROL))
+    assert ACME not in accounts_in_scope(Ctx(world, CAROL), 'mine')
+
+
+def test_since_with_an_offset_sqlite_cannot_read_still_filters(world):
+    # An offset with seconds parses in Python but not in SQLite's julianday, which would silently match nothing.
+    assert ids(list_items(Ctx(world, ALICE), ACME, since='2026-09-12T00:00:00+05:30:15')) == \
+        ids(list_items(Ctx(world, ALICE), ACME, since='2026-09-12T00:00:00+05:30'))

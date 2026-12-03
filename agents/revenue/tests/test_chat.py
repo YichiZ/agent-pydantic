@@ -3,6 +3,7 @@ import sqlite3
 from collections.abc import Iterator
 
 import pytest
+from pydantic_ai.exceptions import UserError
 from pydantic_ai.messages import ModelRequest, ToolReturnPart, UserPromptPart
 from pydantic_ai.models.function import FunctionModel
 
@@ -111,3 +112,67 @@ def test_chat_reads_the_env_file_before_it_starts_tracing(world_file, monkeypatc
     typed(monkeypatch)
     assert chat(Script(), '--as', ALICE) == 0
     assert order == ['env', 'trace']
+
+
+# Failures that are not the model's: reported on stderr, never a traceback.
+
+def no_login(messages, info):
+    raise UserError('No Codex CLI credentials found')
+
+
+def test_ask_reports_a_model_that_cannot_start_and_returns_1(world_file, capsys):
+    with agent.override(model=FunctionModel(no_login)):
+        assert cli.main(['ask', 'Where is the Acme pilot?', '--as', ALICE]) == 1
+    assert 'UserError: No Codex CLI credentials found' in capsys.readouterr().err
+
+
+def test_ask_reports_a_run_over_the_request_limit_and_returns_1(world_file, capsys):
+    with agent.override(model=FunctionModel(Script(*[('list_accounts', {})] * MAX_REQUESTS))):
+        assert cli.main(['ask', 'Loop.', '--as', ALICE]) == 1
+    assert f'request_limit of {MAX_REQUESTS}' in capsys.readouterr().err
+
+
+def test_chat_ends_with_1_when_the_model_cannot_start(world_file, monkeypatch, capsys):
+    typed(monkeypatch, 'Where is the Acme pilot?', 'Again?')
+    with agent.override(model=FunctionModel(no_login)):
+        assert cli.main(['chat', '--as', ALICE]) == 1
+    assert capsys.readouterr().err.count('No Codex CLI credentials found') == 1  # it did not go on to 'Again?'
+
+
+def test_a_database_error_in_a_chat_turn_is_reported_and_the_chat_goes_on(world_file, monkeypatch, capsys):
+    conn = data.connect(world_file, read_only=False)
+    conn.execute("UPDATE activities SET fields = '{bad'")
+    conn.commit()
+    conn.close()
+    script = Script(('list_items', {'account_id': ACME, 'kinds': ['activity']}))
+    typed(monkeypatch, 'What was logged?', 'Again?')
+    assert chat(script, '--as', ALICE) == 0
+    captured = capsys.readouterr()
+    assert 'OperationalError' in captured.err and 'The records do not say.' in captured.out
+
+
+def test_ctrl_c_during_a_turn_drops_the_turn_and_the_chat_goes_on(world_file, monkeypatch, capsys):
+    interrupted = []
+
+    def model(messages, info):
+        if not interrupted:
+            interrupted.append(True)
+            raise KeyboardInterrupt
+        return Script()(messages, info)
+
+    typed(monkeypatch, 'Slow one.', 'Again?')
+    with agent.override(model=FunctionModel(model)):
+        assert cli.main(['chat', '--as', ALICE]) == 0
+    captured = capsys.readouterr()
+    assert 'interrupted' in captured.err and 'The records do not say.' in captured.out
+
+
+@pytest.mark.parametrize('command', [['ask', 'Where?'], ['chat']])
+def test_a_file_that_is_not_a_world_database_returns_2(tmp_path, monkeypatch, capsys, command):
+    path = tmp_path / 'world.sqlite'
+    path.write_text('not a database')
+    monkeypatch.setattr(data, 'WORLD_DB', path)
+    monkeypatch.setattr(cli, 'load_dotenv', lambda: None)
+    monkeypatch.setattr(cli, 'trace_to_logfire', lambda: None)
+    assert cli.main([*command, '--as', ALICE]) == 2
+    assert 'cannot read the world database' in capsys.readouterr().err

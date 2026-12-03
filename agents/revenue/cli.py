@@ -1,13 +1,14 @@
 """The revenue agent's commands: `python -m agents revenue <command> [args...]`."""
 import argparse
 import asyncio
+import sqlite3
 import sys
 import time
 from collections.abc import Callable, Sequence
 
 import logfire
 from dotenv import load_dotenv
-from pydantic_ai.exceptions import AgentRunError
+from pydantic_ai.exceptions import AgentRunError, UserError
 from pydantic_ai.messages import ModelMessage, ModelResponse, ToolCallPart, ToolReturnPart
 
 from agents.revenue import data
@@ -16,6 +17,9 @@ from agents.revenue.queries import Ctx
 
 PROMPT = 'revenue ➤ '
 EXIT_WORDS = frozenset({'exit', 'quit', '/exit', '/quit'})
+# What a run can fail with that is not a bug here: the request limit or a model or provider failure; no login, no
+# key or an unknown model; a world database that cannot be read.
+RUN_ERRORS = (AgentRunError, UserError, sqlite3.Error)
 
 
 def load_data(args: Sequence[str]) -> int:
@@ -56,8 +60,8 @@ def ask(args: Sequence[str]) -> int:
         return 2
     try:
         result = asyncio.run(run_ask(options.question, ctx, model=options.model))
-    except AgentRunError as error:  # the request limit, a model or provider failure
-        print(f'error: {type(error).__name__}: {error}', file=sys.stderr)
+    except RUN_ERRORS as error:
+        print(_failure(error), file=sys.stderr)
         return 1
     finally:
         ctx.db.close()
@@ -79,8 +83,14 @@ def chat(args: Sequence[str]) -> int:
             while (question := _next_question()) is not None:
                 try:
                     result = runner.run(run_ask(question, ctx, model=options.model, message_history=messages))
-                except AgentRunError as error:  # the turn is dropped: the next one sees only the turns that answered
-                    print(f'error: {type(error).__name__}: {error}', file=sys.stderr)
+                except UserError as error:  # no login, no key, an unknown model: every later turn would fail too
+                    print(_failure(error), file=sys.stderr)
+                    return 1
+                except (AgentRunError, sqlite3.Error) as error:  # the turn is dropped: the next sees only the
+                    print(_failure(error), file=sys.stderr)       # turns that answered
+                    continue
+                except KeyboardInterrupt:
+                    print('interrupted; that turn is dropped', file=sys.stderr)
                     continue
                 messages = result.messages
                 print('\n'.join(['', *answer_lines(result), '']))
@@ -112,12 +122,23 @@ def _world_as(who: str) -> Ctx | None:
     load_dotenv()  # provider keys and LOGFIRE_TOKEN from .env, found by walking up from this file; real env vars win
     trace_to_logfire()
     conn = data.connect(data.WORLD_DB)
-    user = conn.execute('SELECT id FROM users WHERE id = :who OR lower(email) = lower(:who)', {'who': who}).fetchone()
+    try:
+        user = conn.execute('SELECT id FROM users WHERE id = :who OR lower(email) = lower(:who)',
+                            {'who': who}).fetchone()
+    except sqlite3.Error as error:  # not a database, or not one that load-data built
+        conn.close()
+        print(f'error: cannot read the world database at {data.WORLD_DB} ({error}); rebuild it with: '
+              f'{data.LOAD_COMMAND}', file=sys.stderr)
+        return None
     if user is None:
         conn.close()
         print(f'error: no user with id or email {who!r}', file=sys.stderr)
         return None
     return Ctx(conn, user['id'])
+
+
+def _failure(error: Exception) -> str:
+    return f'error: {type(error).__name__}: {error}'
 
 
 def _parser(command: str, description: str) -> argparse.ArgumentParser:

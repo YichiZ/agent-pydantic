@@ -21,7 +21,7 @@ __all__ = ('MAX_REQUESTS', 'MODEL', 'OUTPUT_TOOL', 'AskResult', 'Deps', 'TOOLS',
 
 MODEL = 'openai-codex:gpt-6.1-terra'
 MAX_REQUESTS = 40
-RETRIES = 3  # refusals a run may take per tool, and rejected answers, before it fails
+RETRIES = 3  # refusals in a row a run may take per tool, and rejected answers, before it fails
 OUTPUT_TOOL = 'final_result'
 MINE = {'owner': 'accounts you own', 'account_team': 'accounts whose account team you are on now',
         'reports': 'accounts owned by the people who report to you', 'sourced': 'accounts of opportunities you sourced',

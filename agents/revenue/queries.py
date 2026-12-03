@@ -64,6 +64,7 @@ def _available(column: str) -> str:
 MINE_SQL = {
     'owner': 'SELECT id FROM accounts WHERE owner_id = :user',
     'account_team': ("SELECT account_id FROM account_team WHERE user_id = :user "
+                     f"AND (since IS NULL OR since = '' OR {_visible('since')}) "
                      f"AND (until IS NULL OR until = '' OR NOT {_visible('until')})"),
     'reports': 'SELECT a.id FROM accounts a JOIN users u ON u.id = a.owner_id WHERE u.manager_id = :user',
     'sourced': 'SELECT account_id FROM opportunities WHERE sourced_by_id = :user',
@@ -346,11 +347,13 @@ def _kinds(kinds: Sequence[str] | None) -> list[str]:
 
 
 def _since(ctx: Ctx, since: str | None) -> str | None:
-    """`since` as an ISO time with an offset; a bare date or a time without one takes now's offset."""
+    """`since` as an ISO time in now's offset; a bare date or a time without an offset is read in it."""
     if since is None:
         return None
     try:
         moment = datetime.fromisoformat(since)
     except ValueError as error:
         raise ValueError(f'since must be an ISO date or time such as 2026-09-01, got {since!r}') from error
-    return (moment if moment.tzinfo else moment.replace(tzinfo=datetime.fromisoformat(ctx.now).tzinfo)).isoformat()
+    zone = datetime.fromisoformat(ctx.now).tzinfo
+    # In now's offset, as SQLite cannot read every offset Python can (one with seconds, say).
+    return (moment.astimezone(zone) if moment.tzinfo else moment.replace(tzinfo=zone)).isoformat()
