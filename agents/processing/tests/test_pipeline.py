@@ -183,3 +183,18 @@ def test_a_failed_attempt_and_its_retry_are_separate_job_rows(base_url: str) -> 
                             "WHERE task_id = 'task-x' ORDER BY attempt").fetchall()
     assert [tuple(row.values()) for row in rows] == [
         (1, 'failed', "TimeoutError('model')", True), (2, 'succeeded', None, False)]
+
+
+def test_a_bad_mail_is_set_aside_and_the_mails_after_it_are_stored(base_url: str) -> None:
+    inbox = Path(os.environ['GMAIL_INBOX_DIR'])
+    inbox.mkdir(parents=True, exist_ok=True)
+    (inbox / 'a_bad_json.json').write_text('{not json')
+    (inbox / 'b_unsafe_id.json').write_text('{"id": "../escape"}')
+    (inbox / 'c_good.json').write_text('{"id": "msg_after_bad", "from": "nobody@example.com", "body": "hello"}')
+
+    poll_gmail.delay()
+
+    wait_for(lambda: not list(inbox.glob('*.json')))
+    assert sorted(p.name for p in (inbox / 'bad').glob('*.json')) == ['a_bad_json.json', 'b_unsafe_id.json']
+    assert (inbox / 'read' / 'c_good.json').exists()
+    assert (Path(os.environ['RAW_DIR']) / 'gmail' / 'msg_after_bad.json').exists()

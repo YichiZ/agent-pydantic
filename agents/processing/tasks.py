@@ -8,6 +8,7 @@ signals below mark it running, then succeeded or failed. A task about one event 
 """
 
 import json
+import logging
 import os
 import uuid
 from pathlib import Path
@@ -20,6 +21,8 @@ from celery.signals import task_postrun, task_prerun, worker_process_init
 from agents.processing import db
 from agents.processing.agent import Deps, resolve
 from agents.processing.celery_app import app
+
+log = logging.getLogger(__name__)
 
 
 @worker_process_init.connect
@@ -80,13 +83,22 @@ def job_finished(task_id: str, task: Task, retval: Any, state: str, **_: Any) ->
 @app.task
 def poll_gmail() -> int:
     """Local stand-in for the Gmail API: each `*.json` in GMAIL_INBOX_DIR is one unread mail with an "id".
-    Stores each, then marks it read by moving it to `read/`."""
+    Stores each, then marks it read by moving it to `read/`. A mail that is not JSON with a safe string "id" is
+    moved to `bad/`, so it cannot block the mails after it. Other errors (database, Redis) still fail the poll."""
     inbox = Path(os.environ.get('GMAIL_INBOX_DIR', 'gmail_inbox'))
     (inbox / 'read').mkdir(parents=True, exist_ok=True)
+    (inbox / 'bad').mkdir(exist_ok=True)
     mails = sorted(inbox.glob('*.json'))
     with db.connect() as conn:
         for path in mails:
             body = path.read_bytes()
-            store_and_enqueue(conn, 'gmail', json.loads(body)['id'], body)
+            try:
+                source_id = json.loads(body)['id']
+                db.raw_key('gmail', source_id)
+            except (ValueError, KeyError, TypeError):  # bad JSON, no "id", or an unsafe id
+                log.warning('mail %s has no usable id; moved to bad/', path.name)
+                path.replace(inbox / 'bad' / path.name)
+                continue
+            store_and_enqueue(conn, 'gmail', source_id, body)
             path.replace(inbox / 'read' / path.name)
     return len(mails)
