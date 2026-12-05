@@ -1,0 +1,8 @@
+{
+ "id": "msg_b04",
+ "from": "assistant@duarte-household.example",
+ "to": "office@summit-auto-home.example",
+ "subject": "Home policy documents",
+ "date": "2026-12-02T12:45:00Z",
+ "body": "Hello, I manage paperwork for Elena Duarte. Could you send a copy of her current home policy declarations page?\n\nRegards,\nJordan, assistant to Elena Duarte"
+}

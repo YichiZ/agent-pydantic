@@ -1,0 +1,8 @@
+{
+ "id": "msg_b01",
+ "from": "dana.whitlock@example.com",
+ "to": "office@harbor-line.example",
+ "subject": "Updated mailing address",
+ "date": "2026-12-02T08:15:00Z",
+ "body": "Hello, I moved last month. Please update my mailing address to 42 Bayview Road.\n\nThanks,\nDana Whitlock"
+}

@@ -1,0 +1,10 @@
+{
+ "id": "call_b01",
+ "type": "call.transcript.completed",
+ "createdAt": "2026-12-02T09:05:10Z",
+ "data": {
+  "from": "+15550111002",
+  "to": "+15550100100",
+  "transcript": "Agent: Harbor Line Insurance. Caller: Morning, it's Marcus. We're starting a new job site next week and I need a certificate of insurance sent to the general contractor."
+ }
+}

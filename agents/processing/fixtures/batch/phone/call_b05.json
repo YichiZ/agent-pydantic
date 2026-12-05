@@ -1,0 +1,10 @@
+{
+ "id": "call_b05",
+ "type": "call.transcript.completed",
+ "createdAt": "2026-12-02T15:31:40Z",
+ "data": {
+  "from": "+15550122002",
+  "to": "+15550100200",
+  "transcript": "Agent: Cedar Ridge Insurance. Caller: Hi, this is Anna, Tomasz's wife, on his phone. He asked me to check whether the hail damage on the farm shed is covered."
+ }
+}

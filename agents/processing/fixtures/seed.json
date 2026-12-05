@@ -1,0 +1,15 @@
+{
+  "tenants": [
+    {"id": "t_harbor", "name": "Harbor Line Insurance", "telephone": "+15550100100"},
+    {"id": "t_cedar", "name": "Cedar Ridge Insurance", "telephone": "+15550100200"},
+    {"id": "t_summit", "name": "Summit Auto and Home", "telephone": "+15550100300"}
+  ],
+  "clients": [
+    {"id": "c_1001", "tenant_id": "t_harbor", "name": "Dana Whitlock", "telephone": "+15550111001", "email": "dana.whitlock@example.com"},
+    {"id": "c_1002", "tenant_id": "t_harbor", "name": "Marcus Oyelaran", "telephone": "+15550111002", "email": "marcus@oyelaran-builders.example"},
+    {"id": "c_2001", "tenant_id": "t_cedar", "name": "Priya Ramanathan", "telephone": "+15550122001", "email": "priya.r@example.org"},
+    {"id": "c_2002", "tenant_id": "t_cedar", "name": "Tomasz Kowalczyk", "telephone": "+15550122002", "email": "tk@kowalczyk-farms.example"},
+    {"id": "c_3001", "tenant_id": "t_summit", "name": "Elena Duarte", "telephone": "+15550133001", "email": "elena.duarte@example.net"},
+    {"id": "c_3002", "tenant_id": "t_summit", "name": "Dana Whitmore", "telephone": "+15550133002", "email": "dana.whitmore@example.net"}
+  ]
+}

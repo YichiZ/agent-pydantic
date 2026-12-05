@@ -1,0 +1,10 @@
+{
+ "id": "call_b02",
+ "type": "call.transcript.completed",
+ "createdAt": "2026-12-02T10:12:33Z",
+ "data": {
+  "from": "+15550187340",
+  "to": "+15550100300",
+  "transcript": "Agent: Summit Auto and Home. Caller: Hi, this is Dana Whitmore. Someone backed into my car in a parking lot and I want to open a claim. I'm on my work phone."
+ }
+}
