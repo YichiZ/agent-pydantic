@@ -93,17 +93,13 @@ events appear and resolve.
 If the worker has no `ANTHROPIC_API_KEY`, each task fails and its row stays `working`: `on_failure` (marking it
 `failed`) is not built yet. The worker log shows the error.
 
-### Screenshots
+### Screenshot
 
-From a run on 2026-12-05: the three phone fixtures sent as signed webhooks and the two Gmail fixtures polled, on a
-worker with the scripted model (no LLM) slowed to 1.5 seconds a step so the page shows each stage.
+The status page after the three phone fixtures and the two Gmail fixtures were processed, with the changed-phone call
+opened to show the agent's evidence and the raw event. Taken on 2026-12-05 with the scripted model, before phone
+events were renamed from `quo`.
 
-| | |
-|---|---|
-| Before any event | ![Empty status page](docs/screenshots/1-empty.jpg) |
-| Calls arriving: one `done`, one `working`, one `new` | ![Events in progress](docs/screenshots/2-in-progress.jpg) |
-| Calls resolved, spam `unmatched`, mail arriving | ![Events resolving](docs/screenshots/3-resolving.jpg) |
-| All five finished; the changed-phone call opened, with the evidence and raw event | ![Events done, one opened](docs/screenshots/4-done-with-detail.jpg) |
+![Status page with five finished events, one opened](docs/status-page.jpg)
 
 ## Problem
 
