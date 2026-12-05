@@ -6,28 +6,53 @@ Celery workers on a Redis queue run the agent, so throughput scales by adding wo
 
 ## Status
 
-The happy path is built and tested end to end; the failure paths are designed below but not built yet.
+The happy path is built and tested end to end. The failure paths are designed below but most are not built yet;
+each section says which parts are built.
 
-- Built: ingest (signed phone webhook, `GET /api/events`), `poll_gmail` on a local stand-in inbox, `resolve_tenant` on
-  Celery workers (claim, agent, result), the agent with its two lookup tools and output validator, the schema, seed
-  data and synthetic fixtures, and a status page in `web/` (Vite, vanilla TypeScript).
-- Verified: `uv run pytest -m services agents/processing` runs the whole pipeline on real Redis and Postgres, a real
-  HTTP server and a real Celery worker, with the model scripted (no LLM): a signed phone webhook, and two mails through
-  `poll_gmail`, each end `done` with the right tenant, read back through `/api/events`. Offline tests cover the
-  signature check, the raw key, the agent on every fixture and the output validator. The live test
-  (`-m e2e`) is written but has not been run.
-- Not built yet (designed below): `sweep`, retries with backoff and `on_failure` marking `failed`, auth on the status
-  page, and tests for duplicates, bad signatures and spam. Until `sweep` exists, an event whose task crashes stays
-  `working`, and one whose enqueue fails after the row is written stays `new`. The `jobs` table shows which case
-  it is.
+Built:
+
+- Ingest: signed phone webhook (`POST /webhooks/phone`), and `GET /api/events` / `GET /api/events/{id}` for the
+  status page.
+- `poll_gmail` on a local stand-in inbox (a folder of JSON mails). A mail without a usable id is moved to `bad/`
+  instead of blocking the mails after it.
+- `resolve_tenant` on Celery workers: claim the row, run the agent, write the result.
+- The agent: two read-only lookup tools and an output validator.
+- The `jobs` table: one row per attempt of every Celery task, so a stuck event shows where it got stuck.
+- The schema, seed data, synthetic fixtures, and a status page in `web/` (Vite, vanilla TypeScript).
+
+Verified:
+
+- `uv run pytest -m services agents/processing` (4 tests) runs the pipeline on real Redis and Postgres, a real HTTP
+  server and a real Celery worker, with the model scripted (no LLM): a signed phone webhook and two mails end `done`
+  with the right tenant and a `succeeded` job; a failed attempt and its retry are separate job rows; a bad mail goes
+  to `bad/` and the mail after it is still stored.
+- Offline tests cover the signature check, the raw key, the agent on every fixture (scripted model) and the output
+  validator.
+- By hand with the real model (Sonnet 5.5): the 10 events in `fixtures/batch/` (5 calls, 5 mails, each with a known
+  answer in `expected.json`) all got the right tenant or no tenant, 3 to 5 seconds each, on 2026-12-05. Cost was
+  not measured.
+- The live test (`-m e2e`) is written but has not been run.
+
+Not built yet (designed below): the `sweep` task, retries with backoff, marking events `failed`, auth on the status
+page, filters and trace links on the page, and Flower.
+
+Known gaps until then:
+
+- A task that fails (for example, no API key) leaves its event `working`; its job row says `failed` with the error.
+- If a worker process dies mid-task, Celery requeues the task at once, but the claim refuses it because the row's
+  `started_at` is fresh, so the event stays `working` until `sweep` exists.
+- If enqueueing fails after the row is written, ingest answers 503, and the provider's retry is answered as a
+  duplicate without enqueueing. The event stays `new` until `sweep` exists; its `jobs` row stays `queued`.
+- A duplicate event with a different body overwrites the stored raw file.
+- `docker-compose.yml` publishes Redis and Postgres on all network interfaces, with no Redis password and the
+  Postgres password `processing`. Use it only on a trusted network.
 
 Differences from the design below, and why:
 
 - `tenants` and `clients` have a `name` column: `find_clients_by_name` needs one.
 - `raw_path` holds the key relative to `RAW_DIR` (`phone/call_7f3a01.json`), so moving the folder or switching to S3
   does not rewrite rows.
-- The status page is a small Vite app over a JSON API (`/api/events`) instead of server-rendered HTML, and it has
-  no auth yet.
+- The status page is a small Vite app over a JSON API instead of server-rendered HTML.
 
 ## Setup
 
@@ -57,18 +82,19 @@ after, so it does not touch dev data.
 
 ## Run the happy path by hand
 
-The worker calls the real model, so this needs `ANTHROPIC_API_KEY` (in `.env`) and costs a few cents per event.
-Each command in its own terminal, from the repo root, after Setup:
+The worker calls the real model, so this needs `ANTHROPIC_API_KEY` in `.env` and costs a few cents per event. Run
+each of steps 1 to 3 in its own terminal, from the repo root, after Setup. Step 4 goes in a fourth terminal.
 
 ```bash
 # 1. Worker: prints "celery@... ready." and lists the tasks poll_gmail and resolve_tenant.
-uv run --env-file .env celery -A agents.processing worker --concurrency=2 -l info  # in a worktree: --env-file <main checkout>/.env
+#    In a worktree, pass the main checkout's .env: --env-file <main checkout>/.env
+uv run --env-file .env celery -A agents.processing worker --concurrency=2 -l info
 
 # 2. Ingest: logs "ingest on http://127.0.0.1:8000".
 PHONE_WEBHOOK_SECRET=dev-secret uv run python -m agents.processing.ingest
 
-# 3. Status page: open the URL Vite prints (http://localhost:5173). Empty table, all counts 0.
-cd agents/processing/web && npm run dev
+# 3. Status page: open http://localhost:5173. Empty table, all counts 0.
+npm --prefix agents/processing/web run dev
 
 # 4. Send a signed fixture call.
 F=agents/processing/fixtures/phone/call_new_phone.json
@@ -82,16 +108,21 @@ What you should see:
 2. The worker logs `Task agents.processing.tasks.resolve_tenant[...] received`, then `succeeded` a few seconds later.
 3. Within 2 seconds the page shows the event: `new` or `working`, then `done` with tenant `t_cedar`, client
    `c_2001`, and the agent's evidence (the caller gave her name from a phone number nobody knew). Click the row for
-   the full row and the raw event.
+   the full row, the raw event and its jobs.
 4. Sending the same curl again prints `"duplicate": true`; the page still has one row.
 
 The same through Gmail: copy `agents/processing/fixtures/gmail/*.json` into `gmail_inbox/`, then run the poll once
 with `uv run python -c "from agents.processing.tasks import poll_gmail; poll_gmail.delay()"` (or start
-`celery -A agents.processing beat` and wait up to 5 minutes). The files move to `gmail_inbox/read/` and two `gmail`
-events appear and resolve.
+`uv run celery -A agents.processing beat` and wait up to 5 minutes). The files move to `gmail_inbox/read/` and two
+`gmail` events appear and resolve. A file that is not JSON with a safe `"id"` moves to `gmail_inbox/bad/`.
 
-If the worker has no `ANTHROPIC_API_KEY`, each task fails and its row stays `working`: `on_failure` (marking it
-`failed`) is not built yet. The worker log shows the error.
+For a bigger run, send the 5 calls in `fixtures/batch/phone/` the same way and copy the 5 mails in
+`fixtures/batch/gmail/` into the inbox; `fixtures/batch/expected.json` has the right answer for each.
+
+If the worker has no `ANTHROPIC_API_KEY`, each task fails and its event stays `working` (see Known gaps). The worker
+log and the event's job row show the error.
+
+To look at the data directly: `psql postgresql://processing:processing@localhost:5432/processing`.
 
 ### Screenshot
 
@@ -123,7 +154,7 @@ Requirements:
 Phone ─webhook─▶ ingest API ─┐
                              ├─▶ 1. write raw JSON to raw/{source}/{source_id}.json
 Gmail API ◀── Celery Beat ───┘   2. INSERT events row (status='new')
-   (poll_gmail every 5 min)      3. resolve_tenant.delay(event_id) ──▶ Redis (broker)
+   (poll_gmail every 5 min)      3. INSERT jobs row (queued), send resolve_tenant ──▶ Redis (broker)
                                                                           │
                                          ┌─ Celery worker 1 ─┐            │
                                          ├─ Celery worker 2 ─┼◀───────────┘
@@ -133,7 +164,7 @@ Gmail API ◀── Celery Beat ───┘   2. INSERT events row (status='new
                                    Pydantic AI agent ── tools ──▶ Postgres (tenants, clients)
                                                   │
                                                   ▼
-                                   UPDATE events SET tenant_id, status
+                                   UPDATE events SET tenant_id, status; jobs row succeeded or failed
 ```
 
 This is a **work queue** (competing consumers): each task goes to exactly one worker. Pub/sub is not needed while
@@ -148,36 +179,37 @@ give each consumer its own queue; ingest does not change.
 2. **Tenant resolution** is slow and costs tokens. It runs on workers at whatever pace the workers and the LLM rate
    limit allow.
 
-Postgres is the source of truth. Redis only carries `event_id`s. The `sweep` task re-enqueues any event left `new`,
-or `working` past a timeout, so a crash between the `INSERT` and `.delay()`, or a message Redis lost, delays an event
-but does not lose it.
+Postgres is the source of truth. Redis only carries `event_id`s. The `sweep` task (designed, not built) re-enqueues
+any event left `new`, or `working` past a timeout, so a crash between the `INSERT` and the enqueue, or a message
+Redis lost, delays an event but does not lose it.
 
 ### Raw storage
 
-Raw events are files under `RAW_DIR` (default `raw/`), one per event, at `raw/{source}/{source_id}.json`. The key
-is fixed per event, so a retried webhook overwrites the same file instead of adding a second one. The `raw_path`
+Raw events are files under `RAW_DIR` (default `raw/`, gitignored), one per event, at
+`raw/{source}/{source_id}.json`. The key is fixed per event, so a retried webhook overwrites the same file instead of
+adding a second one. The `raw_path`
 column holds this path. Swapping the folder for S3 when deployed changes only the write and read of that one file.
 
 ## Components
 
-| Component | What it does | Runs as |
-|---|---|---|
-| `ingest` | HTTP endpoint for the phone webhook. Checks the signature, writes the raw file + `events`, then enqueues. Returns 2xx only after both writes. | Web service, 1–2 replicas, public URL |
-| `poll_gmail` | Celery periodic task. Fetches unread mail, same write path as the webhook, then marks each stored mail read. Retries with backoff (2s, 4s, 8s). | Scheduled by Celery Beat |
-| `sweep` | Celery periodic task, every 10 minutes. Re-enqueues events stuck in `new`, or in `working` past the timeout. | Scheduled by Celery Beat |
-| `resolve_tenant(event_id)` | Celery task. Claims the row, loads the raw event, runs the agent, writes `tenant_id` and `status`. | Celery workers, N replicas |
-| Agent | Pydantic AI agent. Reads the event, calls lookup tools, returns a structured match. | Inside the task |
-| Status page | `GET /api/events` on the ingest service, shown by the Vite app in `web/`. Each event's progress, read from Postgres. Auth not built yet. | Part of ingest, plus static files |
-| Flower | Celery's dashboard for queue length and worker health | 1 replica, internal only, behind auth |
-| Redis | Celery broker | Managed service |
-| Postgres | `tenants`, `clients`, `events` | Managed service |
-| Raw storage | Raw event JSON, one file per event | A folder; S3 when deployed |
+| Component | What it does | Runs as | Built |
+|---|---|---|---|
+| `ingest` | HTTP endpoint for the phone webhook. Checks the signature, writes the raw file + `events`, then enqueues. Returns 2xx only after both writes. Also serves the JSON API for the status page. | Web service, 1–2 replicas | Yes |
+| `poll_gmail` | Celery periodic task. Reads unread mail, same write path as the webhook, then marks each stored mail read. A bad mail goes to `bad/`. | Scheduled by Celery Beat | Yes, on a local folder; no retries |
+| `resolve_tenant(event_id)` | Celery task. Claims the row, loads the raw event, runs the agent, writes `tenant_id` and `status`. | Celery workers, N replicas | Yes |
+| Agent | Pydantic AI agent. Reads the event, calls lookup tools, returns a structured match. | Inside the task | Yes |
+| Status page | Vite app in `web/`, reading `GET /api/events` from ingest. Each event's progress, from Postgres. | Vite dev server locally | Yes, no auth |
+| `sweep` | Celery periodic task, every 10 minutes. Re-enqueues events stuck in `new`, or in `working` past the timeout. | Scheduled by Celery Beat | No |
+| Flower | Celery's dashboard for queue length and worker health | 1 replica, internal only | No (not installed) |
+| Redis | Celery broker | Managed service | Docker locally |
+| Postgres | `tenants`, `clients`, `events`, `jobs` | Managed service | Docker locally |
+| Raw storage | Raw event JSON, one file per event | A folder; S3 when deployed | Folder |
 
 ## Data model
 
 ```
-tenants  (id, telephone)
-clients  (id, tenant_id, telephone, email)
+tenants  (id, name, telephone)
+clients  (id, tenant_id, name, telephone, email)
 events   (id, source, source_id, raw_path, tenant_id NULL, client_id NULL, evidence NULL,
           status, attempts, error NULL, trace_id NULL, created_at, started_at NULL, finished_at NULL)
          UNIQUE (source, source_id)
@@ -236,19 +268,21 @@ Phase 2 queries read only Postgres: `SELECT * FROM events WHERE tenant_id = ?`. 
 
 A status page to watch each event, including each call analysis, move through the pipeline.
 
-**What it shows.** One row per event, newest first:
+**What it shows.** One row per event, newest first (the newest 200):
 
 | Column | From |
 |---|---|
-| Source and received time | `source`, `created_at` |
-| Status | `status`: new → working → done / unmatched / failed |
+| id, source, received time | `id`, `source`, `created_at` |
+| Status | `status`: new → working → done / unmatched (failed is not written yet) |
 | Tenant and client | `tenant_id`, `client_id` |
-| Why | `evidence` from the agent, or `error` on failure |
-| Attempts and duration | `attempts`, `finished_at - started_at` |
-| Links | Raw event file, the agent's Logfire trace (`trace_id`) |
+| Why | `evidence` from the agent, or `error` |
+| Attempts | `attempts` |
 
-Above the table: a count per status, so a backlog of `new` or a pile of `failed` shows at a glance. Filters by
-status, source and tenant. `unmatched` rows are the review queue for a person.
+Above the table: a count per status, so a backlog of `new` or a pile of `working` shows at a glance. Clicking a row
+shows the whole event as JSON: the row, the raw event and its jobs. `unmatched` rows are the review queue for a
+person.
+
+Not built yet: filters by status, source and tenant, the run's duration, and a link to the Logfire trace.
 
 **How progress gets there.** The worker writes it to the `events` row as it goes:
 
@@ -258,25 +292,26 @@ status, source and tenant. `unmatched` rows are the review queue for a person.
    it is finished, and the task exits. This stops a re-enqueued event from running twice.
 2. Agent run starts: `trace_id` from Logfire
 3. Task ends: `tenant_id`, `client_id`, `evidence`, `status='done'` or `'unmatched'`, `finished_at`
-4. Last retry fails: the task's `on_failure` handler sets `status='failed'` and `error`. Celery does not do this
-   on its own.
+4. Last retry fails (not built): an `on_failure` handler sets `status='failed'` and `error`. Celery does not do
+   this on its own. Today the event stays `working` and only its job row says `failed`.
 
 The page only reads Postgres. It never asks Celery or Redis, so it shows the same truth the Phase 2 queries use.
 
 **How it's built.** Two JSON routes on the ingest service, and a small Vite app (`web/`, vanilla TypeScript):
 
 - `GET /api/events`: the newest 200 events and a count per status
-- `GET /api/events/{id}`: one event, with the raw content and the agent's evidence
+- `GET /api/events/{id}`: one event, with the raw content, the agent's evidence and its jobs
 
 The page polls `/api/events` every 2 seconds; the Vite dev server proxies `/api` to ingest, so there is no CORS.
-No React, no WebSocket: one status change per event every few seconds does not need a push channel. Filters are
-not built yet.
+No React, no WebSocket: one status change per event every few seconds does not need a push channel. Vite's dev
+server is the only thing serving the page; there is no production build step wired up yet.
 
-Detail on the agent's steps (each tool call and model response) lives in Logfire; the page links to the trace instead
-of copying it.
+Detail on the agent's steps (each tool call and model response) lives in Logfire when `LOGFIRE_TOKEN` is set; the
+event's `trace_id` finds it.
 
-**Worker health** (queue length, which worker runs what, task failure rates) comes from **Flower**, Celery's own
-dashboard: `celery -A agents.processing flower`. The status page is about events; Flower is about workers.
+**Worker health** (queue length, which worker runs what, task failure rates) would come from **Flower**, Celery's
+own dashboard. It is not a dependency yet: `uv add flower`, then `uv run celery -A agents.processing flower`. The
+status page is about events; Flower is about workers.
 
 Add later, if needed: live step-by-step progress inside one agent run (stream tool calls to the page), and actions
 on the page (retry a failed event, assign a tenant to an unmatched one).
@@ -285,28 +320,34 @@ on the page (retry a failed event, assign a tenant to an unmatched one).
 
 Celery defaults favour speed over safety. Settings this design needs:
 
-| Setting | Why |
-|---|---|
-| `task_acks_late = True` | Ack after the task finishes, so a crash means a rerun, not a loss |
-| `task_reject_on_worker_lost = True` | Requeue when a worker process dies mid-task |
-| `broker_transport_options = {"visibility_timeout": 3600}` | Longer than the slowest agent run, or Redis hands the task to a second worker |
-| `autoretry_for=(...)`, `retry_backoff=True`, `max_retries=3` | Retry LLM and network errors; after the last retry, `on_failure` sets `status='failed'` |
-| `worker_prefetch_multiplier = 1` | Each worker takes one long task at a time instead of hoarding a batch |
-| One Beat process | Two Beat processes poll Gmail twice |
+| Setting | Why | Built |
+|---|---|---|
+| `task_acks_late = True` | Ack after the task finishes, so a crash means a rerun, not a loss | Yes |
+| `task_reject_on_worker_lost = True` | Requeue when a worker process dies mid-task | Yes |
+| `broker_transport_options = {"visibility_timeout": 3600}` | Longer than the slowest agent run, or Redis hands the task to a second worker | Yes |
+| `autoretry_for=(...)`, `retry_backoff=True`, `max_retries=3` | Retry LLM and network errors; after the last retry, `on_failure` sets `status='failed'` | No |
+| `worker_prefetch_multiplier = 1` | Each worker takes one long task at a time instead of hoarding a batch | Yes |
+| One Beat process | Two Beat processes poll Gmail twice | Run one by hand |
 
 Because a task can run more than once, `resolve_tenant` claims its row first (see "How progress gets there") and
 only sets `tenant_id` on it, which is safe to repeat.
 
 If a whole worker machine dies, Redis hands its unacked tasks to another worker only after the visibility timeout,
-one hour. That fits inside the 2-hour delay allowed. `sweep` covers the same case from the Postgres side.
+one hour. That fits inside the 2-hour delay allowed. `sweep` (not built) covers the same case from the Postgres
+side. The claim's timeout is also one hour, so a redelivered task can be refused; see Known gaps.
 
 ## Security
 
-- **Webhook**: ingest checks an HMAC-SHA256 signature of the body with a shared secret (`PHONE_WEBHOOK_SECRET`) and
-  rejects anything unsigned or wrong before writing. Match this to the phone provider's actual signing scheme when wiring the real
-  service.
-- **Status page and Flower** show client data. Both sit behind auth: basic auth from `STATUS_USER` and
-  `STATUS_PASSWORD` at least, SSO in front when deployed. Flower is never on the public internet.
+- **Webhook** (built): ingest checks an HMAC-SHA256 signature of the body with a shared secret
+  (`PHONE_WEBHOOK_SECRET`) and rejects anything unsigned or wrong before writing. Bodies over 1 MB are rejected. Match
+  this to the phone provider's actual signing scheme when wiring the real service.
+- **Raw file names** (built): an event id must be 1 to 128 letters, digits, `_` or `-`, so it cannot escape `RAW_DIR`.
+- **Status page and Flower** show client data. Today there is no auth: ingest binds `127.0.0.1` by default, so only
+  your machine can reach it. Before deploying, put both behind auth: basic auth at least, SSO in front when deployed.
+  Flower is never on the public internet.
+- **Event content is untrusted.** The agent's prompt marks the event as data and its tools are read-only, but the
+  output validator only checks that the tenant and client exist and belong together, not that a lookup returned
+  them.
 
 ## Scaling
 
@@ -322,27 +363,21 @@ one hour. That fits inside the 2-hour delay allowed. `sweep` covers the same cas
 
 ## Where it runs
 
-Locally, four processes, plus Flower if wanted (the exact commands are under "Run the happy path by hand"):
+Locally: Redis and Postgres in Docker, and three processes (worker, ingest, Vite), plus Beat if you want the Gmail
+poll on a schedule. The exact commands are under "Run the happy path by hand". Raw storage is a `raw/` folder, and
+Gmail and phone calls are JSON fixture files.
 
-```bash
-docker compose -f agents/processing/docker-compose.yml up -d
-celery -A agents.processing worker --concurrency=4
-celery -A agents.processing beat
-python -m agents.processing.ingest      # also serves /api/events for the status page in web/
-celery -A agents.processing flower      # optional: worker dashboard
-```
-
-Locally, raw storage is a `raw/` folder, Postgres runs in Docker, and Gmail and phone calls are JSON fixture files.
-
-Deployed (Railway, Render, ECS or Kubernetes), it is one Docker image run as several services:
+Deployed (Railway, Render, ECS or Kubernetes), it would be one Docker image run as several services. None of this is
+set up yet:
 
 | Service | Command | Replicas |
 |---|---|---|
-| ingest (and status page) | `python -m agents.processing.ingest` | 1–2 |
-| flower | `celery flower` | 1, internal only |
-| beat | `celery beat` | exactly 1 |
-| worker | `celery worker` | N |
-| Redis | managed | 1 |
+| ingest | `python -m agents.processing.ingest` | 1–2 |
+| worker | `celery -A agents.processing worker` | N |
+| beat | `celery -A agents.processing beat` | exactly 1 |
+| status page | static build of `web/`, or served by ingest | 1 |
+| flower | `celery -A agents.processing flower` | 1, internal only |
+| Redis, Postgres | managed | 1 each |
 
 ## Evals
 
@@ -382,6 +417,8 @@ Style references (not labels; names and numbers are redacted or unrelated):
 Check each dataset's page for exact folder names, counts and terms before use. Keep downloaded copies out of git.
 
 ### Running
+
+Not built yet. The 10-event batch in `fixtures/batch/` (see Status) is a hand-run smoke test, not this eval set.
 
 - Run through `pydantic_evals`. Per trial, record accuracy (right tenant, right `None`), time and cost, as the
   browser evals do.

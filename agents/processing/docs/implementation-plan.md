@@ -32,7 +32,7 @@ agents/processing/
   db.py                 schema, seed, claim statement, status-page queries
   ingest.py             webhook + JSON API (python -m agents.processing.ingest)
   web/                  Vite status page
-  tasks.py              poll_gmail, sweep, resolve_tenant
+  tasks.py              poll_gmail, resolve_tenant, job tracking (sweep comes in Phase 2)
   agent.py              Pydantic AI agent, tools, output validator
   docker-compose.yml    Redis + Postgres
   fixtures/             synthetic tenants, clients, phone events, Gmail mail
