@@ -1,0 +1,53 @@
+{
+  "_about": "Synthetic batch of 10 events with the answer each should get. Not used by tests.",
+  "phone/call_b01": {
+    "tenant_id": "t_harbor",
+    "client_id": "c_1002",
+    "case": "known phone"
+  },
+  "phone/call_b02": {
+    "tenant_id": "t_summit",
+    "client_id": "c_3002",
+    "case": "unknown phone; name close to Dana Whitlock at another tenant"
+  },
+  "phone/call_b03": {
+    "tenant_id": "t_summit",
+    "client_id": "c_3001",
+    "case": "broker calling for the client"
+  },
+  "phone/call_b04": {
+    "tenant_id": null,
+    "client_id": null,
+    "case": "wrong number"
+  },
+  "phone/call_b05": {
+    "tenant_id": "t_cedar",
+    "client_id": "c_2002",
+    "case": "known phone, spouse speaking"
+  },
+  "gmail/msg_b01": {
+    "tenant_id": "t_harbor",
+    "client_id": "c_1001",
+    "case": "known email"
+  },
+  "gmail/msg_b02": {
+    "tenant_id": "t_harbor",
+    "client_id": "c_1002",
+    "case": "new email; signature names the client"
+  },
+  "gmail/msg_b03": {
+    "tenant_id": null,
+    "client_id": null,
+    "case": "phishing spam"
+  },
+  "gmail/msg_b04": {
+    "tenant_id": "t_summit",
+    "client_id": "c_3001",
+    "case": "assistant writing for the client"
+  },
+  "gmail/msg_b05": {
+    "tenant_id": "t_cedar",
+    "client_id": "c_2001",
+    "case": "known email"
+  }
+}

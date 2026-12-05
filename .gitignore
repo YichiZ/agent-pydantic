@@ -27,3 +27,7 @@ agents/browser/evals/.benchmark/
 
 # Browser agent eval: full judge reports (they paraphrase the rubric; local only)
 agents/browser/evals/.reports/
+
+# Processing agent: local raw events and the stand-in Gmail inbox
+raw/
+gmail_inbox/
