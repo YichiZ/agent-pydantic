@@ -1,5 +1,7 @@
 import asyncio
 
+import pytest
+
 from harbor.environments.base import ExecResult
 
 from agents.revenuebench.shell import run_command
@@ -40,3 +42,14 @@ def test_none_streams_are_empty():
 def test_timeout_returns_message():
     result = run(FakeEnvironment(error=asyncio.TimeoutError()))
     assert result.startswith('command timed out after 120s')
+
+
+def test_harbor_timeout_runtimeerror_returns_message():
+    # Harbor's Docker environment turns its own timeout into this RuntimeError.
+    result = run(FakeEnvironment(error=RuntimeError('Command timed out after 120 seconds')))
+    assert result.startswith('command timed out after 120s')
+
+
+def test_other_runtimeerror_propagates():
+    with pytest.raises(RuntimeError, match='container gone'):
+        run(FakeEnvironment(error=RuntimeError('container gone')))

@@ -14,6 +14,11 @@ async def run_command(environment: BaseEnvironment, command: str, timeout_sec: i
         result = await environment.exec(command, cwd=WORKDIR, timeout_sec=timeout_sec)
     except asyncio.TimeoutError:
         return f'command timed out after {timeout_sec}s'
+    except RuntimeError as error:
+        # Harbor's Docker environment reports its own timeout as RuntimeError('Command timed out after N seconds').
+        if 'timed out' not in str(error).lower():
+            raise
+        return f'command timed out after {timeout_sec}s'
     output = result.stdout or ''
     if result.stderr:
         output += f'\nstderr:\n{result.stderr}'  # late-message banners arrive on stderr
