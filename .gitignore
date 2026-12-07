@@ -27,3 +27,7 @@ agents/browser/evals/.benchmark/
 
 # Browser agent eval: full judge reports (they paraphrase the rubric; local only)
 agents/browser/evals/.reports/
+
+# RevenueBench agent eval: the clone of the RevBench repo, and Harbor job output
+agents/revenuebench/evals/.benchmark/
+agents/revenuebench/evals/.jobs/
