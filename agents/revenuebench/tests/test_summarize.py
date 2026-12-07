@@ -1,3 +1,5 @@
+import json
+import shutil
 from pathlib import Path
 
 from agents.revenuebench.evals.summarize import main, summarize
@@ -18,7 +20,7 @@ def test_reads_scored_trial():
     assert row.config == 'habits'
     assert row.reward == 0.82
     assert row.all_pass is False
-    assert row.failed_ids == ['C3']
+    assert row.failed_ids == ['C3', 'C11']  # natural order, not 'C11' before 'C3'
     assert row.events_delivered == 2
     assert row.events_total == 3
     assert row.agent_seconds == 150.0
@@ -49,3 +51,47 @@ def test_config_summary_lines(capsys):
     out = capsys.readouterr().out
     assert '**habits**' in out and '**baseline**' in out
     assert 'all late messages delivered: n/a' in out  # trial A misses E3, trial B has no events
+
+
+def _one_trial_job(tmp_path: Path, report: dict | None = None) -> Path:
+    trial = tmp_path / 'job' / 'task-c__CCC'
+    shutil.copytree(JOB / 'task-a__AAA', trial)
+    report_path = trial / 'verifier' / 'grading_report.json'
+    if report is None:
+        report_path.unlink()
+    else:
+        report_path.write_text(json.dumps(report))
+    return trial.parent
+
+
+def test_all_events_delivered_gives_a_numeric_mean(tmp_path, capsys):
+    events = '- E1 delivered to /app/evidence/x.md after `cmd`\n- E2 delivered to /app/evidence/y.md after `cmd`'
+    job = _one_trial_job(tmp_path, {'reward': 0.5, 'judges': [], 'mid_task_events': events})
+    [row] = summarize(job)
+    assert (row.events_delivered, row.events_total) == (2, 2)
+    main([str(job)])
+    assert 'all late messages delivered: 0.500' in capsys.readouterr().out
+
+
+def test_unrecognised_event_text_is_unknown(tmp_path):
+    [row] = summarize(_one_trial_job(tmp_path, {'reward': 0.5, 'mid_task_events': 'no events'}))
+    assert row.events_total is None
+
+
+def test_corrupt_report_is_a_row_with_an_error(tmp_path):
+    job = _one_trial_job(tmp_path, {})
+    (job / 'task-c__CCC' / 'verifier' / 'grading_report.json').write_text('{not json')
+    [row] = summarize(job)
+    assert (row.reward, row.error) == (0.0, 'unreadable verifier/grading_report.json')
+
+
+def test_corrupt_result_is_a_row_with_an_error(tmp_path):
+    job = _one_trial_job(tmp_path, {'reward': 0.5})
+    (job / 'task-c__CCC' / 'result.json').write_text('')
+    [row] = summarize(job)
+    assert (row.task, row.reward, row.error) == ('task-c__CCC', 0.0, 'unreadable result.json')
+
+
+def test_missing_report_falls_back_to_reward_txt(tmp_path):
+    [row] = summarize(_one_trial_job(tmp_path))
+    assert (row.reward, row.error, row.failed_ids, row.events_total) == (0.82, None, [], None)

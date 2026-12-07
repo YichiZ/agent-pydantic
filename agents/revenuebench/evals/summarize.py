@@ -5,6 +5,7 @@ Every trial folder (a subfolder with its own result.json) becomes one row; error
 
 import argparse
 import json
+import re
 import statistics
 from dataclasses import dataclass
 from datetime import datetime
@@ -45,8 +46,32 @@ class Grading:
     error: str | None
 
 
-def _read_json(path: Path) -> dict | None:
-    return json.loads(path.read_text()) if path.is_file() else None
+class Unreadable(Exception):
+    """A trial file that exists but cannot be read or parsed; the message is its path inside the trial."""
+
+
+def _read_json(trial_dir: Path, name: str) -> dict | None:
+    path = trial_dir / name
+    if not path.is_file():
+        return None
+    try:
+        return json.loads(path.read_text())
+    except (OSError, ValueError) as exc:
+        raise Unreadable(name) from exc
+
+
+def _read_reward_txt(trial_dir: Path) -> float | None:
+    path = trial_dir / 'verifier' / 'reward.txt'
+    if not path.is_file():
+        return None
+    try:
+        return float(path.read_text().strip())
+    except (OSError, ValueError) as exc:
+        raise Unreadable('verifier/reward.txt') from exc
+
+
+def _natural_key(text: str) -> list:
+    return [int(part) if part.isdigit() else part for part in re.split(r'(\d+)', text)]
 
 
 def parse_grading_report(report: dict) -> Grading:
@@ -56,12 +81,18 @@ def parse_grading_report(report: dict) -> Grading:
               if c.get('verdict') == 'FAIL'}
     delivered, total = _count_events(report.get('mid_task_events'))
     return Grading(reward=float(report.get('reward') or 0.0), ungated=report.get('ungated_reward'),
-                   critical_failed=critical, failed_ids=sorted(failed | set(critical)),
+                   critical_failed=critical, failed_ids=sorted(failed | set(critical), key=_natural_key),
                    events_delivered=delivered, events_total=total, error=report.get('error'))
 
 
 def _count_events(events) -> tuple[int | None, int | None]:
-    """Accepts {'events': [{'delivered': bool}, ...]} or the bare list; any other shape is unknown."""
+    """Accepts the grader's text (one '- E<n> ...' line per event), {'events': [{'delivered': bool}, ...]} or the
+    bare list; any other shape is unknown."""
+    if isinstance(events, str):
+        lines = [line for line in events.splitlines() if re.match(r'- E\d+ ', line)]
+        if not lines:
+            return None, None
+        return sum(1 for line in lines if re.match(r'- E\d+ delivered\b', line)), len(lines)
     if isinstance(events, dict):
         events = events.get('events')
     if not isinstance(events, list) or not all(isinstance(e, dict) and 'delivered' in e for e in events):
@@ -76,13 +107,23 @@ def _seconds(execution: dict | None) -> float | None:
     return (end - start).total_seconds()
 
 
+def _reward_only(reward: float | None) -> Grading | None:
+    if reward is None:
+        return None
+    return Grading(reward=reward, ungated=None, critical_failed=[], failed_ids=[], events_delivered=None,
+                   events_total=None, error=None)
+
+
 def read_trial(trial_dir: Path) -> TrialRow:
-    result = _read_json(trial_dir / 'result.json')
-    report = _read_json(trial_dir / 'verifier' / 'grading_report.json')
-    run = _read_json(trial_dir / 'agent' / 'run.json') or {}
+    try:
+        result = _read_json(trial_dir, 'result.json') or {}
+        report = _read_json(trial_dir, 'verifier/grading_report.json')
+        run = _read_json(trial_dir, 'agent/run.json') or {}
+        grading = parse_grading_report(report) if report else _reward_only(_read_reward_txt(trial_dir))
+    except Unreadable as exc:
+        return _unreadable_row(trial_dir, str(exc))
     usage = result.get('agent_result') or {}
     exception = result.get('exception_info')
-    grading = parse_grading_report(report) if report else None
     if exception:
         error = exception.get('exception_type') or 'exception'
     elif grading is None:
@@ -108,6 +149,13 @@ def read_trial(trial_dir: Path) -> TrialRow:
         stopped=run.get('stopped'),
         error=error,
     )
+
+
+def _unreadable_row(trial_dir: Path, name: str) -> TrialRow:
+    return TrialRow(task=trial_dir.name, config='unknown', reward=0.0, ungated=None, all_pass=False,
+                    critical_failed=[], failed_ids=[], agent_seconds=None, input_tokens=None, output_tokens=None,
+                    cost_usd=None, events_delivered=None, events_total=None, stopped=None,
+                    error=f'unreadable {name}')
 
 
 def summarize(job_dir: Path) -> list[TrialRow]:
