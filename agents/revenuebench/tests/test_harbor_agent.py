@@ -1,7 +1,9 @@
 import asyncio
 import json
+import subprocess
 from pathlib import Path
 
+import pytest
 from harbor.models.agent.context import AgentContext
 from pydantic_ai.messages import ModelResponse, TextPart, ToolCallPart
 from pydantic_ai.models.function import FunctionModel
@@ -9,6 +11,10 @@ from pydantic_ai.models.function import FunctionModel
 from agents.revenuebench import harbor_agent
 from agents.revenuebench.harbor_agent import BaselineAgent, HabitsAgent
 from agents.revenuebench.tests.fakes import FakeEnvironment
+
+REPO_ROOT = Path(__file__).parents[3]
+BENCHMARK = 'agents/revenuebench/evals/.benchmark'
+E2E_TASK = 'quote-from-conflicting-sources'
 
 
 def call_bash_once(messages, info):
@@ -64,3 +70,25 @@ def test_names():
     assert BaselineAgent.name() == 'revenuebench-baseline'
     assert HabitsAgent.name() == 'revenuebench-habits'
     assert BaselineAgent(logs_dir=Path('.')).version() == '0.1.0'
+
+
+def _docker_reachable() -> bool:
+    try:
+        return subprocess.run(['docker', 'info'], capture_output=True, timeout=10).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
+# Live: one real trial in Docker on the default model, plus one judge call. Run with `uv run pytest -m e2e
+# agents/revenuebench` from the repo root, with the benchmark cloned and OPENAI_API_KEY in .env (see README.md).
+@pytest.mark.e2e
+@pytest.mark.skipif(not _docker_reachable(), reason='docker is not reachable')
+def test_one_live_trial_writes_a_reward(tmp_path):
+    jobs = tmp_path / 'jobs'
+    command = (
+        'set -a; . ./.env; set +a; JUDGE_API_KEY=$OPENAI_API_KEY PYTHONPATH=. uv run harbor run '
+        f'-c {BENCHMARK}/revbench.yaml -p {BENCHMARK}/tasks/{E2E_TASK} '
+        f'-a agents.revenuebench.harbor_agent:BaselineAgent -k 1 -n 1 -y -o {jobs}'
+    )
+    subprocess.run(['bash', '-c', command], cwd=REPO_ROOT, check=True, timeout=2400)
+    assert list(jobs.glob('*/*/verifier/reward.txt'))
