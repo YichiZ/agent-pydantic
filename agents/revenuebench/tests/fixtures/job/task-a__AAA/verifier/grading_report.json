@@ -1,0 +1,20 @@
+{
+  "reward": 0.82,
+  "ungated_reward": 0.82,
+  "critical_failed": [],
+  "judges": [
+    {"criteria": [
+      {"id": "C1", "verdict": "PASS", "rationale": "fake"},
+      {"id": "C3", "verdict": "FAIL", "rationale": "fake"}
+    ]},
+    {"criteria": [
+      {"id": "C2", "verdict": "PASS", "rationale": "fake"},
+      {"id": "D1", "verdict": "PASS", "rationale": "fake"}
+    ]}
+  ],
+  "mid_task_events": {"events": [
+    {"id": "E1", "delivered": true},
+    {"id": "E2", "delivered": true},
+    {"id": "E3", "delivered": false}
+  ]}
+}
