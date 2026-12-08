@@ -1,0 +1,10 @@
+{
+ "id": "call_r11",
+ "type": "call.transcript.completed",
+ "createdAt": "2026-12-08T13:20:00Z",
+ "data": {
+  "from": "+15550199303",
+  "to": "+15550100100",
+  "transcript": "Agent: Harbor Line Insurance. Caller: Hi, it's Chris. The one with the roofing business, not the other Chris. One of our trucks got sideswiped in a parking lot."
+ }
+}

@@ -1,0 +1,8 @@
+{
+ "id": "msg_r01",
+ "from": "sam.patel.home@example.org",
+ "to": "intake@clientdesk.example",
+ "subject": "Call me back",
+ "date": "2026-12-08T11:00:00Z",
+ "body": "Hi, it's Sam Patel. Please call me back about my policy when you get a chance.\n\nSam"
+}

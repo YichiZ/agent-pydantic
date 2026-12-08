@@ -1,0 +1,8 @@
+{
+ "id": "msg_h03",
+ "from": "grace.liu@example.com",
+ "to": "office@summit-auto-home.example",
+ "subject": "Rear-ended this morning",
+ "date": "2026-12-08T10:00:00Z",
+ "body": "Hello, my car was rear-ended at a stop light this morning. Nobody was hurt. What do you need from me to start the claim?\n\nGrace Liu"
+}

@@ -5,6 +5,7 @@ description = "Independent AI agents built with Pydantic AI, one package each un
 readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
+    "celery[redis]>=5.7.0",
     "cryptography>=50.0.2",
     "fastapi>=0.165.2",
     "genai-prices>=0.2.5",
@@ -32,5 +33,8 @@ dev = [
 [tool.pytest.ini_options]
 testpaths = ["agents"]
 pythonpath = ["."]
-addopts = "-m 'not e2e'"  # stay offline by default; `uv run pytest -m e2e` runs the live tests
-markers = ["e2e: live runs against the real model; each needs its agent's credentials (ANTHROPIC_API_KEY, or the Codex login) and skips without them"]
+addopts = "-m 'not e2e and not services'"  # offline by default; `-m e2e` runs live tests, `-m services` the pipeline
+markers = [
+    "e2e: live runs against the real model; each needs its agent's credentials (ANTHROPIC_API_KEY, or the Codex login) and skips without them",
+    "services: needs Redis and Postgres from agents/intake/docker-compose.yml",
+]

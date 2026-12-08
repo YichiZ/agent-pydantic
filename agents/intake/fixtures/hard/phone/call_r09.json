@@ -1,0 +1,10 @@
+{
+ "id": "call_r09",
+ "type": "call.transcript.completed",
+ "createdAt": "2026-12-08T13:05:00Z",
+ "data": {
+  "from": "+15550199301",
+  "to": "+15550100300",
+  "transcript": "Agent: Summit Auto and Home. Caller: Hi, I'm calling from the dental practice. A patient slipped on the wet floor in our waiting room and hurt her wrist. What do we need to do?"
+ }
+}

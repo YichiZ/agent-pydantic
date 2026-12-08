@@ -1,0 +1,8 @@
+{
+ "id": "msg_r04",
+ "from": "cm.jobs@example.net",
+ "to": "office@harbor-line.example",
+ "subject": "New truck",
+ "date": "2026-12-08T11:20:00Z",
+ "body": "Hi, Chris Martin here from Martin Roofing. We bought a second work truck yesterday; can you add it to the business auto policy?\n\nChris"
+}
