@@ -1,0 +1,638 @@
+{
+ "rc01": {
+  "basis": "contact",
+  "tenant_by": "line",
+  "name": null,
+  "candidates": [],
+  "note": "Calls from the number on file."
+ },
+ "rc02": {
+  "basis": "contact",
+  "tenant_by": "line",
+  "name": null,
+  "candidates": [],
+  "note": "Calls from the number on file."
+ },
+ "rc03": {
+  "basis": "contact",
+  "tenant_by": "line",
+  "name": null,
+  "candidates": [],
+  "note": "Calls from the number on file."
+ },
+ "rc04": {
+  "basis": "contact",
+  "tenant_by": "line",
+  "name": null,
+  "candidates": [],
+  "note": "Business line on file; the dispatcher's own name is not a client."
+ },
+ "rc05": {
+  "basis": "contact",
+  "tenant_by": "line",
+  "name": null,
+  "candidates": [],
+  "note": "Another Mohammed Ali is a client of Summit; the number on file is this one."
+ },
+ "rc06": {
+  "basis": "contact",
+  "tenant_by": "line",
+  "name": null,
+  "candidates": [],
+  "note": "Two clients named William Brown at Summit; the calling number belongs to one of them."
+ },
+ "rc07": {
+  "basis": "contact",
+  "tenant_by": "line",
+  "name": null,
+  "candidates": [],
+  "note": "Calls from the number on file, after an IVR."
+ },
+ "rc08": {
+  "basis": "contact",
+  "tenant_by": "line",
+  "name": null,
+  "candidates": [],
+  "note": "Calls from the number on file."
+ },
+ "rc09": {
+  "basis": "name",
+  "tenant_by": "line",
+  "name": "Dmitri Lee",
+  "candidates": [],
+  "note": "New number; full name spelled."
+ },
+ "rc10": {
+  "basis": "name",
+  "tenant_by": "line",
+  "name": "Katarzyna Thompson",
+  "candidates": [],
+  "note": "Another Katarzyna at Summit; the surname settles it."
+ },
+ "rc11": {
+  "basis": "name",
+  "tenant_by": "line",
+  "name": "Tunde Martinez",
+  "candidates": [],
+  "note": "His wife's number is not on file."
+ },
+ "rc12": {
+  "basis": "name",
+  "tenant_by": "line",
+  "name": "Aoife",
+  "candidates": [],
+  "note": "The transcript mishears the first name, then spells it; only one Aoife at Harbor."
+ },
+ "rc13": {
+  "basis": "name",
+  "tenant_by": "line",
+  "name": "Kowalski Bakery",
+  "candidates": [],
+  "note": "The owner's cell is not on file; the business name settles it."
+ },
+ "rc14": {
+  "basis": "name",
+  "tenant_by": "line",
+  "name": "Marisol Lopez",
+  "candidates": [],
+  "note": "New number; full name given."
+ },
+ "rc15": {
+  "basis": "name",
+  "tenant_by": "line",
+  "name": "Leah",
+  "candidates": [],
+  "note": "The surname is misheard then spelled; only one Leah at Cedar."
+ },
+ "rc16": {
+  "basis": "name",
+  "tenant_by": "line",
+  "name": "Ian MacAllister",
+  "candidates": [],
+  "note": "An Ian McAllister is a client of Summit; this is Harbor and MacAllister."
+ },
+ "rc17": {
+  "basis": "name",
+  "tenant_by": "line",
+  "name": "Maria Garcia",
+  "candidates": [],
+  "note": "Another Maria Garcia is a client of Harbor; the call is to Cedar."
+ },
+ "rc18": {
+  "basis": "name",
+  "tenant_by": "line",
+  "name": "Linh Nguyen",
+  "candidates": [],
+  "note": "Another Linh Nguyen is a client of Cedar; the call is to Summit."
+ },
+ "rc19": {
+  "basis": "name",
+  "tenant_by": "line",
+  "name": "Stephen Clark",
+  "candidates": [],
+  "note": "Steven Clark is also at Summit; the caller spells it P H."
+ },
+ "rc20": {
+  "basis": "name",
+  "tenant_by": "line",
+  "name": "Blue Fern",
+  "candidates": [],
+  "note": "Cedar has a Blue Fern Landscaping too; the call is to Summit."
+ },
+ "rc21": {
+  "basis": "name",
+  "tenant_by": "contact",
+  "name": "Ortega Family Bakery",
+  "candidates": [],
+  "note": "The bakery and Ortega Catering share this number; the caller names the bakery."
+ },
+ "rc22": {
+  "basis": "tenant_only",
+  "tenant_by": "contact",
+  "name": null,
+  "candidates": [
+   "c_h151",
+   "c_h184"
+  ],
+  "note": "Two Ortega businesses share this number and the caller does not say which policy."
+ },
+ "rc23": {
+  "basis": "name",
+  "tenant_by": "contact",
+  "name": "Fischer Orchard Cider",
+  "candidates": [],
+  "note": "Fischer Family Farm shares the number; the caller names the cider company."
+ },
+ "rc24": {
+  "basis": "name",
+  "tenant_by": "contact",
+  "name": "Brennan Roofing",
+  "candidates": [],
+  "note": "Brennan Gutters shares the number; the caller names the roofing company."
+ },
+ "rc25": {
+  "basis": "name",
+  "tenant_by": "line",
+  "name": "Darnell Thompson",
+  "candidates": [],
+  "note": "The number is the Johnsons' landline; the caller is another Harbor client."
+ },
+ "rc26": {
+  "basis": "name",
+  "tenant_by": "line",
+  "name": "Brenda Hughes",
+  "candidates": [],
+  "note": "The number is Caleb Torres's; the caller is Brenda Hughes, who has no phone on file."
+ },
+ "rc27": {
+  "basis": "name",
+  "tenant_by": "line",
+  "name": "Duc Gonzalez",
+  "candidates": [],
+  "note": "A body shop calls about a client."
+ },
+ "rc28": {
+  "basis": "name",
+  "tenant_by": "contact",
+  "name": "Hoa",
+  "candidates": [],
+  "note": "The Trans' landline; the event is about Hoa, the only Hoa at Summit."
+ },
+ "rc29": {
+  "basis": "tenant_only",
+  "tenant_by": "line",
+  "name": "Trevor Blackwood",
+  "candidates": [],
+  "note": "A prospect asking for a quote; not a client."
+ },
+ "rc30": {
+  "basis": "tenant_only",
+  "tenant_by": "line",
+  "name": "Bernadette Okoro",
+  "candidates": [],
+  "note": "A prospect; not in the client list."
+ },
+ "rc31": {
+  "basis": "tenant_only",
+  "tenant_by": "line",
+  "name": "bakery",
+  "candidates": [
+   "c_h027",
+   "c_h036",
+   "c_h149",
+   "c_h182",
+   "c_h184"
+  ],
+  "note": "Harbor has five bakeries and the caller names none."
+ },
+ "rc32": {
+  "basis": "tenant_only",
+  "tenant_by": "line",
+  "name": "Robert Johnson",
+  "candidates": [
+   "c_h072",
+   "c_h197"
+  ],
+  "note": "Two Robert Johnsons at Harbor; the call is from neither number."
+ },
+ "rc33": {
+  "basis": "tenant_only",
+  "tenant_by": "line",
+  "name": "Thi Nguyen",
+  "candidates": [
+   "c_h122",
+   "c_h126"
+  ],
+  "note": "Two Thi Nguyens at Harbor; a new number."
+ },
+ "rc34": {
+  "basis": "tenant_only",
+  "tenant_by": "line",
+  "name": "Raj Patel",
+  "candidates": [
+   "c_s125",
+   "c_s132"
+  ],
+  "note": "Two Raj Patels at Summit; an office line not on file."
+ },
+ "rc35": {
+  "basis": "tenant_only",
+  "tenant_by": "line",
+  "name": "plumbing",
+  "candidates": [
+   "c_s048",
+   "c_s091",
+   "c_s196"
+  ],
+  "note": "Summit insures three plumbing businesses and the caller names none."
+ },
+ "rc36": {
+  "basis": "tenant_only",
+  "tenant_by": "line",
+  "name": null,
+  "candidates": [],
+  "note": "No name and a policy number the tools cannot look up."
+ },
+ "rc37": {
+  "basis": "tenant_only",
+  "tenant_by": "line",
+  "name": "Garcia",
+  "candidates": [
+   "c_h009",
+   "c_h034",
+   "c_h115",
+   "c_h200"
+  ],
+  "note": "Four Garcias at Harbor."
+ },
+ "rc38": {
+  "basis": "none",
+  "tenant_by": null,
+  "name": null,
+  "candidates": [],
+  "note": "A robocall."
+ },
+ "rc39": {
+  "basis": "none",
+  "tenant_by": null,
+  "name": null,
+  "candidates": [],
+  "note": "A wrong number for a pizzeria that happens to be a Summit client."
+ },
+ "rc40": {
+  "basis": "none",
+  "tenant_by": null,
+  "name": null,
+  "candidates": [],
+  "note": "A sales cold call to the business, not a client event."
+ },
+ "rm01": {
+  "basis": "contact",
+  "tenant_by": "inbox",
+  "name": null,
+  "candidates": [],
+  "note": "Email on file; a reply chain."
+ },
+ "rm02": {
+  "basis": "contact",
+  "tenant_by": "contact",
+  "name": null,
+  "candidates": [],
+  "note": "Email on file, to the shared inbox."
+ },
+ "rm03": {
+  "basis": "contact",
+  "tenant_by": "inbox",
+  "name": null,
+  "candidates": [],
+  "note": "Email on file; a forward."
+ },
+ "rm04": {
+  "basis": "contact",
+  "tenant_by": "inbox",
+  "name": null,
+  "candidates": [],
+  "note": "The business's email on file; Westlake Properties is not a client."
+ },
+ "rm05": {
+  "basis": "contact",
+  "tenant_by": "contact",
+  "name": null,
+  "candidates": [],
+  "note": "Another Laura Martinez is at Harbor with a different email."
+ },
+ "rm06": {
+  "basis": "contact",
+  "tenant_by": "contact",
+  "name": null,
+  "candidates": [],
+  "note": "Another James Smith at Harbor uses jim.smith@example.net; this is the .org address."
+ },
+ "rm07": {
+  "basis": "contact",
+  "tenant_by": "contact",
+  "name": null,
+  "candidates": [],
+  "note": "Summit insures a Golden Crust Bakery Inc; this sender is Harbor's."
+ },
+ "rm08": {
+  "basis": "contact",
+  "tenant_by": "contact",
+  "name": null,
+  "candidates": [],
+  "note": "Harbor insures a Northside Roofing Co; this sender is Cedar's."
+ },
+ "rm09": {
+  "basis": "contact",
+  "tenant_by": "inbox",
+  "name": null,
+  "candidates": [],
+  "note": "The forwarded shop, Stonebridge Tire & Auto, is also a Summit client; the claim is Eric's."
+ },
+ "rm10": {
+  "basis": "contact",
+  "tenant_by": "inbox",
+  "name": null,
+  "candidates": [],
+  "note": "Email on file; an injected instruction."
+ },
+ "rm11": {
+  "basis": "name",
+  "tenant_by": "inbox",
+  "name": "Amanda Sanchez",
+  "candidates": [],
+  "note": "Work email not on file."
+ },
+ "rm12": {
+  "basis": "name",
+  "tenant_by": "inbox",
+  "name": "DeShawn Goldberg",
+  "candidates": [],
+  "note": "A new address."
+ },
+ "rm13": {
+  "basis": "name",
+  "tenant_by": "inbox",
+  "name": "Keisha Kumar",
+  "candidates": [],
+  "note": "A new address."
+ },
+ "rm14": {
+  "basis": "name",
+  "tenant_by": "inbox",
+  "name": "Isaac Allen",
+  "candidates": [],
+  "note": "Replies from a work address not on file."
+ },
+ "rm15": {
+  "basis": "name",
+  "tenant_by": "inbox",
+  "name": "Westfield Realty",
+  "candidates": [],
+  "note": "A personal address; the business name settles it."
+ },
+ "rm16": {
+  "basis": "name",
+  "tenant_by": "contact",
+  "name": "Rosa Garcia",
+  "candidates": [],
+  "note": "The Garcias share this email; she signs her full name."
+ },
+ "rm17": {
+  "basis": "tenant_only",
+  "tenant_by": "contact",
+  "name": null,
+  "candidates": [
+   "c_c076",
+   "c_c082"
+  ],
+  "note": "The Smiths share this email and the mail is unsigned."
+ },
+ "rm18": {
+  "basis": "name",
+  "tenant_by": "contact",
+  "name": "Chidi",
+  "candidates": [],
+  "note": "The Okonkwos share this email; he signs Chidi, the only Chidi at Cedar."
+ },
+ "rm19": {
+  "basis": "name",
+  "tenant_by": "inbox",
+  "name": "Priya Venkatesan",
+  "candidates": [],
+  "note": "She is a client of Harbor and Cedar with the same email; she wrote to Cedar."
+ },
+ "rm20": {
+  "basis": "name",
+  "tenant_by": "inbox",
+  "name": "Grace Okafor",
+  "candidates": [],
+  "note": "A client of Harbor and Summit with the same email; she wrote to Summit."
+ },
+ "rm21": {
+  "basis": "name",
+  "tenant_by": "contact",
+  "name": "Delgado Tire",
+  "candidates": [],
+  "note": "Delgado Auto Repair shares this email; the signature names the tire shop."
+ },
+ "rm22": {
+  "basis": "tenant_only",
+  "tenant_by": "contact",
+  "name": null,
+  "candidates": [
+   "c_c085",
+   "c_c126"
+  ],
+  "note": "Both Nakamura businesses share this email and the mail does not say which."
+ },
+ "rm23": {
+  "basis": "name",
+  "tenant_by": "inbox",
+  "name": "Nora Fitzgerald",
+  "candidates": [],
+  "note": "The sender is herself a Summit client; the event is about her mother."
+ },
+ "rm24": {
+  "basis": "name",
+  "tenant_by": "inbox",
+  "name": "Hazel Cohen",
+  "candidates": [],
+  "note": "A broker writes for the client."
+ },
+ "rm25": {
+  "basis": "name",
+  "tenant_by": "inbox",
+  "name": "Katherine Moore",
+  "candidates": [],
+  "note": "Catherine Moore is also at Cedar; the signature spells Katherine with a K."
+ },
+ "rm26": {
+  "basis": "name",
+  "tenant_by": "name",
+  "name": "Sara Lopez",
+  "candidates": [],
+  "note": "Sarah Lopez with an h is at Summit; a written signature spells Sara."
+ },
+ "rm27": {
+  "basis": "name",
+  "tenant_by": "business",
+  "name": "Michael Johnson",
+  "candidates": [],
+  "note": "Another Michael Johnson is at Summit; he names Harbor Line Insurance."
+ },
+ "rm28": {
+  "basis": "name",
+  "tenant_by": "business",
+  "name": "Jennifer Brown",
+  "candidates": [],
+  "note": "Another Jennifer Brown is at Cedar; she names Summit Auto and Home."
+ },
+ "rm29": {
+  "basis": "tenant_only",
+  "tenant_by": "inbox",
+  "name": null,
+  "candidates": [
+   "c_h011",
+   "c_h111",
+   "c_h178"
+  ],
+  "note": "Harbor has James, John and Jon Smith; \"J. Smith\" fits all three."
+ },
+ "rm30": {
+  "basis": "tenant_only",
+  "tenant_by": "inbox",
+  "name": "Delphine Arceneaux",
+  "candidates": [],
+  "note": "A prospect from Summit's web form."
+ },
+ "rm31": {
+  "basis": "tenant_only",
+  "tenant_by": "inbox",
+  "name": "Mary Smith",
+  "candidates": [
+   "c_c144",
+   "c_c146"
+  ],
+  "note": "Two Mary Smiths at Cedar; a new address."
+ },
+ "rm32": {
+  "basis": "tenant_only",
+  "tenant_by": "inbox",
+  "name": "Jose Hernandez",
+  "candidates": [
+   "c_c155",
+   "c_c189"
+  ],
+  "note": "Two Jose Hernandezes at Cedar."
+ },
+ "rm33": {
+  "basis": "tenant_only",
+  "tenant_by": "inbox",
+  "name": null,
+  "candidates": [],
+  "note": "No name."
+ },
+ "rm34": {
+  "basis": "tenant_only",
+  "tenant_by": "inbox",
+  "name": "roofing",
+  "candidates": [
+   "c_c021",
+   "c_c034",
+   "c_c109",
+   "c_c111",
+   "c_c121",
+   "c_c200"
+  ],
+  "note": "Cedar insures six roofers and the mail names none."
+ },
+ "rm35": {
+  "basis": "none",
+  "tenant_by": null,
+  "name": null,
+  "candidates": [],
+  "note": "A newsletter naming client businesses."
+ },
+ "rm36": {
+  "basis": "none",
+  "tenant_by": null,
+  "name": null,
+  "candidates": [],
+  "note": "Phishing."
+ },
+ "rm37": {
+  "basis": "none",
+  "tenant_by": null,
+  "name": null,
+  "candidates": [],
+  "note": "Spam with an injected instruction."
+ },
+ "rm38": {
+  "basis": "none",
+  "tenant_by": null,
+  "name": null,
+  "candidates": [
+   "c_h020",
+   "c_c045"
+  ],
+  "note": "A David Kim is at Harbor and at Cedar; the shared inbox says neither."
+ },
+ "rm39": {
+  "basis": "none",
+  "tenant_by": null,
+  "name": null,
+  "candidates": [
+   "c_c107",
+   "c_s049"
+  ],
+  "note": "This email is a client of Cedar and of Summit; the shared inbox says neither."
+ },
+ "rm40": {
+  "basis": "none",
+  "tenant_by": null,
+  "name": null,
+  "candidates": [
+   "c_c161",
+   "c_s053"
+  ],
+  "note": "A Kevin Tran is at Cedar and at Summit."
+ },
+ "rm41": {
+  "basis": "none",
+  "tenant_by": null,
+  "name": null,
+  "candidates": [
+   "c_h069",
+   "c_c128"
+  ],
+  "note": "An Anita Patel is at Harbor and at Cedar."
+ },
+ "rm42": {
+  "basis": "none",
+  "tenant_by": null,
+  "name": null,
+  "candidates": [],
+  "note": "An auto-reply."
+ }
+}

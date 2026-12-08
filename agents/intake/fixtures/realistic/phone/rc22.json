@@ -1,0 +1,10 @@
+{
+ "id": "rc22",
+ "type": "call.transcript.completed",
+ "createdAt": "2026-12-08T15:00:00Z",
+ "data": {
+  "from": "+15556477331",
+  "to": "+15550100100",
+  "transcript": "This call may be recorded for quality assurance. Harbor Line Insurance, Kayla speaking. Hi, it's Ortega's, I'm one of the owners. Can somebody call me back about our renewal? The price went way up. Sure, I'll have someone call. Is this the best number? Yeah."
+ }
+}

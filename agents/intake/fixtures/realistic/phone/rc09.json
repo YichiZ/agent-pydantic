@@ -1,0 +1,10 @@
+{
+ "id": "rc09",
+ "type": "call.transcript.completed",
+ "createdAt": "2026-12-08T15:00:00Z",
+ "data": {
+  "from": "+15553330417",
+  "to": "+15550100100",
+  "transcript": "This call may be recorded for quality assurance. Thank you for calling Harbor Line Insurance, this is Kayla. Hi. Yes. I'm calling from a new number, my old phone got stolen. Can you update that? Sure. What's your name? Dmitri Lee. Dmitri. Can you spell the first name for me? D M I T R I. And Lee, L E E. Thank you. And is this the number you'd like on the account? Yeah, this one. The old one's dead. Okay."
+ }
+}

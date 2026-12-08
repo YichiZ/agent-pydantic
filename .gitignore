@@ -24,6 +24,7 @@ wheels/
 
 # Browser agent eval: the user's clone of the BU Bench repo
 agents/browser/evals/.benchmark/
+agents/intake/evals/.datasets/
 
 # Browser agent eval: full judge reports (they paraphrase the rubric; local only)
 agents/browser/evals/.reports/

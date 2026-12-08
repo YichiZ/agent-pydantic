@@ -1,0 +1,10 @@
+{
+ "id": "rc29",
+ "type": "call.transcript.completed",
+ "createdAt": "2026-12-08T15:00:00Z",
+ "data": {
+  "from": "+15558814402",
+  "to": "+15550100100",
+  "transcript": "Thank you. Your call is being transferred. This call may be recorded for quality assurance. Thank you for calling Harbor Line Insurance, this is Kayla. Are you calling for a new auto insurance quote today? Yes. Yeah. I'm with, um, another company right now and they keep raising my rate. Okay. I can help with that. Can I start with your first and last name? Trevor Blackwood. Blackwood, like it sounds? Yeah. And your zip code? 60614. And how long have you been with your current carrier? Like five years. And what are you paying now? Too much. Like two hundred something a month."
+ }
+}

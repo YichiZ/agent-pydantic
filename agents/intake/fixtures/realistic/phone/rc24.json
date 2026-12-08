@@ -1,0 +1,10 @@
+{
+ "id": "rc24",
+ "type": "call.transcript.completed",
+ "createdAt": "2026-12-08T15:00:00Z",
+ "data": {
+  "from": "+15553509695",
+  "to": "+15550100300",
+  "transcript": "This call may be recorded for quality assurance. Summit Auto and Home, this is Priscilla. Hey, it's Pat at Brennan Roofing. One of our guys fell off a ladder. He's okay, he's at urgent care, but I need to start the workers comp thing. Okay. I'm sorry to hear that. Let me get some details."
+ }
+}

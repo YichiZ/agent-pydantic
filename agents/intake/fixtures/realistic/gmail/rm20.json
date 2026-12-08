@@ -1,0 +1,8 @@
+{
+ "id": "rm20",
+ "from": "grace.okafor@example.org",
+ "to": "office@summit-auto-home.example",
+ "subject": "Home inspection",
+ "date": "2026-12-08T15:00:00Z",
+ "body": "Hi, the inspector is coming Thursday between 10 and 2. Is someone from your office supposed to be there?\n\nGrace Okafor\n"
+}

@@ -1,0 +1,10 @@
+{
+ "id": "rc07",
+ "type": "call.transcript.completed",
+ "createdAt": "2026-12-08T15:00:00Z",
+ "data": {
+  "from": "+15557811062",
+  "to": "+15550100200",
+  "transcript": "Thank you for calling Cedar Ridge Insurance. For claims, press one. For billing, press two. For all other questions, please stay on the line. Your call is important to us. Please continue to hold. This call may be recorded for quality assurance. Hi, thank you for holding, this is Andre. Hi. Finally. Sorry. I was on hold for like twenty minutes. I'm so sorry about that. How can I help? Yeah, I need a copy of my declarations page for my mortgage company. They keep asking for it. Okay, I can email that over. Can I have your name? Angela Thomas. And the email you want it sent to? The one you have is fine."
+ }
+}

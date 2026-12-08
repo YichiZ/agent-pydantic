@@ -1,0 +1,10 @@
+{
+ "id": "rc27",
+ "type": "call.transcript.completed",
+ "createdAt": "2026-12-08T15:00:00Z",
+ "data": {
+  "from": "+15552961845",
+  "to": "+15550100300",
+  "transcript": "This call may be recorded for quality assurance. Thank you for calling Summit Auto and Home. This is Brandon. Yeah, hi, this is Mike at Precision Collision. I've got a car here for one of your insureds, Duc Gonzalez, D U C. I need the adjuster to approve a supplement on the estimate. There's frame damage we didn't see. Okay. Do you have the claim number? Hang on."
+ }
+}

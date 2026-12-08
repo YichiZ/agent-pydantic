@@ -1,0 +1,8 @@
+{
+ "id": "rm21",
+ "from": "Office <office@delgadofamily.example>",
+ "to": "office@harbor-line.example",
+ "subject": "Tire shop - adding a lift",
+ "date": "2026-12-08T15:00:00Z",
+ "body": "Hello,\n\nWe're installing a new lift at the tire shop. Does that change our premium?\n\nMarta\nDelgado Tire & Wheel LLC\n"
+}

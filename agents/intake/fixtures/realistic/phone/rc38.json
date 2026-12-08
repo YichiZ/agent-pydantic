@@ -1,0 +1,10 @@
+{
+ "id": "rc38",
+ "type": "call.transcript.completed",
+ "createdAt": "2026-12-08T15:00:00Z",
+ "data": {
+  "from": "+15557718340",
+  "to": "+15550100100",
+  "transcript": "This call may be recorded for quality assurance. Thank you for calling Harbor Line Insurance, this is Desiree. Hello? We've been trying to reach you concerning your vehicle's extended warranty. You should have received a notice in the mail. This is your final courtesy call. Press one to speak with a warranty specialist. Hello? Okay."
+ }
+}

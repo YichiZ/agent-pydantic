@@ -1,0 +1,8 @@
+{
+ "id": "rm40",
+ "from": "ktran.mobile@example.com",
+ "to": "intake@clientdesk.example",
+ "subject": "ID card",
+ "date": "2026-12-08T15:00:00Z",
+ "body": "Can you send my insurance card? Kevin Tran\n"
+}

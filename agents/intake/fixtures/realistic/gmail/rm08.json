@@ -1,0 +1,8 @@
+{
+ "id": "rm08",
+ "from": "hello@northside-roofing.example",
+ "to": "intake@clientdesk.example",
+ "subject": "Need updated certificate",
+ "date": "2026-12-08T15:00:00Z",
+ "body": "Can you send an updated certificate showing our new policy dates? The GC won't let us on site without it.\n\n-- \nNorthside Roofing\n"
+}

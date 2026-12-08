@@ -1,0 +1,8 @@
+{
+ "id": "rm22",
+ "from": "office@nakamurafamily.example",
+ "to": "office@cedar-ridge.example",
+ "subject": "General liability question",
+ "date": "2026-12-08T15:00:00Z",
+ "body": "Hi,\n\nWhat is the limit on our general liability policy? A customer is asking.\n\nThanks\n"
+}

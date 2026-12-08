@@ -1,0 +1,10 @@
+{
+ "id": "rc31",
+ "type": "call.transcript.completed",
+ "createdAt": "2026-12-08T15:00:00Z",
+ "data": {
+  "from": "+15557140028",
+  "to": "+15550100100",
+  "transcript": "This call may be recorded for quality assurance. Thank you for calling Harbor Line Insurance. This is Desiree. Hi, I'm calling about the bakery. We had a fire in the oven last night. The fire department came. It's, the kitchen's a mess. Oh no. Is everyone okay? Yeah, nobody got hurt. Okay. And what's the name on the policy? I'm just the manager, I'd have to ask. The owner's in the hospital with her back. Okay."
+ }
+}

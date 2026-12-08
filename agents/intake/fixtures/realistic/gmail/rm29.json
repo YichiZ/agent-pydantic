@@ -1,0 +1,8 @@
+{
+ "id": "rm29",
+ "from": "jsmith1984@example.com",
+ "to": "office@harbor-line.example",
+ "subject": "Card on file",
+ "date": "2026-12-08T15:00:00Z",
+ "body": "Please update the card on file, the old one was stolen. Call me to get the new number.\n\nJ. Smith\n"
+}

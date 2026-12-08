@@ -1,0 +1,10 @@
+{
+ "id": "rc08",
+ "type": "call.transcript.completed",
+ "createdAt": "2026-12-08T15:00:00Z",
+ "data": {
+  "from": "+15555210075",
+  "to": "+15550100300",
+  "transcript": "This call may be recorded for quality assurance. Thank you for calling Summit Auto and Home, this is Brandon. Hi, yes, um. I'm calling about the, the claim. For the hail. I sent the pictures last week and nobody called me back. Okay. Can I get your name? Melissa. Melissa Patel. Thank you. Let me look. Okay, I see the photos came in, it's assigned to an adjuster, it just hasn't been looked at yet. They're backed up because of the storm. Okay. Can you have them call me? I'm at this number."
+ }
+}

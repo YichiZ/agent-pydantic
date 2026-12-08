@@ -441,8 +441,9 @@ client has "bakery" in its email domain); with a real client list there could be
 
 Limits. The cases are written by hand against 17 clients, and the harder ones were picked on Sonnet 5.5, so they
 are a regression check, not an accuracy estimate for real traffic. Every case gave the same outcome on each of 3
-trials, so `--trials 1` is enough. A score with headroom needs real scale: hundreds of clients and real
-transcripts (see Dataset above).
+trials, so `--trials 1` is enough. The realistic split (`--split realistic`) has 600 clients and 82 events in the style of real calls
+and mails; Sonnet 5.5 also scores 82/82 on it, at $0.0127 and 4.5 s per event. See
+[evals/realistic/README.md](evals/realistic/README.md).
 
 ```bash
 uv run --env-file <main checkout>/.env python -m agents.intake.evals   # calls the model: costs money
