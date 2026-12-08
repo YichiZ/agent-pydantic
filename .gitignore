@@ -30,3 +30,6 @@ agents/browser/evals/.reports/
 
 # Chat topic clustering: the WildChat shard and transcripts (seed-wildchat rebuilds them)
 agents/chat_topic_clustering/data/
+
+# Chat topic clustering search eval: per-run results (queries, ranks); summaries go in evals/runs/README.md
+agents/chat_topic_clustering/evals/runs/*.json

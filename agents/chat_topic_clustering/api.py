@@ -39,13 +39,18 @@ def create_app(connect: Callable[[], psycopg.Connection], embed: EmbedFn) -> Fas
         conn: Conn, q: Annotated[str, Query(min_length=1, max_length=1000)], limit: Annotated[int, Query(ge=1, le=100)] = 20
     ) -> list[dict]:
         [qv] = anyio.from_thread.run(embed, [q])  # async embedder on the app's event loop
-        rows = conn.execute(
-            """SELECT c.id, k.topic, left(c.preview, %s), c.embedding <=> %s AS distance FROM conversations c
-               LEFT JOIN clusters k ON k.id = c.cluster_id WHERE c.embedding IS NOT NULL
-               ORDER BY distance LIMIT %s""",
-            (config.PREVIEW_CHARS, np.array(qv), limit),
-        )
-        keys = ("conversation_id", "topic", "preview", "distance")
-        return [dict(zip(keys, r)) for r in rows]
+        return nearest(conn, qv, limit)
 
     return app
+
+
+def nearest(conn: psycopg.Connection, vector: list[float], limit: int) -> list[dict]:
+    """The conversations closest to vector by cosine distance, nearest first. /search and the search eval use it."""
+    rows = conn.execute(
+        """SELECT c.id, k.topic, left(c.preview, %s), c.embedding <=> %s AS distance FROM conversations c
+           LEFT JOIN clusters k ON k.id = c.cluster_id WHERE c.embedding IS NOT NULL
+           ORDER BY distance LIMIT %s""",
+        (config.PREVIEW_CHARS, np.array(vector), limit),
+    )
+    keys = ("conversation_id", "topic", "preview", "distance")
+    return [dict(zip(keys, r)) for r in rows]

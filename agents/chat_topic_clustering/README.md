@@ -53,6 +53,19 @@ so a user turn takes the next assistant turn's time; conversations with no times
 `data/` (the shard and the transcripts) is gitignored: re-run `seed-wildchat` to rebuild it.
 LMSYS-Chat-1M was the alternative; it is gated and has no per-turn timestamps.
 
+## Search eval
+
+`evals/` measures whether search finds a conversation from a query someone might type: 100 cases in
+`evals/cases.jsonl`, each a Codex-written query and the conversation it should find; pass = in the top 10.
+The cases were hardened until about 80% pass, so the eval has room to show improvements. Results and the failure
+analysis: [evals/runs/README.md](evals/runs/README.md).
+
+```sh
+uv run --env-file <main checkout>/.env python -m agents.chat_topic_clustering.evals.run                 # score the cases
+uv run --env-file <main checkout>/.env python -m agents.chat_topic_clustering.evals.cases new --n 100   # new cases (replaces them)
+uv run --env-file <main checkout>/.env python -m agents.chat_topic_clustering.evals.cases harden evals/runs/<run>.json --n 40
+```
+
 ## Results
 
 Run on 2026-12-08 against WildChat shard 0, filtered to English and non-toxic, first 10k conversations:
