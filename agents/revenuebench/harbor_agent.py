@@ -12,13 +12,15 @@ from harbor.agents.base import BaseAgent
 from harbor.environments.base import BaseEnvironment
 from harbor.models.agent.context import AgentContext
 from pydantic_ai import UsageLimits
-from pydantic_ai.exceptions import UsageLimitExceeded
-from pydantic_ai.messages import ModelMessagesTypeAdapter
+from pydantic_ai.exceptions import ModelAPIError, UsageLimitExceeded
+from pydantic_ai.messages import ModelMessage, ModelMessagesTypeAdapter
+from pydantic_ai.usage import RunUsage
 
 from agents.revenuebench.agent import CONFIG, REQUEST_LIMIT, Deps, build_agent
 from agents.revenuebench.prompts import Config
 
 TIME_BUDGET_SEC = 1500.0  # under the tasks' 1800 s agent timeout, so the logs get written
+MODEL_ATTEMPTS = 3  # a failed model request resumes the run from its history, up to this many failures
 
 
 class RevenueBenchAgent(BaseAgent):
@@ -36,27 +38,45 @@ class RevenueBenchAgent(BaseAgent):
 
     async def run(self, instruction: str, environment: BaseEnvironment, context: AgentContext) -> None:
         agent = build_agent(self.CONFIG)
-        agent_run, stopped = None, None
+        deps = Deps(environment=environment)
+        messages: list[ModelMessage] = []
+        usage, stopped, model_errors = RunUsage(), None, 0
         try:
             async with asyncio.timeout(TIME_BUDGET_SEC):
-                async with agent.iter(instruction, deps=Deps(environment=environment),
-                                      usage_limits=UsageLimits(request_limit=REQUEST_LIMIT)) as agent_run:
-                    async for _ in agent_run:
-                        pass
+                while stopped is None:
+                    agent_run = None
+                    try:
+                        async with agent.iter(None if messages else instruction, message_history=messages or None,
+                                              deps=deps, usage_limits=UsageLimits(
+                                                  request_limit=REQUEST_LIMIT - usage.requests)) as agent_run:
+                            async for _ in agent_run:
+                                pass
+                        break
+                    except ModelAPIError:
+                        model_errors += 1
+                        if model_errors >= MODEL_ATTEMPTS:
+                            stopped = 'model_error'
+                    finally:
+                        if agent_run:
+                            messages, usage = agent_run.all_messages(), usage + agent_run.usage
         except UsageLimitExceeded:
             stopped = 'request_limit'
         except TimeoutError:
             stopped = 'time_budget'
-        messages = agent_run.all_messages() if agent_run else []
-        usage = agent_run.usage if agent_run else None
-        if usage:
+        finally:
+            self._save(context, messages, usage, stopped, model_errors)
+
+    def _save(self, context: AgentContext, messages: list[ModelMessage], usage: RunUsage,
+              stopped: str | None, model_errors: int) -> None:
+        """Fill Harbor's context and write the transcript, whatever ended the run."""
+        if usage.requests:
             context.n_input_tokens = usage.input_tokens
             context.n_cache_tokens = usage.cache_read_tokens
             context.n_output_tokens = usage.output_tokens
             context.cost_usd = _cost(usage)
         self.logs_dir.mkdir(parents=True, exist_ok=True)
         (self.logs_dir / 'messages.json').write_bytes(ModelMessagesTypeAdapter.dump_json(messages, indent=2))
-        run = {'config': self.CONFIG, 'requests': usage.requests if usage else 0, 'stopped': stopped}
+        run = {'config': self.CONFIG, 'requests': usage.requests, 'stopped': stopped, 'model_errors': model_errors}
         (self.logs_dir / 'run.json').write_text(json.dumps(run, indent=2))
 
 

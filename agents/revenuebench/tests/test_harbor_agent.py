@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 from harbor.models.agent.context import AgentContext
+from pydantic_ai.exceptions import ModelTimeoutError
 from pydantic_ai.messages import ModelResponse, TextPart, ToolCallPart
 from pydantic_ai.models.function import FunctionModel
 
@@ -25,6 +26,21 @@ def call_bash_once(messages, info):
 
 def always_bash(messages, info):
     return ModelResponse(parts=[ToolCallPart('bash', {'command': 'ls'})])
+
+
+def flaky(fail_times):
+    """Calls bash once, but the first `fail_times` model requests after the tool call time out."""
+    failures = {'left': fail_times}
+
+    def function(messages, info):
+        if len(messages) == 1:
+            return ModelResponse(parts=[ToolCallPart('bash', {'command': 'ls'})])
+        if failures['left']:
+            failures['left'] -= 1
+            raise ModelTimeoutError('function', 'Request timed out.')
+        return ModelResponse(parts=[TextPart('done')])
+
+    return function
 
 
 class SlowEnvironment(FakeEnvironment):
@@ -49,7 +65,7 @@ def test_run_fills_context_and_saves_messages(tmp_path, monkeypatch):
     assert context.n_input_tokens > 0
     assert context.n_output_tokens > 0
     assert context.cost_usd is not None
-    assert run == {'config': 'baseline', 'requests': 2, 'stopped': None}
+    assert run == {'config': 'baseline', 'requests': 2, 'stopped': None, 'model_errors': 0}
     assert len(messages) == 4
 
 
@@ -63,6 +79,22 @@ def test_time_budget_still_saves(tmp_path, monkeypatch):
     monkeypatch.setattr(harbor_agent, 'TIME_BUDGET_SEC', 0.1)
     _, run, messages = run_agent(tmp_path, monkeypatch, always_bash, SlowEnvironment())
     assert run['stopped'] == 'time_budget'
+    assert messages
+
+
+def test_model_error_resumes_from_history(tmp_path, monkeypatch):
+    context, run, messages = run_agent(tmp_path, monkeypatch, flaky(1))
+    assert run['stopped'] is None
+    assert run['model_errors'] == 1
+    assert messages[-1]['parts'][0]['content'] == 'done'
+    assert sum(m['kind'] == 'request' and m['parts'][0]['part_kind'] == 'user-prompt' for m in messages) == 1
+    assert context.n_input_tokens
+
+
+def test_model_errors_past_the_cap_still_save(tmp_path, monkeypatch):
+    _, run, messages = run_agent(tmp_path, monkeypatch, flaky(harbor_agent.MODEL_ATTEMPTS))
+    assert run['stopped'] == 'model_error'
+    assert run['model_errors'] == harbor_agent.MODEL_ATTEMPTS
     assert messages
 
 

@@ -5,13 +5,14 @@ from pathlib import Path
 
 import yaml
 from harbor.environments.base import BaseEnvironment
-from pydantic_ai import Agent, RunContext
+from pydantic_ai import Agent, ModelSettings, RunContext
 
 from agents.revenuebench.prompts import PROMPTS, Config
 from agents.revenuebench.shell import COMMAND_TIMEOUT_SEC, run_command
 
 CONFIG = yaml.safe_load((Path(__file__).parent / 'config.yaml').read_text())
 REQUEST_LIMIT = 150
+REQUEST_DEADLINE_SEC = 300.0  # one model request, retries and streaming included; a hung Codex stream ran 20 min
 
 
 @dataclass
@@ -28,6 +29,7 @@ def build_agent(config: Config, model_key: str | None = None) -> Agent[Deps, str
         deps_type=Deps,
         defer_model_check=True,  # importing this module shouldn't need an API key
         instructions=PROMPTS[config],
+        model_settings=ModelSettings(request_timeout=REQUEST_DEADLINE_SEC),
     )
 
     @agent.tool
