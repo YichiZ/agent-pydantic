@@ -29,7 +29,7 @@ def build_agent(config: Config, model_key: str | None = None) -> Agent[Deps, str
         deps_type=Deps,
         defer_model_check=True,  # importing this module shouldn't need an API key
         instructions=PROMPTS[config],
-        model_settings=ModelSettings(request_timeout=REQUEST_DEADLINE_SEC),
+        model_settings=ModelSettings(request_timeout=REQUEST_DEADLINE_SEC, thinking=entry['thinking']),
     )
 
     @agent.tool
