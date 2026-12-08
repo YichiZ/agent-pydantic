@@ -1,0 +1,1 @@
+CREATE DATABASE chat_topic_clustering_test;

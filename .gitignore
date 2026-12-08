@@ -27,3 +27,6 @@ agents/browser/evals/.benchmark/
 
 # Browser agent eval: full judge reports (they paraphrase the rubric; local only)
 agents/browser/evals/.reports/
+
+# Chat topic clustering: the WildChat shard and transcripts (seed-wildchat rebuilds them)
+agents/chat_topic_clustering/data/

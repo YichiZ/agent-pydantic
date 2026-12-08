@@ -11,6 +11,8 @@ belong here.
 - [`collections`](agents/collections/README.md): a collections agent for accounts receivable (reminders, cash
   application, disputes and deductions), with its eval set and baseline.
 - [`browser`](agents/browser/README.md): an interactive agent you chat with in the terminal; it browses the web in a real browser.
+- [`chat_topic_clustering`](agents/chat_topic_clustering/README.md): ingests chat conversations, embeds them, clusters
+  them with k-means and has a Pydantic AI agent label each cluster; topics and semantic search over HTTP. Needs Postgres.
 
 ## Run
 
