@@ -27,3 +27,7 @@ agents/browser/evals/.benchmark/
 
 # Browser agent eval: full judge reports (they paraphrase the rubric; local only)
 agents/browser/evals/.reports/
+
+# Revenue agent: the SalesWorlds download and the databases built from it (gated dataset; local only)
+agents/revenue/evals/.benchmark
+agents/revenue/evals/.reports

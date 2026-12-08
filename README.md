@@ -11,11 +11,14 @@ belong here.
 - [`collections`](agents/collections/README.md): a collections agent for accounts receivable (reminders, cash
   application, disputes and deductions), with its eval set and baseline.
 - [`browser`](agents/browser/README.md): an interactive agent you chat with in the terminal; it browses the web in a real browser.
+- [`revenue`](agents/revenue/README.md): answers a salesperson's questions from CRM records, calls and emails, citing
+  the records each fact rests on; one question at a time or as a chat.
 
 ## Run
 
 Needs [uv](https://docs.astral.sh/uv/) and Python 3.13. Live runs need `ANTHROPIC_API_KEY` in a `.env`
-at the repo root (`cp .env.example .env`, then fill it in); the tests do not call a model.
+at the repo root (`cp .env.example .env`, then fill it in), or for the browser and revenue agents' default model
+a Codex CLI login; the tests do not call a model.
 
 ```bash
 uv run python -m agents                              # list the agents
@@ -23,6 +26,7 @@ uv run python -m agents collections -h               # an agent's commands
 uv run python -m agents collections run --list       # e.g. the collections agent's events
 uv run python -m agents collections eval --trials 4  # e.g. the collections agent's eval set, pass^4
 uv run python -m agents browser                      # e.g. chat with the browser agent
+uv run python -m agents revenue chat --as <user>      # e.g. chat with the revenue agent as one of its users
 uv run pytest                                        # every agent's offline tests
 ```
 
