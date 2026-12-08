@@ -1,0 +1,9 @@
+{
+  "task_name": "task-b",
+  "trial_name": "task-b__BBB",
+  "agent_info": {"name": "revenuebench-baseline", "version": "0.1.0"},
+  "agent_execution": {"started_at": "2026-12-07T11:00:00Z", "finished_at": null},
+  "agent_result": null,
+  "exception_info": {"exception_type": "AgentTimeoutError", "exception_message": "fake timeout"},
+  "verifier_result": null
+}

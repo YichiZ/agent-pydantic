@@ -1,0 +1,13 @@
+# The models the RevenueBench agent can run on. `model` is the full Pydantic AI model string; `name` is the agent's
+# name in traces. The eval uses `default` unless --model picks another entry.
+default: 6.1-terra-codex
+
+models:
+  6.1-terra:
+    # openai:, not openai-chat:. Chat Completions rejects tools while reasoning is on for this model.
+    model: openai:gpt-6.1-terra
+    name: revenuebench-agent-terra
+  6.1-terra-codex:
+    # Codex/ChatGPT subscription, not the API key: reads the Codex CLI login at ~/.codex/auth.json (read-only).
+    model: openai-codex:gpt-6.1-terra
+    name: revenuebench-agent-terra-codex

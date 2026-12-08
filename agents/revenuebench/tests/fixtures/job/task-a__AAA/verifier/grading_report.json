@@ -1,0 +1,41 @@
+{
+  "reward": 0.82,
+  "ungated_reward": 0.82,
+  "critical_failed": [],
+  "judges": [
+    {
+      "criteria": [
+        {
+          "id": "C1",
+          "verdict": "PASS",
+          "rationale": "fake"
+        },
+        {
+          "id": "C3",
+          "verdict": "FAIL",
+          "rationale": "fake"
+        },
+        {
+          "id": "C11",
+          "verdict": "FAIL",
+          "rationale": "fake"
+        }
+      ]
+    },
+    {
+      "criteria": [
+        {
+          "id": "C2",
+          "verdict": "PASS",
+          "rationale": "fake"
+        },
+        {
+          "id": "D1",
+          "verdict": "PASS",
+          "rationale": "fake"
+        }
+      ]
+    }
+  ],
+  "mid_task_events": "- E1 delivered to /app/evidence/x.md after `cmd one` (fake).\n- E2 delivered to /app/evidence/y.md after `cmd two` (fake).\n- E3 not delivered"
+}
