@@ -22,14 +22,15 @@ Built:
 
 Verified:
 
-- `uv run pytest -m services agents/intake` (4 tests) runs the pipeline on real Redis and Postgres, a real HTTP
+- `uv run pytest -m services agents/intake` (7 tests) runs the pipeline on real Redis and Postgres, a real HTTP
   server and a real Celery worker, with the model scripted (no LLM): a signed phone webhook and two mails end `done`
   with the right tenant and a `succeeded` job; a failed attempt and its retry are separate job rows; a bad mail goes
-  to `bad/` and the mail after it is still stored.
+  to `bad/` and the mail after it is still stored. Three more run the eval runner on Postgres with the scripted
+  model: all 15 cases right, a wrong tenant exits 1, an agent that raises is a scored error.
 - Offline tests cover the signature check, the raw key, the agent on every fixture (scripted model) and the output
   validator.
 - By hand with the real model (Sonnet 5.5): the 10 events in `fixtures/batch/` (5 calls, 5 mails, each with a known
-  answer in `expected.json`) all got the right tenant or no tenant, 3 to 5 seconds each, on 2026-12-05. Cost was
+  answer, now in `evals/cases.json`) all got the right tenant or no tenant, 3 to 5 seconds each, on 2026-12-05. Cost was
   not measured.
 - The live test (`-m e2e`) is written but has not been run.
 
@@ -73,7 +74,7 @@ Settings, all from the environment: `DATABASE_URL` (default the compose Postgres
 
 ```bash
 uv run pytest agents/intake                     # offline: no services, no model
-uv run pytest -m services agents/intake         # the pipeline on the compose Redis and Postgres; scripted model
+uv run pytest -m services agents/intake         # the pipeline and the eval runner on the compose services; scripted model
 uv run --env-file .env pytest -m e2e agents/intake   # live model on two fixture events (costs money)
 ```
 
@@ -117,7 +118,7 @@ with `uv run python -c "from agents.intake.tasks import poll_gmail; poll_gmail.d
 `gmail` events appear and resolve. A file that is not JSON with a safe `"id"` moves to `gmail_inbox/bad/`.
 
 For a bigger run, send the 5 calls in `fixtures/batch/phone/` the same way and copy the 5 mails in
-`fixtures/batch/gmail/` into the inbox; `fixtures/batch/expected.json` has the right answer for each.
+`fixtures/batch/gmail/` into the inbox; `evals/cases.json` has the right answer for each.
 
 If the worker has no `ANTHROPIC_API_KEY`, each task fails and its event stays `working` (see Known gaps). The worker
 log and the event's job row show the error.
@@ -418,11 +419,33 @@ Check each dataset's page for exact folder names, counts and terms before use. K
 
 ### Running
 
-Not built yet. The 10-event batch in `fixtures/batch/` (see Status) is a hand-run smoke test, not this eval set.
+Built, not yet run live. The plan is [docs/eval-plan.md](docs/eval-plan.md). The cases are the 15 fixture events
+(`fixtures/phone`, `fixtures/gmail`, `fixtures/batch`), labelled in `evals/cases.json` with the expected tenant and
+client and a category: `known_contact`, `changed_contact`, `third_party`, `look_alike` or `no_tenant`.
 
-- Run through `pydantic_evals`. Per trial, record accuracy (right tenant, right `None`), time and cost, as the
-  browser evals do.
-- Inspect traces in Logfire: which tools were called, and why a wrong match was chosen.
+```bash
+uv run --env-file <main checkout>/.env python -m agents.intake.evals --trials 3   # calls the model: costs money
+```
+
+`--case ID...` runs some cases only; `--save` writes the summary to `evals/baseline.json`, and later runs print the
+change from it. The run creates and seeds the Postgres database `intake_eval`, calls
+`agent.run_sync` on each event, 4 at a time, and drops the database at the end. The case file is checked against
+the fixtures and the seed before any model call.
+
+Each trial is right, wrong client (right tenant), unmatched (no tenant given, but there is one), wrong tenant (a
+tenant named, and it is the wrong one or the event had none) or error (the agent raised). It reports each case's
+outcomes, accuracy, pass^k, the count of each outcome, accuracy by category, and mean seconds and mean cost per
+event. Time is `time.perf_counter()` around the agent call; cost is `result.usage.cost` (priced by
+`genai-prices`), and a model with no price prints "cost not measured". Any wrong tenant exits 1; a bad case file
+exits 2. `uv run pytest -m services agents/intake` runs it end to end with the scripted model.
+
+Baseline (filled after the first live run):
+
+| Model | k | Accuracy | pass^k | Wrong tenant | Seconds per event | Cost per event |
+|---|---|---|---|---|---|---|
+| | | | | | | |
+
+Inspect traces in Logfire: which tools were called, and why a wrong match was chosen.
 
 ## Not in scope yet
 

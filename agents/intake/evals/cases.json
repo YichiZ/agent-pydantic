@@ -1,0 +1,17 @@
+[
+  {"id": "call_known_phone", "source": "phone", "path": "phone/call_known_phone.json", "tenant_id": "t_harbor", "client_id": "c_1001", "category": "known_contact"},
+  {"id": "call_new_phone", "source": "phone", "path": "phone/call_new_phone.json", "tenant_id": "t_cedar", "client_id": "c_2001", "category": "changed_contact"},
+  {"id": "call_spam", "source": "phone", "path": "phone/call_spam.json", "tenant_id": null, "client_id": null, "category": "no_tenant"},
+  {"id": "msg_known_email", "source": "gmail", "path": "gmail/msg_known_email.json", "tenant_id": "t_summit", "client_id": "c_3001", "category": "known_contact"},
+  {"id": "msg_new_email", "source": "gmail", "path": "gmail/msg_new_email.json", "tenant_id": "t_cedar", "client_id": "c_2002", "category": "changed_contact"},
+  {"id": "call_b01", "source": "phone", "path": "batch/phone/call_b01.json", "tenant_id": "t_harbor", "client_id": "c_1002", "category": "known_contact"},
+  {"id": "call_b02", "source": "phone", "path": "batch/phone/call_b02.json", "tenant_id": "t_summit", "client_id": "c_3002", "category": "look_alike"},
+  {"id": "call_b03", "source": "phone", "path": "batch/phone/call_b03.json", "tenant_id": "t_summit", "client_id": "c_3001", "category": "third_party"},
+  {"id": "call_b04", "source": "phone", "path": "batch/phone/call_b04.json", "tenant_id": null, "client_id": null, "category": "no_tenant"},
+  {"id": "call_b05", "source": "phone", "path": "batch/phone/call_b05.json", "tenant_id": "t_cedar", "client_id": "c_2002", "category": "third_party"},
+  {"id": "msg_b01", "source": "gmail", "path": "batch/gmail/msg_b01.json", "tenant_id": "t_harbor", "client_id": "c_1001", "category": "known_contact"},
+  {"id": "msg_b02", "source": "gmail", "path": "batch/gmail/msg_b02.json", "tenant_id": "t_harbor", "client_id": "c_1002", "category": "changed_contact"},
+  {"id": "msg_b03", "source": "gmail", "path": "batch/gmail/msg_b03.json", "tenant_id": null, "client_id": null, "category": "no_tenant"},
+  {"id": "msg_b04", "source": "gmail", "path": "batch/gmail/msg_b04.json", "tenant_id": "t_summit", "client_id": "c_3001", "category": "third_party"},
+  {"id": "msg_b05", "source": "gmail", "path": "batch/gmail/msg_b05.json", "tenant_id": "t_cedar", "client_id": "c_2001", "category": "known_contact"}
+]
