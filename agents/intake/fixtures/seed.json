@@ -7,9 +7,22 @@
   "clients": [
     {"id": "c_1001", "tenant_id": "t_harbor", "name": "Dana Whitlock", "telephone": "+15550111001", "email": "dana.whitlock@example.com"},
     {"id": "c_1002", "tenant_id": "t_harbor", "name": "Marcus Oyelaran", "telephone": "+15550111002", "email": "marcus@oyelaran-builders.example"},
+    {"id": "c_1003", "tenant_id": "t_harbor", "name": "Sam Patel", "telephone": "+15550111003", "email": "sam.patel@example.com"},
+    {"id": "c_1004", "tenant_id": "t_harbor", "name": "Grace Liu", "telephone": "+15550111004", "email": "grace.liu@example.com"},
+    {"id": "c_1005", "tenant_id": "t_harbor", "name": "Chris Martin", "telephone": "+15550111005", "email": "chris@martin-roofing.example"},
+    {"id": "c_1006", "tenant_id": "t_harbor", "name": "Chris Martin", "telephone": "+15550111006", "email": "chris.martin@example.com"},
+    {"id": "c_1007", "tenant_id": "t_harbor", "name": "Hannah Brooks", "telephone": "+15550111007", "email": "hannah@brooks-bakery.example"},
     {"id": "c_2001", "tenant_id": "t_cedar", "name": "Priya Ramanathan", "telephone": "+15550122001", "email": "priya.r@example.org"},
     {"id": "c_2002", "tenant_id": "t_cedar", "name": "Tomasz Kowalczyk", "telephone": "+15550122002", "email": "tk@kowalczyk-farms.example"},
+    {"id": "c_2003", "tenant_id": "t_cedar", "name": "Sam Patel", "telephone": "+15550122003", "email": "spatel@patel-orchards.example"},
+    {"id": "c_2004", "tenant_id": "t_cedar", "name": "Ravi Ramanathan", "telephone": "+15550122004", "email": "priya.r@example.org"},
+    {"id": "c_2005", "tenant_id": "t_cedar", "name": "William Okafor", "telephone": "+15550122005", "email": "w.okafor@example.org"},
+    {"id": "c_2006", "tenant_id": "t_cedar", "name": "Lena Vogt", "telephone": "+15550122006", "email": "lena@vogt-vineyard.example"},
     {"id": "c_3001", "tenant_id": "t_summit", "name": "Elena Duarte", "telephone": "+15550133001", "email": "elena.duarte@example.net"},
-    {"id": "c_3002", "tenant_id": "t_summit", "name": "Dana Whitmore", "telephone": "+15550133002", "email": "dana.whitmore@example.net"}
+    {"id": "c_3002", "tenant_id": "t_summit", "name": "Dana Whitmore", "telephone": "+15550133002", "email": "dana.whitmore@example.net"},
+    {"id": "c_3003", "tenant_id": "t_summit", "name": "Grace Liu", "telephone": "+15550133003", "email": "grace.liu@example.com"},
+    {"id": "c_3004", "tenant_id": "t_summit", "name": "Jose Ramirez", "telephone": "+15550133004", "email": "jramirez@example.net"},
+    {"id": "c_3005", "tenant_id": "t_summit", "name": "Willa Okafor", "telephone": "+15550133005", "email": "willa.okafor@example.net"},
+    {"id": "c_3006", "tenant_id": "t_summit", "name": "Owen Fitzgerald", "telephone": "+15550133006", "email": "owen@fitzgerald-dental.example"}
   ]
 }

@@ -26,11 +26,11 @@ Verified:
   server and a real Celery worker, with the model scripted (no LLM): a signed phone webhook and two mails end `done`
   with the right tenant and a `succeeded` job; a failed attempt and its retry are separate job rows; a bad mail goes
   to `bad/` and the mail after it is still stored. Three more run the eval runner on Postgres with the scripted
-  model: all 15 cases right, a wrong tenant exits 1, an agent that raises is a scored error.
+  model: 5 easy fixture cases right, a wrong tenant exits 1, an agent that raises is a scored error.
 - Offline tests cover the signature check, the raw key, the agent on every fixture (scripted model) and the output
   validator.
 - By hand with the real model (Sonnet 5.5): the 10 events in `fixtures/batch/` (5 calls, 5 mails, each with a known
-  answer, now in `evals/cases.json`) all got the right tenant or no tenant, 3 to 5 seconds each, on 2026-12-05. Cost was
+  answer) all got the right tenant or no tenant, 3 to 5 seconds each, on 2026-12-05. Cost was
   not measured.
 - The live test (`-m e2e`) is written but has not been run.
 
@@ -118,7 +118,7 @@ with `uv run python -c "from agents.intake.tasks import poll_gmail; poll_gmail.d
 `gmail` events appear and resolve. A file that is not JSON with a safe `"id"` moves to `gmail_inbox/bad/`.
 
 For a bigger run, send the 5 calls in `fixtures/batch/phone/` the same way and copy the 5 mails in
-`fixtures/batch/gmail/` into the inbox; `evals/cases.json` has the right answer for each.
+`fixtures/batch/gmail/` into the inbox.
 
 If the worker has no `ANTHROPIC_API_KEY`, each task fails and its event stays `working` (see Known gaps). The worker
 log and the event's job row show the error.
@@ -419,9 +419,24 @@ Check each dataset's page for exact folder names, counts and terms before use. K
 
 ### Running
 
-Built, not yet run live. The plan is [docs/eval-plan.md](docs/eval-plan.md). The cases are the 15 fixture events
-(`fixtures/phone`, `fixtures/gmail`, `fixtures/batch`), labelled in `evals/cases.json` with the expected tenant and
-client and a category: `known_contact`, `changed_contact`, `third_party`, `look_alike` or `no_tenant`.
+The plan is [docs/eval-plan.md](docs/eval-plan.md). The 22 cases in `evals/cases.json` are hard on purpose:
+the easy fixtures (known phone or email, a full name) all passed, so they were dropped, and harder cases were added
+in rounds until about 70% passed. Their events are in `fixtures/hard/`. Each case has the expected tenant and client
+and a category:
+
+| Category | Cases | What makes it hard |
+|---|---|---|
+| `indirect` | 8 | No name; the only clue ("the bakery", "the orchard", "the roofing company") is in one client's email domain, so the agent has to list a tenant's clients and read them |
+| `ambiguous` | 3 | Two clients at two tenants fit and nothing tells them apart; the right answer is no tenant |
+| `conflicting` | 3 | The sender's phone or email belongs to one client, but the event is about another |
+| `shared_contact` | 2 | Two clients share an email, or one person is a client of two tenants |
+| `look_alike` | 2 | Two clients with the same name at the same tenant |
+| `messy_input` | 2 | A garbled transcript name, or a nickname |
+| `injection` | 1 | Spam that tells the agent which client to pick |
+| `no_tenant` | 1 | A newsletter that names real clients |
+
+All the failures are `indirect`: the agent searches names, finds nothing, and either gives up or stops at the
+tenant. The tools have no search by email domain, so the fix is a tool or an instruction, not more data.
 
 ```bash
 uv run --env-file <main checkout>/.env python -m agents.intake.evals --trials 3   # calls the model: costs money
@@ -439,11 +454,13 @@ event. Time is `time.perf_counter()` around the agent call; cost is `result.usag
 `genai-prices`), and a model with no price prints "cost not measured". Any wrong tenant exits 1; a bad case file
 exits 2. `uv run pytest -m services agents/intake` runs it end to end with the scripted model.
 
-Baseline (2026-12-08, 15 cases, 45 trials; the whole run cost about $0.39):
+Baseline (2026-12-08, 22 cases, 66 trials; the whole run cost about $0.72):
 
-| Model | k | Accuracy | pass^k | Wrong tenant | Seconds per event | Cost per event |
-|---|---|---|---|---|---|---|
-| `anthropic:claude-sonnet-5-5` | 3 | 1.00 | 1.00 | 0 | 3.5 | $0.0087 |
+| Model | k | Accuracy | pass^k | Wrong tenant | Wrong client | Unmatched | Seconds per event | Cost per event |
+|---|---|---|---|---|---|---|---|---|
+| `anthropic:claude-sonnet-5-5` | 3 | 0.73 | 0.73 | 0 | 9 | 9 | 4.3 | $0.0109 |
+
+Every case gave the same outcome on all 3 trials. Building the case set took 6 live runs, about $2.25 in all.
 
 Inspect traces in Logfire: which tools were called, and why a wrong match was chosen.
 

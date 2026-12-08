@@ -1,0 +1,8 @@
+{
+ "id": "msg_r06",
+ "from": "patel.family@example.com",
+ "to": "intake@clientdesk.example",
+ "subject": "Hail damage",
+ "date": "2026-12-08T11:45:00Z",
+ "body": "Hello, we had hail last night and there's damage to the roof. Who do I talk to about a claim?\n\nThe Patels"
+}

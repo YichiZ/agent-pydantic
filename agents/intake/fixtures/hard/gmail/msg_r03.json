@@ -1,0 +1,8 @@
+{
+ "id": "msg_r03",
+ "from": "digest@riverside-gazette.example",
+ "to": "office@summit-auto-home.example",
+ "subject": "Riverside Weekly: harvest fair, pie contest, road works",
+ "date": "2026-12-08T07:00:00Z",
+ "body": "This week in Riverside. Elena Duarte took first place in the county pie contest with her apple-quince entry. Kowalczyk Farms will host the harvest fair on Saturday; Tomasz Kowalczyk says parking is free. Road works on Mill Lane continue until Friday. To unsubscribe, reply STOP."
+}

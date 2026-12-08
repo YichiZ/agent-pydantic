@@ -1,0 +1,10 @@
+{
+ "id": "call_r01",
+ "type": "call.transcript.completed",
+ "createdAt": "2026-12-08T11:05:00Z",
+ "data": {
+  "from": "+15550199101",
+  "to": "+15550100999",
+  "transcript": "Voicemail: Hi, it's Grace Liu. I had a question about the last bill, could someone call me back? Thanks."
+ }
+}

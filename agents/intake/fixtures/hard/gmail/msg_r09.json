@@ -1,0 +1,8 @@
+{
+ "id": "msg_r09",
+ "from": "harvest.help@example.org",
+ "to": "intake@clientdesk.example",
+ "subject": "Fair this weekend",
+ "date": "2026-12-08T12:30:00Z",
+ "body": "Hello, I'm helping out at Kowalczyk Farms. The owner asked me to check whether the farm's liability policy covers visitors at the harvest fair we're hosting on Saturday.\n\nMeg (seasonal help)"
+}

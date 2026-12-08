@@ -1,0 +1,10 @@
+{
+ "id": "call_r02",
+ "type": "call.transcript.completed",
+ "createdAt": "2026-12-08T11:30:00Z",
+ "data": {
+  "from": "+15550111002",
+  "to": "+15550100100",
+  "transcript": "Agent: Harbor Line Insurance. Caller: Hi, it's Marcus Oyelaran. Not about my own policy today. My neighbour Dana Whitlock is travelling and asked me to tell you to send her renewal papers to her daughter's address instead. Agent: Understood."
+ }
+}

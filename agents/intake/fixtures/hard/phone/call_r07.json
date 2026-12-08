@@ -1,0 +1,10 @@
+{
+ "id": "call_r07",
+ "type": "call.transcript.completed",
+ "createdAt": "2026-12-08T12:20:00Z",
+ "data": {
+  "from": "+15550199203",
+  "to": "+15550100999",
+  "transcript": "Voicemail: Hi, Bill Okafor here. A pipe burst in the basement overnight and there's water everywhere. Please call me back."
+ }
+}

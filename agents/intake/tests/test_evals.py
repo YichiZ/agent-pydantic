@@ -16,6 +16,22 @@ from agents.intake.tests.scripted import scripted_model
 
 SEED = json.loads(db.SEED_PATH.read_text())
 CASES = load_cases()
+# The scripted model only reads phone numbers, emails and full names, so its tests use these easy fixtures.
+EASY = [
+    {'id': 'call_known_phone', 'source': 'phone', 'path': 'phone/call_known_phone.json', 'tenant_id': 't_harbor', 'client_id': 'c_1001', 'category': 'known_contact'},
+    {'id': 'call_new_phone', 'source': 'phone', 'path': 'phone/call_new_phone.json', 'tenant_id': 't_cedar', 'client_id': 'c_2001', 'category': 'changed_contact'},
+    {'id': 'call_spam', 'source': 'phone', 'path': 'phone/call_spam.json', 'tenant_id': None, 'client_id': None, 'category': 'no_tenant'},
+    {'id': 'call_b02', 'source': 'phone', 'path': 'batch/phone/call_b02.json', 'tenant_id': 't_summit', 'client_id': 'c_3002', 'category': 'look_alike'},
+    {'id': 'msg_b03', 'source': 'gmail', 'path': 'batch/gmail/msg_b03.json', 'tenant_id': None, 'client_id': None, 'category': 'no_tenant'},
+]
+
+
+@pytest.fixture
+def easy_cases(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    path = tmp_path / 'cases.json'
+    path.write_text(json.dumps(EASY))
+    monkeypatch.setattr(run, 'CASES_PATH', path)
+    monkeypatch.setattr(run, 'BASELINE_PATH', tmp_path / 'baseline.json')
 
 
 def case(tenant_id: str | None, client_id: str | None, category: str = 'known_contact', id: str = 'c1') -> EvalCase:
@@ -77,9 +93,9 @@ def test_the_change_from_the_baseline_flags_what_got_worse() -> None:
 
 # The case file.
 
-def test_the_case_file_has_the_fifteen_fixtures_and_every_category() -> None:
-    assert len(CASES) == 15 and len({c.id for c in CASES}) == 15
-    assert {c.category for c in CASES} == set(run.CATEGORIES)
+def test_the_case_file_has_unique_ids_and_known_categories() -> None:
+    assert len(CASES) == 22 and len({c.id for c in CASES}) == 22
+    assert {c.category for c in CASES} <= set(run.CATEGORIES)
 
 
 @pytest.mark.parametrize('c', CASES, ids=lambda c: c.id)
@@ -87,7 +103,7 @@ def test_each_case_points_at_a_fixture_and_seeded_ids(c: EvalCase) -> None:
     assert (run.FIXTURES / c.path).is_file() and c.source == Path(c.path).parent.name
     clients = {client['id']: client['tenant_id'] for client in SEED['clients']}
     assert c.tenant_id is None and c.client_id is None or clients[c.client_id] == c.tenant_id
-    assert (c.tenant_id is None) == (c.category == 'no_tenant')
+    assert (c.tenant_id is None) == (c.category in ('no_tenant', 'injection', 'ambiguous'))
 
 
 @pytest.mark.parametrize(('change', 'message'), [
@@ -116,19 +132,18 @@ def test_a_bad_case_file_exits_2(monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 # The whole runner, on the compose Postgres, with the scripted model.
 
 @pytest.mark.services
-def test_the_runner_scores_every_case_with_the_scripted_model(monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
-                                                              capsys: pytest.CaptureFixture[str]) -> None:
+def test_the_runner_scores_every_case_with_the_scripted_model(easy_cases: None, monkeypatch: pytest.MonkeyPatch,
+                                                              tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     monkeypatch.setattr(agent, 'model', FunctionModel(scripted_model))  # not override: trials run on other threads
-    monkeypatch.setattr(run, 'BASELINE_PATH', tmp_path / 'baseline.json')
 
     assert run.main(['--trials', '2']) == 0
     out = capsys.readouterr().out
-    assert '15 cases, 30 trials' in out and 'accuracy 1.0000' in out and 'pass^2 1.0000' in out
+    assert '5 cases, 10 trials' in out and 'accuracy 1.0000' in out and 'pass^2 1.0000' in out
     assert 'cost not measured' in out and 'No baseline yet' in out
 
     assert run.main(['--trials', '2', '--save']) == 0
     saved = run.Summary.model_validate_json((tmp_path / 'baseline.json').read_text())
-    assert (saved.k, saved.trials, saved.outcomes['right'], saved.cost_usd) == (2, 30, 30, None)
+    assert (saved.k, saved.trials, saved.outcomes['right'], saved.cost_usd) == (2, 10, 10, None)
     assert saved.seconds > 0
 
     assert run.main(['--case', 'call_b02', 'msg_b03']) == 0
@@ -137,24 +152,22 @@ def test_the_runner_scores_every_case_with_the_scripted_model(monkeypatch: pytes
 
 
 @pytest.mark.services
-def test_a_wrong_tenant_exits_1(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+def test_a_wrong_tenant_exits_1(easy_cases: None, monkeypatch: pytest.MonkeyPatch) -> None:
     def always_harbor(messages, info):
         return ModelResponse(parts=[ToolCallPart(info.output_tools[0].name,
                                                  {'tenant_id': 't_harbor', 'client_id': None, 'evidence': 'x'})])
 
     monkeypatch.setattr(agent, 'model', FunctionModel(always_harbor))
-    monkeypatch.setattr(run, 'BASELINE_PATH', tmp_path / 'baseline.json')
     assert run.main(['--case', 'call_spam']) == 1
 
 
 @pytest.mark.services
-def test_an_agent_that_raises_is_a_scored_error(monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+def test_an_agent_that_raises_is_a_scored_error(easy_cases: None, monkeypatch: pytest.MonkeyPatch,
                                                 capsys: pytest.CaptureFixture[str]) -> None:
     def broken(messages, info):
         raise RuntimeError('model unavailable')
 
     monkeypatch.setattr(agent, 'model', FunctionModel(broken))
-    monkeypatch.setattr(run, 'BASELINE_PATH', tmp_path / 'baseline.json')
-    assert run.main(['--case', 'call_b01']) == 0
+    assert run.main(['--case', 'call_known_phone']) == 0
     out = capsys.readouterr().out
     assert 'error x1  RuntimeError: model unavailable' in out and 'accuracy 0.0000' in out

@@ -35,11 +35,13 @@ BASELINE_PATH = HERE / 'baseline.json'
 FIXTURES = HERE.parent / 'fixtures'
 TEST_DB = 'intake_eval'
 CONCURRENCY = 4
-CATEGORIES = ('known_contact', 'changed_contact', 'third_party', 'look_alike', 'no_tenant')
+CATEGORIES = ('known_contact', 'changed_contact', 'third_party', 'look_alike', 'no_tenant', 'shared_contact',
+              'conflicting', 'messy_input', 'injection', 'ambiguous', 'indirect')
 OUTCOMES = ('right', 'wrong client', 'unmatched', 'wrong tenant', 'error')  # error: the agent raised
 WORSE_WHEN_HIGHER = {'wrong client', 'unmatched', 'wrong tenant', 'error', 'seconds', 'cost_usd'}
 
-type Category = Literal['known_contact', 'changed_contact', 'third_party', 'look_alike', 'no_tenant']
+type Category = Literal['known_contact', 'changed_contact', 'third_party', 'look_alike', 'no_tenant', 'shared_contact',
+                        'conflicting', 'messy_input', 'injection', 'ambiguous', 'indirect']
 type Outcome = Literal['right', 'wrong client', 'unmatched', 'wrong tenant', 'error']
 
 

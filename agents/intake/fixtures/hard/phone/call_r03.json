@@ -1,0 +1,10 @@
+{
+ "id": "call_r03",
+ "type": "call.transcript.completed",
+ "createdAt": "2026-12-08T11:35:00Z",
+ "data": {
+  "from": "+15550199102",
+  "to": "+15550100200",
+  "transcript": "Agent: Cedar Ridge Insurance. Caller: hi this is to mash co val check, the storm took down the fence along the north pasture, I need someone to come look at it."
+ }
+}

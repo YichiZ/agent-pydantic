@@ -34,9 +34,9 @@ category, and mean seconds and mean cost per event. Any **wrong tenant** makes t
 - `look_alike`: name close to a client at another tenant
 - `no_tenant`: spam, phishing, wrong number
 
-Start with the 15 fixtures that exist: the 10 in `fixtures/batch/` (labels move here from `expected.json`, which is
-then deleted) and the 5 in `fixtures/phone` and `fixtures/gmail`. Growing it to about 50 hand-written cases is a
-later step; I would add cases where the agent fails, not more easy ones.
+Update, 2026-12-08: the 15 starting cases all passed on Sonnet 5.5, so they were replaced with 22 harder ones in
+`fixtures/hard/`, built in rounds until about 70% passed. New categories: `indirect`, `ambiguous`, `conflicting`,
+`shared_contact`, `messy_input`, `injection`. The README's Evals section lists them and the baseline.
 
 ## Runner
 
