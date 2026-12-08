@@ -7,17 +7,25 @@ requires-python = ">=3.13"
 dependencies = [
     "celery[redis]>=5.7.0",
     "cryptography>=50.0.2",
+    "fastapi>=0.165.2",
     "genai-prices>=0.2.5",
     "logfire>=6.0.0",
+    "numpy>=2.5.5",
+    "pgvector>=0.5.1",
     "psycopg[binary]>=3.3.9",
+    "pyarrow>=26.0.1",
     "pydantic-ai>=2.71.0",
     "pydantic-ai-harness[playwright]>=0.75.0",
     "python-dotenv>=1.2.4",
     "pyyaml>=6.0.4",
+    "scikit-learn>=1.9.1",
+    "tiktoken>=0.14.0",
+    "uvicorn>=0.56.0",
 ]
 
 [dependency-groups]
 dev = [
+    "httpx>=0.29.0",
     "pytest>=9.2.0",
     "pytest-cov>=7.1.0",
 ]
@@ -27,6 +35,6 @@ testpaths = ["agents"]
 pythonpath = ["."]
 addopts = "-m 'not e2e and not services'"  # offline by default; `-m e2e` runs live tests, `-m services` the pipeline
 markers = [
-    "e2e: live runs against the real model; need ANTHROPIC_API_KEY",
+    "e2e: live runs against the real model; each needs its agent's credentials (ANTHROPIC_API_KEY, or the Codex login) and skips without them",
     "services: needs Redis and Postgres from agents/intake/docker-compose.yml",
 ]

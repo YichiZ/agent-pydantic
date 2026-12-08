@@ -28,6 +28,16 @@ agents/browser/evals/.benchmark/
 # Browser agent eval: full judge reports (they paraphrase the rubric; local only)
 agents/browser/evals/.reports/
 
+# Chat topic clustering: the WildChat shard and transcripts (seed-wildchat rebuilds them)
+agents/chat_topic_clustering/data/
+
+# Chat topic clustering search eval: per-run results (queries, ranks); summaries go in evals/runs/README.md
+agents/chat_topic_clustering/evals/runs/*.json
+
+# Revenue agent: the SalesWorlds download and the databases built from it (gated dataset; local only)
+agents/revenue/evals/.benchmark
+agents/revenue/evals/.reports
+
 # Intake agent: local raw events and the stand-in Gmail inbox
 raw/
 gmail_inbox/
