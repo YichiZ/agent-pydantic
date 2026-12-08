@@ -1,0 +1,10 @@
+{
+ "id": "rc39",
+ "type": "call.transcript.completed",
+ "createdAt": "2026-12-08T15:00:00Z",
+ "data": {
+  "from": "+15553156902",
+  "to": "+15550100300",
+  "transcript": "This call may be recorded for quality assurance. Summit Auto and Home, this is Brandon. Hi, is this Copper Kettle? I want to order two large pepperoni for pickup. No, sorry, this is an insurance office. Oh. Sorry. Wrong number."
+ }
+}

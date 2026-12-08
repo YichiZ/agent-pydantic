@@ -1,0 +1,10 @@
+{
+ "id": "rc33",
+ "type": "call.transcript.completed",
+ "createdAt": "2026-12-08T15:00:00Z",
+ "data": {
+  "from": "+15556391184",
+  "to": "+15550100100",
+  "transcript": "This call may be recorded for quality assurance. Thank you for calling Harbor Line Insurance, this is Desiree. Hi, my name is Thi Nguyen. T H I. I got a new car, I need to swap it on the policy. Okay. What's the new car? A Corolla."
+ }
+}

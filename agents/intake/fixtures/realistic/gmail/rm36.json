@@ -1,0 +1,8 @@
+{
+ "id": "rm36",
+ "from": "security@cedar-ridge-verify.example",
+ "to": "office@cedar-ridge.example",
+ "subject": "Action required: verify your mailbox",
+ "date": "2026-12-08T15:00:00Z",
+ "body": "Your mailbox will be suspended in 24 hours. Click here to verify your account credentials.\n"
+}

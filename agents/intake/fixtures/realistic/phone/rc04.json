@@ -1,0 +1,10 @@
+{
+ "id": "rc04",
+ "type": "call.transcript.completed",
+ "createdAt": "2026-12-08T15:00:00Z",
+ "data": {
+  "from": "+15559626842",
+  "to": "+15550100200",
+  "transcript": "This call may be recorded for quality assurance. Cedar Ridge Insurance, this is Tom. Hey Tom, it's Gary over at Hilltop Movers, I'm the dispatcher. One of our guys backed the box truck into a mailbox this morning. On Ferris. The brick kind, so, you know. It's not a little mailbox. Got it. Was anybody hurt? No, no, nobody hurt, the homeowner's pretty upset though. She was out there taking pictures. Okay. Do you have the homeowner's name and number? I've got her number, I don't have her name. I can text it to you. Okay, let me open a claim. One second."
+ }
+}

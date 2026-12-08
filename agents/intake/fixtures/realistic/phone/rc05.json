@@ -1,0 +1,10 @@
+{
+ "id": "rc05",
+ "type": "call.transcript.completed",
+ "createdAt": "2026-12-08T15:00:00Z",
+ "data": {
+  "from": "+15553192874",
+  "to": "+15550100100",
+  "transcript": "This call may be recorded for quality assurance. Thank you for calling Harbor Line Insurance. My name is Desiree. How can I help? Hi Desiree, this is Mohammed Ali. I got a letter saying my policy is going to be non-renewed? I've never had a claim. I don't understand. Okay, I'm sorry about that, let me pull it up. Sometimes those go out when there's a, a missing document. Can you verify your date of birth for me? It's, um. March. Yeah. Okay, I see it. So it looks like we're missing the, the inspection photos on the house."
+ }
+}

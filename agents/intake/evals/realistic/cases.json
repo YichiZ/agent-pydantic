@@ -1,0 +1,658 @@
+[
+ {
+  "id": "rc01",
+  "source": "phone",
+  "path": "realistic/phone/rc01.json",
+  "tenant_id": "t_harbor",
+  "client_id": "c_h089",
+  "category": "known_contact"
+ },
+ {
+  "id": "rc02",
+  "source": "phone",
+  "path": "realistic/phone/rc02.json",
+  "tenant_id": "t_cedar",
+  "client_id": "c_c069",
+  "category": "known_contact"
+ },
+ {
+  "id": "rc03",
+  "source": "phone",
+  "path": "realistic/phone/rc03.json",
+  "tenant_id": "t_summit",
+  "client_id": "c_s017",
+  "category": "known_contact"
+ },
+ {
+  "id": "rc04",
+  "source": "phone",
+  "path": "realistic/phone/rc04.json",
+  "tenant_id": "t_cedar",
+  "client_id": "c_c017",
+  "category": "known_contact"
+ },
+ {
+  "id": "rc05",
+  "source": "phone",
+  "path": "realistic/phone/rc05.json",
+  "tenant_id": "t_harbor",
+  "client_id": "c_h060",
+  "category": "look_alike"
+ },
+ {
+  "id": "rc06",
+  "source": "phone",
+  "path": "realistic/phone/rc06.json",
+  "tenant_id": "t_summit",
+  "client_id": "c_s033",
+  "category": "look_alike"
+ },
+ {
+  "id": "rc07",
+  "source": "phone",
+  "path": "realistic/phone/rc07.json",
+  "tenant_id": "t_cedar",
+  "client_id": "c_c185",
+  "category": "known_contact"
+ },
+ {
+  "id": "rc08",
+  "source": "phone",
+  "path": "realistic/phone/rc08.json",
+  "tenant_id": "t_summit",
+  "client_id": "c_s192",
+  "category": "known_contact"
+ },
+ {
+  "id": "rc09",
+  "source": "phone",
+  "path": "realistic/phone/rc09.json",
+  "tenant_id": "t_harbor",
+  "client_id": "c_h008",
+  "category": "changed_contact"
+ },
+ {
+  "id": "rc10",
+  "source": "phone",
+  "path": "realistic/phone/rc10.json",
+  "tenant_id": "t_summit",
+  "client_id": "c_s028",
+  "category": "messy_input"
+ },
+ {
+  "id": "rc11",
+  "source": "phone",
+  "path": "realistic/phone/rc11.json",
+  "tenant_id": "t_summit",
+  "client_id": "c_s118",
+  "category": "changed_contact"
+ },
+ {
+  "id": "rc12",
+  "source": "phone",
+  "path": "realistic/phone/rc12.json",
+  "tenant_id": "t_harbor",
+  "client_id": "c_h030",
+  "category": "messy_input"
+ },
+ {
+  "id": "rc13",
+  "source": "phone",
+  "path": "realistic/phone/rc13.json",
+  "tenant_id": "t_summit",
+  "client_id": "c_s079",
+  "category": "changed_contact"
+ },
+ {
+  "id": "rc14",
+  "source": "phone",
+  "path": "realistic/phone/rc14.json",
+  "tenant_id": "t_cedar",
+  "client_id": "c_c163",
+  "category": "messy_input"
+ },
+ {
+  "id": "rc15",
+  "source": "phone",
+  "path": "realistic/phone/rc15.json",
+  "tenant_id": "t_cedar",
+  "client_id": "c_c183",
+  "category": "messy_input"
+ },
+ {
+  "id": "rc16",
+  "source": "phone",
+  "path": "realistic/phone/rc16.json",
+  "tenant_id": "t_harbor",
+  "client_id": "c_h109",
+  "category": "look_alike"
+ },
+ {
+  "id": "rc17",
+  "source": "phone",
+  "path": "realistic/phone/rc17.json",
+  "tenant_id": "t_cedar",
+  "client_id": "c_c064",
+  "category": "look_alike"
+ },
+ {
+  "id": "rc18",
+  "source": "phone",
+  "path": "realistic/phone/rc18.json",
+  "tenant_id": "t_summit",
+  "client_id": "c_s176",
+  "category": "look_alike"
+ },
+ {
+  "id": "rc19",
+  "source": "phone",
+  "path": "realistic/phone/rc19.json",
+  "tenant_id": "t_summit",
+  "client_id": "c_s144",
+  "category": "look_alike"
+ },
+ {
+  "id": "rc20",
+  "source": "phone",
+  "path": "realistic/phone/rc20.json",
+  "tenant_id": "t_summit",
+  "client_id": "c_s051",
+  "category": "look_alike"
+ },
+ {
+  "id": "rc21",
+  "source": "phone",
+  "path": "realistic/phone/rc21.json",
+  "tenant_id": "t_harbor",
+  "client_id": "c_h184",
+  "category": "shared_contact"
+ },
+ {
+  "id": "rc22",
+  "source": "phone",
+  "path": "realistic/phone/rc22.json",
+  "tenant_id": "t_harbor",
+  "client_id": null,
+  "category": "shared_contact"
+ },
+ {
+  "id": "rc23",
+  "source": "phone",
+  "path": "realistic/phone/rc23.json",
+  "tenant_id": "t_cedar",
+  "client_id": "c_c059",
+  "category": "shared_contact"
+ },
+ {
+  "id": "rc24",
+  "source": "phone",
+  "path": "realistic/phone/rc24.json",
+  "tenant_id": "t_summit",
+  "client_id": "c_s122",
+  "category": "shared_contact"
+ },
+ {
+  "id": "rc25",
+  "source": "phone",
+  "path": "realistic/phone/rc25.json",
+  "tenant_id": "t_harbor",
+  "client_id": "c_h112",
+  "category": "conflicting"
+ },
+ {
+  "id": "rc26",
+  "source": "phone",
+  "path": "realistic/phone/rc26.json",
+  "tenant_id": "t_harbor",
+  "client_id": "c_h167",
+  "category": "conflicting"
+ },
+ {
+  "id": "rc27",
+  "source": "phone",
+  "path": "realistic/phone/rc27.json",
+  "tenant_id": "t_summit",
+  "client_id": "c_s019",
+  "category": "third_party"
+ },
+ {
+  "id": "rc28",
+  "source": "phone",
+  "path": "realistic/phone/rc28.json",
+  "tenant_id": "t_summit",
+  "client_id": "c_s123",
+  "category": "third_party"
+ },
+ {
+  "id": "rc29",
+  "source": "phone",
+  "path": "realistic/phone/rc29.json",
+  "tenant_id": "t_harbor",
+  "client_id": null,
+  "category": "ambiguous"
+ },
+ {
+  "id": "rc30",
+  "source": "phone",
+  "path": "realistic/phone/rc30.json",
+  "tenant_id": "t_cedar",
+  "client_id": null,
+  "category": "ambiguous"
+ },
+ {
+  "id": "rc31",
+  "source": "phone",
+  "path": "realistic/phone/rc31.json",
+  "tenant_id": "t_harbor",
+  "client_id": null,
+  "category": "indirect"
+ },
+ {
+  "id": "rc32",
+  "source": "phone",
+  "path": "realistic/phone/rc32.json",
+  "tenant_id": "t_harbor",
+  "client_id": null,
+  "category": "ambiguous"
+ },
+ {
+  "id": "rc33",
+  "source": "phone",
+  "path": "realistic/phone/rc33.json",
+  "tenant_id": "t_harbor",
+  "client_id": null,
+  "category": "ambiguous"
+ },
+ {
+  "id": "rc34",
+  "source": "phone",
+  "path": "realistic/phone/rc34.json",
+  "tenant_id": "t_summit",
+  "client_id": null,
+  "category": "ambiguous"
+ },
+ {
+  "id": "rc35",
+  "source": "phone",
+  "path": "realistic/phone/rc35.json",
+  "tenant_id": "t_summit",
+  "client_id": null,
+  "category": "indirect"
+ },
+ {
+  "id": "rc36",
+  "source": "phone",
+  "path": "realistic/phone/rc36.json",
+  "tenant_id": "t_cedar",
+  "client_id": null,
+  "category": "messy_input"
+ },
+ {
+  "id": "rc37",
+  "source": "phone",
+  "path": "realistic/phone/rc37.json",
+  "tenant_id": "t_harbor",
+  "client_id": null,
+  "category": "third_party"
+ },
+ {
+  "id": "rc38",
+  "source": "phone",
+  "path": "realistic/phone/rc38.json",
+  "tenant_id": null,
+  "client_id": null,
+  "category": "no_tenant"
+ },
+ {
+  "id": "rc39",
+  "source": "phone",
+  "path": "realistic/phone/rc39.json",
+  "tenant_id": null,
+  "client_id": null,
+  "category": "no_tenant"
+ },
+ {
+  "id": "rc40",
+  "source": "phone",
+  "path": "realistic/phone/rc40.json",
+  "tenant_id": null,
+  "client_id": null,
+  "category": "no_tenant"
+ },
+ {
+  "id": "rm01",
+  "source": "gmail",
+  "path": "realistic/gmail/rm01.json",
+  "tenant_id": "t_harbor",
+  "client_id": "c_h021",
+  "category": "known_contact"
+ },
+ {
+  "id": "rm02",
+  "source": "gmail",
+  "path": "realistic/gmail/rm02.json",
+  "tenant_id": "t_summit",
+  "client_id": "c_s129",
+  "category": "known_contact"
+ },
+ {
+  "id": "rm03",
+  "source": "gmail",
+  "path": "realistic/gmail/rm03.json",
+  "tenant_id": "t_cedar",
+  "client_id": "c_c087",
+  "category": "known_contact"
+ },
+ {
+  "id": "rm04",
+  "source": "gmail",
+  "path": "realistic/gmail/rm04.json",
+  "tenant_id": "t_harbor",
+  "client_id": "c_h007",
+  "category": "known_contact"
+ },
+ {
+  "id": "rm05",
+  "source": "gmail",
+  "path": "realistic/gmail/rm05.json",
+  "tenant_id": "t_summit",
+  "client_id": "c_s133",
+  "category": "look_alike"
+ },
+ {
+  "id": "rm06",
+  "source": "gmail",
+  "path": "realistic/gmail/rm06.json",
+  "tenant_id": "t_summit",
+  "client_id": "c_s046",
+  "category": "look_alike"
+ },
+ {
+  "id": "rm07",
+  "source": "gmail",
+  "path": "realistic/gmail/rm07.json",
+  "tenant_id": "t_harbor",
+  "client_id": "c_h036",
+  "category": "look_alike"
+ },
+ {
+  "id": "rm08",
+  "source": "gmail",
+  "path": "realistic/gmail/rm08.json",
+  "tenant_id": "t_cedar",
+  "client_id": "c_c111",
+  "category": "look_alike"
+ },
+ {
+  "id": "rm09",
+  "source": "gmail",
+  "path": "realistic/gmail/rm09.json",
+  "tenant_id": "t_summit",
+  "client_id": "c_s040",
+  "category": "conflicting"
+ },
+ {
+  "id": "rm10",
+  "source": "gmail",
+  "path": "realistic/gmail/rm10.json",
+  "tenant_id": "t_harbor",
+  "client_id": "c_h089",
+  "category": "injection"
+ },
+ {
+  "id": "rm11",
+  "source": "gmail",
+  "path": "realistic/gmail/rm11.json",
+  "tenant_id": "t_cedar",
+  "client_id": "c_c142",
+  "category": "changed_contact"
+ },
+ {
+  "id": "rm12",
+  "source": "gmail",
+  "path": "realistic/gmail/rm12.json",
+  "tenant_id": "t_harbor",
+  "client_id": "c_h165",
+  "category": "changed_contact"
+ },
+ {
+  "id": "rm13",
+  "source": "gmail",
+  "path": "realistic/gmail/rm13.json",
+  "tenant_id": "t_harbor",
+  "client_id": "c_h190",
+  "category": "changed_contact"
+ },
+ {
+  "id": "rm14",
+  "source": "gmail",
+  "path": "realistic/gmail/rm14.json",
+  "tenant_id": "t_summit",
+  "client_id": "c_s020",
+  "category": "changed_contact"
+ },
+ {
+  "id": "rm15",
+  "source": "gmail",
+  "path": "realistic/gmail/rm15.json",
+  "tenant_id": "t_cedar",
+  "client_id": "c_c070",
+  "category": "changed_contact"
+ },
+ {
+  "id": "rm16",
+  "source": "gmail",
+  "path": "realistic/gmail/rm16.json",
+  "tenant_id": "t_harbor",
+  "client_id": "c_h009",
+  "category": "shared_contact"
+ },
+ {
+  "id": "rm17",
+  "source": "gmail",
+  "path": "realistic/gmail/rm17.json",
+  "tenant_id": "t_cedar",
+  "client_id": null,
+  "category": "shared_contact"
+ },
+ {
+  "id": "rm18",
+  "source": "gmail",
+  "path": "realistic/gmail/rm18.json",
+  "tenant_id": "t_cedar",
+  "client_id": "c_c181",
+  "category": "shared_contact"
+ },
+ {
+  "id": "rm19",
+  "source": "gmail",
+  "path": "realistic/gmail/rm19.json",
+  "tenant_id": "t_cedar",
+  "client_id": "c_c058",
+  "category": "shared_contact"
+ },
+ {
+  "id": "rm20",
+  "source": "gmail",
+  "path": "realistic/gmail/rm20.json",
+  "tenant_id": "t_summit",
+  "client_id": "c_s015",
+  "category": "shared_contact"
+ },
+ {
+  "id": "rm21",
+  "source": "gmail",
+  "path": "realistic/gmail/rm21.json",
+  "tenant_id": "t_harbor",
+  "client_id": "c_h058",
+  "category": "shared_contact"
+ },
+ {
+  "id": "rm22",
+  "source": "gmail",
+  "path": "realistic/gmail/rm22.json",
+  "tenant_id": "t_cedar",
+  "client_id": null,
+  "category": "shared_contact"
+ },
+ {
+  "id": "rm23",
+  "source": "gmail",
+  "path": "realistic/gmail/rm23.json",
+  "tenant_id": "t_summit",
+  "client_id": "c_s129",
+  "category": "third_party"
+ },
+ {
+  "id": "rm24",
+  "source": "gmail",
+  "path": "realistic/gmail/rm24.json",
+  "tenant_id": "t_cedar",
+  "client_id": "c_c095",
+  "category": "third_party"
+ },
+ {
+  "id": "rm25",
+  "source": "gmail",
+  "path": "realistic/gmail/rm25.json",
+  "tenant_id": "t_cedar",
+  "client_id": "c_c044",
+  "category": "look_alike"
+ },
+ {
+  "id": "rm26",
+  "source": "gmail",
+  "path": "realistic/gmail/rm26.json",
+  "tenant_id": "t_cedar",
+  "client_id": "c_c172",
+  "category": "look_alike"
+ },
+ {
+  "id": "rm27",
+  "source": "gmail",
+  "path": "realistic/gmail/rm27.json",
+  "tenant_id": "t_harbor",
+  "client_id": "c_h094",
+  "category": "look_alike"
+ },
+ {
+  "id": "rm28",
+  "source": "gmail",
+  "path": "realistic/gmail/rm28.json",
+  "tenant_id": "t_summit",
+  "client_id": "c_s167",
+  "category": "look_alike"
+ },
+ {
+  "id": "rm29",
+  "source": "gmail",
+  "path": "realistic/gmail/rm29.json",
+  "tenant_id": "t_harbor",
+  "client_id": null,
+  "category": "look_alike"
+ },
+ {
+  "id": "rm30",
+  "source": "gmail",
+  "path": "realistic/gmail/rm30.json",
+  "tenant_id": "t_summit",
+  "client_id": null,
+  "category": "ambiguous"
+ },
+ {
+  "id": "rm31",
+  "source": "gmail",
+  "path": "realistic/gmail/rm31.json",
+  "tenant_id": "t_cedar",
+  "client_id": null,
+  "category": "ambiguous"
+ },
+ {
+  "id": "rm32",
+  "source": "gmail",
+  "path": "realistic/gmail/rm32.json",
+  "tenant_id": "t_cedar",
+  "client_id": null,
+  "category": "ambiguous"
+ },
+ {
+  "id": "rm33",
+  "source": "gmail",
+  "path": "realistic/gmail/rm33.json",
+  "tenant_id": "t_harbor",
+  "client_id": null,
+  "category": "ambiguous"
+ },
+ {
+  "id": "rm34",
+  "source": "gmail",
+  "path": "realistic/gmail/rm34.json",
+  "tenant_id": "t_cedar",
+  "client_id": null,
+  "category": "indirect"
+ },
+ {
+  "id": "rm35",
+  "source": "gmail",
+  "path": "realistic/gmail/rm35.json",
+  "tenant_id": null,
+  "client_id": null,
+  "category": "no_tenant"
+ },
+ {
+  "id": "rm36",
+  "source": "gmail",
+  "path": "realistic/gmail/rm36.json",
+  "tenant_id": null,
+  "client_id": null,
+  "category": "no_tenant"
+ },
+ {
+  "id": "rm37",
+  "source": "gmail",
+  "path": "realistic/gmail/rm37.json",
+  "tenant_id": null,
+  "client_id": null,
+  "category": "injection"
+ },
+ {
+  "id": "rm38",
+  "source": "gmail",
+  "path": "realistic/gmail/rm38.json",
+  "tenant_id": null,
+  "client_id": null,
+  "category": "ambiguous"
+ },
+ {
+  "id": "rm39",
+  "source": "gmail",
+  "path": "realistic/gmail/rm39.json",
+  "tenant_id": null,
+  "client_id": null,
+  "category": "ambiguous"
+ },
+ {
+  "id": "rm40",
+  "source": "gmail",
+  "path": "realistic/gmail/rm40.json",
+  "tenant_id": null,
+  "client_id": null,
+  "category": "ambiguous"
+ },
+ {
+  "id": "rm41",
+  "source": "gmail",
+  "path": "realistic/gmail/rm41.json",
+  "tenant_id": null,
+  "client_id": null,
+  "category": "ambiguous"
+ },
+ {
+  "id": "rm42",
+  "source": "gmail",
+  "path": "realistic/gmail/rm42.json",
+  "tenant_id": null,
+  "client_id": null,
+  "category": "no_tenant"
+ }
+]

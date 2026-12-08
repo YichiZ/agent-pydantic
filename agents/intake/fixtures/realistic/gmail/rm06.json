@@ -1,0 +1,8 @@
+{
+ "id": "rm06",
+ "from": "jim.smith@example.org",
+ "to": "intake@clientdesk.example",
+ "subject": "Re: renewal",
+ "date": "2026-12-08T15:00:00Z",
+ "body": "Got the renewal. Looks fine, go ahead and renew.\n\nJim\n\n> On Dec 3, 2026, Summit Auto and Home wrote:\n> Your policy renews on January 1.\n"
+}

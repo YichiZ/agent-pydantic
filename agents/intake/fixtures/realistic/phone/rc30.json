@@ -1,0 +1,10 @@
+{
+ "id": "rc30",
+ "type": "call.transcript.completed",
+ "createdAt": "2026-12-08T15:00:00Z",
+ "data": {
+  "from": "+15553307761",
+  "to": "+15550100200",
+  "transcript": "This call may be recorded for quality assurance. Thank you for calling Cedar Ridge Insurance. This is Andre. Hi. I'm, uh, I just bought a house. I need homeowners. The bank needs it by Friday. Congratulations. Okay. Are you insured with us currently? No. No, I've never. My name is Bernadette. Okoro. O K O R O. Okay, Bernadette Okoro."
+ }
+}

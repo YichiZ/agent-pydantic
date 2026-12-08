@@ -1,0 +1,10 @@
+{
+ "id": "rc13",
+ "type": "call.transcript.completed",
+ "createdAt": "2026-12-08T15:00:00Z",
+ "data": {
+  "from": "+15557395518",
+  "to": "+15550100300",
+  "transcript": "This call may be recorded for quality assurance. Thank you for calling Summit Auto and Home, this is Priscilla. Hi, this is Basia, I own Kowalski Bakery. On, on Fifth. We have the business policy with you. My cell phone, this is my cell. Our freezer broke and we lost, I don't know, maybe two thousand dollars of product. Is that covered? Okay, let me look at the policy for Kowalski Bakery. One moment."
+ }
+}

@@ -1,0 +1,8 @@
+{
+ "id": "rm38",
+ "from": "dkim.personal@example.net",
+ "to": "intake@clientdesk.example",
+ "subject": "Policy",
+ "date": "2026-12-08T15:00:00Z",
+ "body": "Hi, I need to change my deductible. Thanks, David Kim\n"
+}

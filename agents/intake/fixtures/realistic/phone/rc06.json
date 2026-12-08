@@ -1,0 +1,10 @@
+{
+ "id": "rc06",
+ "type": "call.transcript.completed",
+ "createdAt": "2026-12-08T15:00:00Z",
+ "data": {
+  "from": "+15557312679",
+  "to": "+15550100300",
+  "transcript": "This call may be recorded for quality assurance. Summit Auto and Home, this is Priscilla. Hi. Yeah, this is William Brown, I want to cancel the, uh, the roadside assistance. I never use it. I have it through my credit card already. Okay. I can help with that. Do you want to keep everything else the same? Yeah, just take off the roadside. And can you tell me how much that's going to drop it. Sure. One moment."
+ }
+}

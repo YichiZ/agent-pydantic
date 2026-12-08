@@ -4,6 +4,7 @@
     uv run --env-file <main checkout>/.env python -m agents.intake.evals --trials 3   # pass^3
     uv run --env-file <main checkout>/.env python -m agents.intake.evals --case call_b02 msg_b03
     uv run --env-file <main checkout>/.env python -m agents.intake.evals --save       # make this run baseline.json
+    uv run --env-file <main checkout>/.env python -m agents.intake.evals --split realistic  # 600-client seed
 
 Calls the real model (costs money). Uses the Postgres database `intake_eval` on DATABASE_URL's server, created and
 seeded at start and dropped at the end. Exits 1 if any trial named the wrong tenant, 2 if the case file is bad.
@@ -33,6 +34,7 @@ HERE = Path(__file__).resolve().parent
 CASES_PATH = HERE / 'cases.json'
 BASELINE_PATH = HERE / 'baseline.json'
 FIXTURES = HERE.parent / 'fixtures'
+SPLITS = ('default', 'realistic')
 TEST_DB = 'intake_eval'
 CONCURRENCY = 4
 CATEGORIES = ('known_contact', 'changed_contact', 'third_party', 'look_alike', 'no_tenant', 'shared_contact',
@@ -85,13 +87,28 @@ class Summary(BaseModel):
     cost_usd: float | None  # mean per trial that finished; None when any had no price
 
 
-def load_cases(path: Path | None = None) -> list[EvalCase]:
+@dataclass(frozen=True)
+class SplitPaths:
+    cases: Path
+    baseline: Path
+    seed: Path
+
+
+def split_paths(split: str) -> SplitPaths:
+    """Read at call time, so tests can patch CASES_PATH and BASELINE_PATH."""
+    if split == 'realistic':
+        return SplitPaths(HERE / 'realistic' / 'cases.json', HERE / 'realistic' / 'baseline.json',
+                          FIXTURES / 'realistic' / 'seed.json')
+    return SplitPaths(CASES_PATH, BASELINE_PATH, db.SEED_PATH)
+
+
+def load_cases(path: Path | None = None, seed_path: Path | None = None) -> list[EvalCase]:
     """The cases, checked against the fixtures and the seed so a bad file fails before any model call."""
     try:
         cases = TypeAdapter(list[EvalCase]).validate_json((path or CASES_PATH).read_bytes())
     except (OSError, ValidationError) as error:
         raise CaseFileError(str(error)) from error
-    seed = json.loads(db.SEED_PATH.read_text())
+    seed = json.loads((seed_path or db.SEED_PATH).read_text())
     clients = {client['id']: client['tenant_id'] for client in seed['clients']}
     tenants = {tenant['id'] for tenant in seed['tenants']}
     for case in cases:
@@ -215,21 +232,21 @@ def compare(now: Summary, then: Summary) -> list[str]:
     return lines
 
 
-def baseline_lines(s: Summary, save: bool) -> list[str]:
+def baseline_lines(s: Summary, save: bool, path: Path) -> list[str]:
     if save:
-        BASELINE_PATH.write_text(s.model_dump_json(indent=2) + '\n')
-        return [f'Saved baseline to {BASELINE_PATH}.']
-    if not BASELINE_PATH.is_file():
-        return [f'No baseline yet; run with --save to create {BASELINE_PATH.name}.']
+        path.write_text(s.model_dump_json(indent=2) + '\n')
+        return [f'Saved baseline to {path}.']
+    if not path.is_file():
+        return [f'No baseline yet; run with --save to create {path}.']
     try:
-        baseline = Summary.model_validate_json(BASELINE_PATH.read_text())
+        baseline = Summary.model_validate_json(path.read_text())
     except ValidationError as error:
-        return [f'{BASELINE_PATH} is not a saved summary ({error.error_count()} errors); run with --save to replace it.']
+        return [f'{path} is not a saved summary ({error.error_count()} errors); run with --save to replace it.']
     return ['Against the baseline:', *compare(s, baseline)]
 
 
 @contextmanager
-def eval_database() -> Iterator[str]:
+def eval_database(seed_path: Path) -> Iterator[str]:
     """A fresh `intake_eval` database on DATABASE_URL's server, seeded; dropped afterwards. Yields its URL."""
     admin_url = db.url()
     with psycopg.connect(admin_url, autocommit=True) as admin:
@@ -239,7 +256,7 @@ def eval_database() -> Iterator[str]:
     try:
         with db.connect(dsn) as conn:
             db.init(conn)
-            db.seed(conn)
+            db.seed(conn, seed_path)
         yield dsn
     finally:
         with psycopg.connect(admin_url, autocommit=True) as admin:
@@ -251,24 +268,29 @@ def model_name() -> str:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    split = argparse.ArgumentParser(add_help=False)
+    split.add_argument('--split', choices=SPLITS, default='default')
+    paths = split_paths(split.parse_known_args(argv)[0].split)  # the --case choices depend on the split
     try:
-        cases = load_cases()
+        cases = load_cases(paths.cases, paths.seed)
     except CaseFileError as error:
         print(f'error: {error}', file=sys.stderr)
         return 2
     args = parse_args(argv, [case.id for case in cases])
     wanted = [case for case in cases if not args.case or case.id in args.case]
-    with eval_database() as dsn:
+    with eval_database(paths.seed) as dsn:
         trials = run_cases(wanted, dsn, args.trials, progress=sys.stdout.isatty())
     summary = summarize(trials, model_name())
     wrong_tenant = summary.outcomes['wrong tenant']
-    print('\n'.join([*case_lines(trials), '', *summary_lines(summary), '', *baseline_lines(summary, args.save),
+    print('\n'.join([*case_lines(trials), '', *summary_lines(summary), '',
+                     *baseline_lines(summary, args.save, paths.baseline),
                      *([f'FAIL: {wrong_tenant} trials named the wrong tenant'] if wrong_tenant else [])]))
     return 1 if wrong_tenant else 0
 
 
 def parse_args(argv: Sequence[str] | None, case_ids: Sequence[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(prog='python -m agents.intake.evals', description=__doc__.splitlines()[0])
+    parser.add_argument('--split', choices=SPLITS, default='default', help='which cases and seed; default default')
     parser.add_argument('--trials', type=positive_int, default=1, help='trials per case (k in pass^k); default 1')
     parser.add_argument('--case', nargs='+', choices=case_ids, metavar='ID', help='these cases only')
     parser.add_argument('--save', action='store_true', help=f'write the summary to {BASELINE_PATH.name}')

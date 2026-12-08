@@ -1,0 +1,10 @@
+{
+ "id": "rc11",
+ "type": "call.transcript.completed",
+ "createdAt": "2026-12-08T15:00:00Z",
+ "data": {
+  "from": "+15556620194",
+  "to": "+15550100300",
+  "transcript": "This call may be recorded for quality assurance. Summit Auto and Home, this is Brandon. Hello. My name is Tunde Martinez. I'm using my wife's phone. I want to ask about the, the umbrella policy. Okay. Do you currently have a policy with us? Yes, auto and home. Okay. And the umbrella would be on top of those. How much coverage were you thinking? A million? My friend said a million."
+ }
+}

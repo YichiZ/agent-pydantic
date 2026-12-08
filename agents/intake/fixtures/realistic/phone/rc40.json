@@ -1,0 +1,10 @@
+{
+ "id": "rc40",
+ "type": "call.transcript.completed",
+ "createdAt": "2026-12-08T15:00:00Z",
+ "data": {
+  "from": "+15556625087",
+  "to": "+15550100200",
+  "transcript": "This call may be recorded for quality assurance. Thank you for calling Cedar Ridge Insurance, this is Andre. Hi Andre, this is Kyle from RankRight Digital. I was looking at your website and you're not showing up on the first page of Google for insurance in your area. Do you have five minutes? We're not interested, thanks."
+ }
+}

@@ -1,0 +1,10 @@
+{
+ "id": "rc26",
+ "type": "call.transcript.completed",
+ "createdAt": "2026-12-08T15:00:00Z",
+ "data": {
+  "from": "+15552151922",
+  "to": "+15550100100",
+  "transcript": "This call may be recorded for quality assurance. Thank you for calling Harbor Line Insurance. This is Desiree. Hi, this is Brenda Hughes. I'm on my coworker's phone, mine's at home. I just wanted to check that my payment went through, it said pending. Okay. Let me check for you, Brenda."
+ }
+}

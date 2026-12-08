@@ -1,0 +1,10 @@
+{
+ "id": "rc25",
+ "type": "call.transcript.completed",
+ "createdAt": "2026-12-08T15:00:00Z",
+ "data": {
+  "from": "+15554187488",
+  "to": "+15550100100",
+  "transcript": "This call may be recorded for quality assurance. Thank you for calling Harbor Line Insurance, this is Kayla. Hi, my name is Darnell Thompson. I'm calling from my neighbor's house, the Johnsons, my phone is dead. A tree came down on my garage in the storm. Oh no. Is everyone okay? Yeah, everybody's fine. The car's in there though."
+ }
+}

@@ -1,0 +1,10 @@
+{
+ "id": "rc10",
+ "type": "call.transcript.completed",
+ "createdAt": "2026-12-08T15:00:00Z",
+ "data": {
+  "from": "+15554416203",
+  "to": "+15550100300",
+  "transcript": "This call may be recorded for quality assurance. Thank you for calling Summit Auto and Home, this is Priscilla. Hi, I'm calling about my bill. Okay, may I have your name? Katarina, no, Katarzyna. K A T A R Z Y N A. Thompson. Okay, so that's Katarzyna Thompson. Yes. People always get it wrong. And what's going on with the bill? It went up by like forty dollars and nobody told me why."
+ }
+}

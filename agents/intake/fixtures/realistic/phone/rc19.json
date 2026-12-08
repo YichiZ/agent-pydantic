@@ -1,0 +1,10 @@
+{
+ "id": "rc19",
+ "type": "call.transcript.completed",
+ "createdAt": "2026-12-08T15:00:00Z",
+ "data": {
+  "from": "+15554728806",
+  "to": "+15550100300",
+  "transcript": "This call may be recorded for quality assurance. Summit Auto and Home, Priscilla speaking. Yes, hi, my name is Stephen Clark, Stephen with a P H. I want to ask about adding flood coverage to my home policy, they just redid the flood maps. Okay. Let me see what's available in your area."
+ }
+}

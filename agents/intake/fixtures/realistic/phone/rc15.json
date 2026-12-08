@@ -1,0 +1,10 @@
+{
+ "id": "rc15",
+ "type": "call.transcript.completed",
+ "createdAt": "2026-12-08T15:00:00Z",
+ "data": {
+  "from": "+15558263390",
+  "to": "+15550100200",
+  "transcript": "This call may be recorded for quality assurance. Thank you for calling Cedar Ridge Insurance, this is Andre. Hi, it's Leah Win. I need to add a car. Sorry, Leah? Leah. And the last name? Nguyen. N G U Y E N. Oh, okay. Thank you. And what car are we adding? A 2019 RAV4. My dad's giving it to me."
+ }
+}

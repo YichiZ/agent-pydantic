@@ -1,0 +1,10 @@
+{
+ "id": "rc16",
+ "type": "call.transcript.completed",
+ "createdAt": "2026-12-08T15:00:00Z",
+ "data": {
+  "from": "+15553951127",
+  "to": "+15550100100",
+  "transcript": "This call may be recorded for quality assurance. Thank you for calling Harbor Line Insurance, this is Kayla. Hi. This is Ian MacAllister. That's M A C. Not M C. Everyone gets that wrong. Got it. Thank you. How can I help? I'm selling my boat and I want to take it off the policy, but not until the sale closes, which is on the fifteenth."
+ }
+}

@@ -1,0 +1,10 @@
+{
+ "id": "rc23",
+ "type": "call.transcript.completed",
+ "createdAt": "2026-12-08T15:00:00Z",
+ "data": {
+  "from": "+15554817230",
+  "to": "+15550100200",
+  "transcript": "This call may be recorded for quality assurance. Cedar Ridge Insurance, this is Tom. Hi Tom, it's Hanna, Fischer Orchard Cider. We're adding a tasting room and I want to make sure the liability covers people drinking on site. Not the farm policy, the cider one. Got it."
+ }
+}
