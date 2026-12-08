@@ -1,0 +1,16 @@
+# Local Redis (Celery broker) and Postgres for the intake agent and its `services` tests.
+services:
+  redis:
+    image: redis:7-alpine
+    ports: ["6379:6379"]
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: intake
+      POSTGRES_PASSWORD: intake
+      POSTGRES_DB: intake
+    ports: ["5432:5432"]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "intake"]
+      interval: 2s
+      retries: 15

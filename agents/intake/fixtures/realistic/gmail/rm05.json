@@ -1,0 +1,8 @@
+{
+ "id": "rm05",
+ "from": "lmartinez@example.com",
+ "to": "intake@clientdesk.example",
+ "subject": "Claim follow up",
+ "date": "2026-12-08T15:00:00Z",
+ "body": "Hello,\n\nI'm following up on my claim from the 28th. The adjuster said 5-7 business days and it has been two weeks.\n\nLaura Martinez\n"
+}

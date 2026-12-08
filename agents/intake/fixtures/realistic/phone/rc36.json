@@ -1,0 +1,10 @@
+{
+ "id": "rc36",
+ "type": "call.transcript.completed",
+ "createdAt": "2026-12-08T15:00:00Z",
+ "data": {
+  "from": "+15559930357",
+  "to": "+15550100200",
+  "transcript": "This call may be recorded for quality assurance. Cedar Ridge Insurance, this is Tom. Yeah, I'm calling about my policy. Policy number ending in 4471. I'd rather not give my name on a recorded line. I just want to know if it's active. Okay. I understand. I do need to verify who I'm speaking with before I can discuss the account. Then forget it."
+ }
+}

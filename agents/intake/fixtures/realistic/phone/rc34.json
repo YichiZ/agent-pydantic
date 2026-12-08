@@ -1,0 +1,10 @@
+{
+ "id": "rc34",
+ "type": "call.transcript.completed",
+ "createdAt": "2026-12-08T15:00:00Z",
+ "data": {
+  "from": "+15554402875",
+  "to": "+15550100300",
+  "transcript": "This call may be recorded for quality assurance. Summit Auto and Home, this is Brandon. Hi, Raj Patel. I'm calling from my office line. I had a question about my deductible. Is it five hundred or a thousand? I can't find the paperwork."
+ }
+}

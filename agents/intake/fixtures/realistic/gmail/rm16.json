@@ -1,0 +1,8 @@
+{
+ "id": "rm16",
+ "from": "thegarcias@example.net",
+ "to": "office@harbor-line.example",
+ "subject": "Rosa - car payment",
+ "date": "2026-12-08T15:00:00Z",
+ "body": "Hi, this is Rosa. Not Luis. My car payment didn't go through, the card expired. Can I give you the new card over the phone?\n\nRosa Garcia\n"
+}

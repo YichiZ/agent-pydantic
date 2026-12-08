@@ -1,0 +1,8 @@
+{
+ "id": "msg_r10",
+ "from": "night.shift.22@example.com",
+ "to": "intake@clientdesk.example",
+ "subject": "Oven fire",
+ "date": "2026-12-08T13:00:00Z",
+ "body": "Hi, writing from the bakery. One of the ovens caught fire overnight. The fire department came, everyone is fine, but the kitchen is a mess. How do we start a claim on our business policy?"
+}

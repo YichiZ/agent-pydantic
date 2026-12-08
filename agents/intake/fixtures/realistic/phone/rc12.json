@@ -1,0 +1,10 @@
+{
+ "id": "rc12",
+ "type": "call.transcript.completed",
+ "createdAt": "2026-12-08T15:00:00Z",
+ "data": {
+  "from": "+15552850731",
+  "to": "+15550100100",
+  "transcript": "This call may be recorded for quality assurance. Thank you for calling Harbor Line Insurance. This is Desiree. Hi, I'm calling to update my address. Sure. And your name? Eefa Johnson. Sorry, could you spell that? It's A O I F E. It's Irish. Aoife. Oh, that's a beautiful name. Thank you. Everyone says it wrong. And the new address? It's 412, um. Hang on. I always forget the unit."
+ }
+}

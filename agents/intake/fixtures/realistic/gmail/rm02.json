@@ -1,0 +1,8 @@
+{
+ "id": "rm02",
+ "from": "nora.fitzgerald@example.com",
+ "to": "intake@clientdesk.example",
+ "subject": "question",
+ "date": "2026-12-08T15:00:00Z",
+ "body": "is my policy still active? i got a weird text\n\nSent from my iPhone"
+}

@@ -1,0 +1,10 @@
+{
+ "id": "rc20",
+ "type": "call.transcript.completed",
+ "createdAt": "2026-12-08T15:00:00Z",
+ "data": {
+  "from": "+15555530981",
+  "to": "+15550100300",
+  "transcript": "This call may be recorded for quality assurance. Thank you for calling Summit Auto and Home. This is Brandon. Hey, I'm calling for Blue Fern Landscaping. One of our trailers came loose and hit a parked car. Nobody was in it. Okay. Is this the owner? I'm the crew lead. The owner's out today. Okay."
+ }
+}

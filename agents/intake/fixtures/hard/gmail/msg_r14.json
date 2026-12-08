@@ -1,0 +1,8 @@
+{
+ "id": "msg_r14",
+ "from": "frost.alert.9@example.org",
+ "to": "intake@clientdesk.example",
+ "subject": "Frost damage",
+ "date": "2026-12-08T14:00:00Z",
+ "body": "Hi, it's the vineyard. Hard frost last night, we lost a good part of the vines on the south slope. Please call us back about the crop coverage."
+}

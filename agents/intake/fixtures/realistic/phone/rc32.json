@@ -1,0 +1,10 @@
+{
+ "id": "rc32",
+ "type": "call.transcript.completed",
+ "createdAt": "2026-12-08T15:00:00Z",
+ "data": {
+  "from": "+15555269013",
+  "to": "+15550100100",
+  "transcript": "This call may be recorded for quality assurance. Harbor Line Insurance, Kayla speaking. Hi, it's Robert Johnson. I'm calling from work. I want to switch my payments to annual. Okay, sure. Let me pull that up. One moment."
+ }
+}

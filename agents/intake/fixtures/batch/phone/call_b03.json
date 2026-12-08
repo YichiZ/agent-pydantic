@@ -1,0 +1,10 @@
+{
+ "id": "call_b03",
+ "type": "call.transcript.completed",
+ "createdAt": "2026-12-02T11:47:02Z",
+ "data": {
+  "from": "+15550164422",
+  "to": "+15550100300",
+  "transcript": "Agent: Summit Auto and Home. Caller: Hello, I'm a broker with Pinecrest Advisors, calling on behalf of my client Elena Duarte. She wants to add her son as a driver on her auto policy."
+ }
+}

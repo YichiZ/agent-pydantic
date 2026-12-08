@@ -1,0 +1,8 @@
+{
+ "id": "msg_r07",
+ "from": "crew.lead.77@example.net",
+ "to": "intake@clientdesk.example",
+ "subject": "Crew accident",
+ "date": "2026-12-08T12:05:00Z",
+ "body": "Hey, it's the roofing company. One of my crew fell off a ladder on a job today. He's OK, but I need to know what our business policy covers.\n\nThanks"
+}

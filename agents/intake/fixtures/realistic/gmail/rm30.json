@@ -1,0 +1,8 @@
+{
+ "id": "rm30",
+ "from": "noreply@quoteform.example",
+ "to": "office@summit-auto-home.example",
+ "subject": "New quote request from website",
+ "date": "2026-12-08T15:00:00Z",
+ "body": "A new quote request was submitted on summit-auto-home.example.\n\nName: Delphine Arceneaux\nInterested in: Auto, Home\nVehicles: 2\nCurrent carrier: Other\nBest time to call: Evenings\n"
+}

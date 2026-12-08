@@ -1,0 +1,8 @@
+{
+ "id": "rm07",
+ "from": "contact@golden-crust-bakery.example",
+ "to": "intake@clientdesk.example",
+ "subject": "Delivery van accident",
+ "date": "2026-12-08T15:00:00Z",
+ "body": "Hi there,\n\nOur delivery van was in a minor accident this morning. Driver is fine. Other party's info attached. What do we need to do next?\n\nThanks,\nGolden Crust Bakery\n"
+}

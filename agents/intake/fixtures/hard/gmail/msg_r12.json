@@ -1,0 +1,8 @@
+{
+ "id": "msg_r12",
+ "from": "gl.temp@example.net",
+ "to": "intake@clientdesk.example",
+ "subject": "Question about my bill",
+ "date": "2026-12-08T14:00:00Z",
+ "body": "Hi, it's Grace Liu. I had a question about the last bill, could someone call me back? Thanks."
+}

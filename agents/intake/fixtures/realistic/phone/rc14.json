@@ -1,0 +1,10 @@
+{
+ "id": "rc14",
+ "type": "call.transcript.completed",
+ "createdAt": "2026-12-08T15:00:00Z",
+ "data": {
+  "from": "+15555182046",
+  "to": "+15550100200",
+  "transcript": "This call may be recorded for quality assurance. Cedar Ridge Insurance, this is Tom. Hola, hi. Sorry, my English. I am calling for my car. Somebody hit it in the, the estacionamiento, the parking. Okay, I'm sorry. Can I get your name? Marisol. Marisol Lopez. L O P E Z. Okay, Marisol, are you okay? Yes, yes, I am okay. The car is not okay. The door. Okay. Do you have the other driver's information? No, he is gone. Nobody."
+ }
+}

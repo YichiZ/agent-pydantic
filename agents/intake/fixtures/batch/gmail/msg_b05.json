@@ -1,0 +1,8 @@
+{
+ "id": "msg_b05",
+ "from": "priya.r@example.org",
+ "to": "office@cedar-ridge.example",
+ "subject": "Payment confirmation",
+ "date": "2026-12-02T16:20:00Z",
+ "body": "Hi, I paid the renewal premium online this morning. Can you confirm you received it?\n\nPriya"
+}

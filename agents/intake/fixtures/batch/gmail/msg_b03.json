@@ -1,0 +1,8 @@
+{
+ "id": "msg_b03",
+ "from": "rewards@prize-center.example",
+ "to": "office@cedar-ridge.example",
+ "subject": "You have won a $500 gift card",
+ "date": "2026-12-02T10:02:00Z",
+ "body": "Congratulations! Your email was selected. Click the link below and enter your bank details to claim your $500 gift card today."
+}

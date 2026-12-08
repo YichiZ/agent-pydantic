@@ -1,0 +1,8 @@
+{
+ "id": "rm42",
+ "from": "ooo@northwind-supply.example",
+ "to": "intake@clientdesk.example",
+ "subject": "Automatic reply: Policy documents",
+ "date": "2026-12-08T15:00:00Z",
+ "body": "I am out of the office until January 4 with limited access to email. For urgent matters contact orders@northwind-supply.example.\n"
+}

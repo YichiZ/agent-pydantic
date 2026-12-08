@@ -1,0 +1,10 @@
+{
+ "id": "rc35",
+ "type": "call.transcript.completed",
+ "createdAt": "2026-12-08T15:00:00Z",
+ "data": {
+  "from": "+15558076623",
+  "to": "+15550100300",
+  "transcript": "This call may be recorded for quality assurance. Thank you for calling Summit Auto and Home. This is Priscilla. Hey, yeah, we're a plumbing outfit, we have the commercial auto with you guys. One of our vans got broken into and they took all the tools. Like eight grand of tools. Okay. Is the van drivable? Yeah. They just smashed the window."
+ }
+}

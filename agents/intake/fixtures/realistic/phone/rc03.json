@@ -1,0 +1,10 @@
+{
+ "id": "rc03",
+ "type": "call.transcript.completed",
+ "createdAt": "2026-12-08T15:00:00Z",
+ "data": {
+  "from": "+15557837481",
+  "to": "+15550100300",
+  "transcript": "This call may be recorded for quality assurance. Thank you for calling Summit Auto and Home. This is Priscilla. Hi, yeah. My son just got his license, he's sixteen, and I need to add him to the policy. Congratulations. Okay. And who am I speaking with? Rafael Wright. Okay, Mr. Wright. Is he going to be driving one of the vehicles already on the policy? The Civic, yeah. Not the truck. Definitely not the truck. Okay. And has he taken a driver's ed course? Because there's a discount. Yeah, he did the one through the school. Do you need like the certificate? We will, yes."
+ }
+}

@@ -1,0 +1,10 @@
+{
+ "id": "rc01",
+ "type": "call.transcript.completed",
+ "createdAt": "2026-12-08T15:00:00Z",
+ "data": {
+  "from": "+15554710154",
+  "to": "+15550100100",
+  "transcript": "This call may be recorded for quality assurance. Thank you for calling Harbor Line Insurance, this is Kayla. How can I help you today? Yeah, hi. I got a, um, a crack in my windshield. A rock came off a gravel truck on the highway this morning and now it's like, it's spreading. Oh no, I'm sorry to hear that. Okay, can I get your name? Justin. Justin White. Thank you, Justin. And is the vehicle drivable? Yeah, it's drivable, it's just the crack is right in my line, like on the driver's side. Okay. Do you have glass coverage, do you know? I think so. I think I did the full coverage when I signed up. Okay, let me take a look here. One moment."
+ }
+}

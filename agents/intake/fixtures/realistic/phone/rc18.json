@@ -1,0 +1,10 @@
+{
+ "id": "rc18",
+ "type": "call.transcript.completed",
+ "createdAt": "2026-12-08T15:00:00Z",
+ "data": {
+  "from": "+15559127354",
+  "to": "+15550100300",
+  "transcript": "This call may be recorded for quality assurance. Thank you for calling Summit Auto and Home, this is Brandon. Hi, Linh Nguyen. I got a ticket, a speeding ticket, and I want to know if it's going to make my rate go up. Okay. That depends on a few things. How fast, uh. Was it? Like twelve over."
+ }
+}

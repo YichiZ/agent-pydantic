@@ -1,0 +1,10 @@
+{
+ "id": "call_b04",
+ "type": "call.transcript.completed",
+ "createdAt": "2026-12-02T13:20:58Z",
+ "data": {
+  "from": "+15550190011",
+  "to": "+15550100200",
+  "transcript": "Agent: Cedar Ridge Insurance. Caller: Oh, sorry, is this Tony's Pizza? I wanted to order two large pies. Agent: No, you have the wrong number. Caller: My mistake, bye."
+ }
+}

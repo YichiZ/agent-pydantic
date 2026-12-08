@@ -1,0 +1,10 @@
+{
+ "id": "rc37",
+ "type": "call.transcript.completed",
+ "createdAt": "2026-12-08T15:00:00Z",
+ "data": {
+  "from": "+15552584419",
+  "to": "+15550100100",
+  "transcript": "This call may be recorded for quality assurance. Thank you for calling Harbor Line Insurance. This is Kayla. Yeah, this is Eastside Towing. We have a car here that came in last night, the registration says Garcia, and there's a Harbor Line card in the glovebox. It's racking up storage fees. Okay. Do you have a first name? It's smudged. I can't read it."
+ }
+}

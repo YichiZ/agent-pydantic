@@ -1,0 +1,10 @@
+{
+ "id": "rc17",
+ "type": "call.transcript.completed",
+ "createdAt": "2026-12-08T15:00:00Z",
+ "data": {
+  "from": "+15556047712",
+  "to": "+15550100200",
+  "transcript": "This call may be recorded for quality assurance. Cedar Ridge Insurance, this is Tom. Hi Tom, Maria Garcia. I need proof of insurance, I'm at the DMV right now and they won't take the one on my phone, it's expired. Oh no. Okay. Let me get you the new one. Is the phone number on your account still good? No, this is my new one. Okay."
+ }
+}

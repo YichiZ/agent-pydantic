@@ -1,0 +1,8 @@
+{
+ "id": "msg_r08",
+ "from": "frontdesk.temp@example.com",
+ "to": "office@harbor-line.example",
+ "subject": "Liability certificate",
+ "date": "2026-12-08T12:10:00Z",
+ "body": "Hi, I'm writing from the builders' office. The school district needs a certificate of liability insurance before we start the gym job on Monday. Could you send one over?\n\nFront desk (temp)"
+}

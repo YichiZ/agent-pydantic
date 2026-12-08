@@ -1,0 +1,10 @@
+{
+ "id": "rc28",
+ "type": "call.transcript.completed",
+ "createdAt": "2026-12-08T15:00:00Z",
+ "data": {
+  "from": "+15552386621",
+  "to": "+15550100300",
+  "transcript": "This call may be recorded for quality assurance. Summit Auto and Home, this is Priscilla. Hi, I'm calling about my wife's car. Hoa. She got rear-ended and she asked me to call because she's at work. Okay. Is she on the policy? Yes, it's her car. Okay."
+ }
+}

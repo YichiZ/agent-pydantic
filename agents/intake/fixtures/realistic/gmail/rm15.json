@@ -1,0 +1,8 @@
+{
+ "id": "rm15",
+ "from": "jen.okafor.realtor@example.net",
+ "to": "office@cedar-ridge.example",
+ "subject": "Policy for the office",
+ "date": "2026-12-08T15:00:00Z",
+ "body": "Hello,\n\nI'm the broker at Westfield Realty. We need to add a second agent to our errors and omissions coverage. She starts Monday.\n\nJen\nWestfield Realty Co\n"
+}

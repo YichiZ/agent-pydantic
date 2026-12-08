@@ -1,0 +1,10 @@
+{
+ "id": "rc02",
+ "type": "call.transcript.completed",
+ "createdAt": "2026-12-08T15:00:00Z",
+ "data": {
+  "from": "+15556855414",
+  "to": "+15550100200",
+  "transcript": "This call may be recorded for quality assurance. Thank you for calling Cedar Ridge Insurance, my name is Andre. Are you calling about an existing policy? Yes. Yes I am. Hi, I need to change my, um, the date my payment comes out. It comes out on the first and I get paid on the fifteenth now, I switched jobs. Okay, no problem. Can I have your first and last name? Melissa Zhang. Z H A N G. Thank you. And can you verify the address on the policy? Yeah, it's, um. Hold on, I just moved too. It's the old one, it's the one on Birch. Okay."
+ }
+}

@@ -1,0 +1,10 @@
+{
+ "id": "rc21",
+ "type": "call.transcript.completed",
+ "createdAt": "2026-12-08T15:00:00Z",
+ "data": {
+  "from": "+15556477331",
+  "to": "+15550100100",
+  "transcript": "This call may be recorded for quality assurance. Thank you for calling Harbor Line Insurance. This is Desiree. Hi, it's about Ortega Family Bakery. Somebody threw a rock through our front window last night. The catering side's fine, it's the bakery, the storefront. Oh no. Okay. Was anything taken? The register. They took the register."
+ }
+}
