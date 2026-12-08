@@ -56,10 +56,9 @@ The final set: 19 cases at level 0, 38 at level 1, 19 at level 2, 13 at level 3,
 
 ### What it says about the eval
 
-- 6 of the 18 failures are queries that no search could fairly answer. A judge pass that rejects a rewrite unless
-  the conversation is identifiable from it would make the 0.82 mean more.
-- The near-duplicate filter only drops exact duplicates; dropping cases whose nearest neighbour is within a small
-  cosine distance would remove the template ambiguity.
+- These two notes were wrong; see "Cleaning the unfair cases" below. A judge that reads the whole conversation
+  found 1 unfair query among the 18 failures, not 6 (the 6 were judged from first messages only). The
+  "template" failures name the details that set them apart, so they are search misses, not ambiguous cases.
 
 ## 2026-12-08: first-message embedding experiment
 
@@ -155,3 +154,54 @@ Keyword runs make no API call, so they cost nothing and take ~35 ms; vector and 
 
 Keep vector-only search. Keyword search would only be worth another try with BM25 ranking, and then fused with a
 lower weight than the vector list. `fts` stays an experiment column, like `first_embedding`.
+
+## 2026-12-08: cleaning the unfair cases
+
+**A Codex judge dropped 9 of the 100 cases as unfair; only 1 of them was a search miss. On the 91 left, vector
+search passes 0.81 (was 0.82 on 100), so the set stays at about 80% with no new hardening.**
+
+### Parameters
+
+| | |
+|---|---|
+| Command | `python -m agents.chat_topic_clustering.evals.clean`, then `evals.run` |
+| Judge | `openai-codex:gpt-6.1-terra`, one call per case, instructions in `evals/clean.py`. It sees the query and the target conversation's first 4,000 characters, never the search results, so it cannot excuse a miss. Fair = a person who remembers the conversation could type the query, and the query names something specific to it. |
+| Output | Fair cases stay in `cases.jsonl` (91). Dropped cases, with the judge's reason, go to `cases-dropped.jsonl` (9). |
+
+### Results
+
+| Cases | Pass (top 10) | Recall@1 | Recall@5 | MRR | p50 / p95 ms |
+|---|---|---|---|---|---|
+| 100, before cleaning | 0.82 | 0.29 | 0.72 | 0.475 | 234 / 338 |
+| **91, after cleaning** | **0.81** | 0.29 | 0.74 | 0.473 | 249 / 331 |
+
+### What the judge dropped
+
+- 9 queries that name only a generic task once hardening took the specifics out ("Comprehensive guide to
+  recovering emotional wellbeing through treatment and everyday habits" for a conversation about depression).
+  Levels: 3 at level 1, 4 at level 2, 1 each at 3 and 4.
+- Search had found 8 of the 9 anyway: with no detail in the query to contradict, the right conversation can still
+  be the nearest. Unfair for a person is not the same as hard for search.
+- The one dropped miss: "Query database entities while retaining mandatory initialization arguments" for a C#
+  SQLite constructor error; the judge noted the conversation never asks to keep the arguments.
+
+### Where the judge and the earlier read disagree
+
+The earlier analysis called 6 failures unfair from each conversation's first message. The judge, reading the
+conversation, kept 5. Spot-checked two: the "academic tossups" query is a set of pasted quiz-bowl questions
+(tossups, though the word never appears); the "teacher siding with a revolutionary student against religious
+authority" query describes the Fire Emblem Three Houses Black Eagles plot without naming it. Both are fair,
+if hard. The 17 failures left are search misses.
+
+### A near-duplicate filter was considered and dropped
+
+The idea was to drop cases whose conversation has a near-twin (cosine distance below a threshold). Nearest
+neighbour distances run from 0.03 to a median of 0.31, and most cases with a close neighbour pass, because their
+query names the detail that differs. The two failures that looked like template ambiguity name exactly that
+detail ("250 famous world landmarks" vs a "50 … Animals of the world" twin). A threshold would have dropped
+fair cases, so there is none.
+
+### Workflow from here
+
+`cases new` → `evals.run` → `cases harden … --n 40` → **`evals.clean`** → `evals.run`. Every hardening round
+is followed by a clean, so each new rewrite is checked before it counts.
