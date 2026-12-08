@@ -26,7 +26,7 @@ def test_no_agent_or_help_lists_the_agents_without_importing_their_cli(argv, mon
 
 def test_an_unknown_agent_exits_two_and_names_the_available_ones(capsys):
     assert main(['nope']) == 2
-    assert "unknown agent 'nope'; available: browser, collections" in capsys.readouterr().err
+    assert "unknown agent 'nope'; available: browser, chat_topic_clustering, collections" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize('argv', [[], ['-h']])

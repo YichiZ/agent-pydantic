@@ -6,16 +6,25 @@ readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
     "cryptography>=50.0.2",
+    "fastapi>=0.165.2",
     "genai-prices>=0.2.5",
     "logfire>=6.0.0",
+    "numpy>=2.5.5",
+    "pgvector>=0.5.1",
+    "psycopg[binary]>=3.3.9",
+    "pyarrow>=26.0.1",
     "pydantic-ai>=2.71.0",
     "pydantic-ai-harness[playwright]>=0.75.0",
     "python-dotenv>=1.2.4",
     "pyyaml>=6.0.4",
+    "scikit-learn>=1.9.1",
+    "tiktoken>=0.14.0",
+    "uvicorn>=0.56.0",
 ]
 
 [dependency-groups]
 dev = [
+    "httpx>=0.29.0",
     "pytest>=9.2.0",
     "pytest-cov>=7.1.0",
 ]
