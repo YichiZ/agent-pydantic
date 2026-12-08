@@ -19,6 +19,10 @@ def test_both_configs_share_tools_and_model():
     assert baseline._instructions != habits._instructions
 
 
+def test_effort_is_pinned_to_medium():
+    assert build_agent('baseline').model_settings['thinking'] == 'medium'
+
+
 def test_bash_tool_reaches_environment():
     agent = build_agent('baseline')
     environment = FakeEnvironment()
