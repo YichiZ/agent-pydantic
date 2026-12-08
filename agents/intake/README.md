@@ -439,11 +439,11 @@ event. Time is `time.perf_counter()` around the agent call; cost is `result.usag
 `genai-prices`), and a model with no price prints "cost not measured". Any wrong tenant exits 1; a bad case file
 exits 2. `uv run pytest -m services agents/intake` runs it end to end with the scripted model.
 
-Baseline (filled after the first live run):
+Baseline (2026-12-08, 15 cases, 45 trials; the whole run cost about $0.39):
 
 | Model | k | Accuracy | pass^k | Wrong tenant | Seconds per event | Cost per event |
 |---|---|---|---|---|---|---|
-| | | | | | | |
+| `anthropic:claude-sonnet-5-5` | 3 | 1.00 | 1.00 | 0 | 3.5 | $0.0087 |
 
 Inspect traces in Logfire: which tools were called, and why a wrong match was chosen.
 

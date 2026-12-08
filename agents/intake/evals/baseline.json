@@ -1,0 +1,24 @@
+{
+  "model": "anthropic:claude-sonnet-5-5",
+  "k": 3,
+  "cases": 15,
+  "trials": 45,
+  "accuracy": 1.0,
+  "pass_k": 1.0,
+  "outcomes": {
+    "right": 45,
+    "wrong client": 0,
+    "unmatched": 0,
+    "wrong tenant": 0,
+    "error": 0
+  },
+  "by_category": {
+    "changed_contact": 1.0,
+    "known_contact": 1.0,
+    "look_alike": 1.0,
+    "no_tenant": 1.0,
+    "third_party": 1.0
+  },
+  "seconds": 3.493,
+  "cost_usd": 0.008704
+}
