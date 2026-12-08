@@ -74,3 +74,33 @@ Each is general to any sales task; none names a task, company, person or number.
 
 The starting hypothesis in the design covered findings 2, 3 and part of 6 and 7 ("recompute every revenue figure").
 Findings 1, 4, 5, 8 and 9 are new.
+
+## Habit rounds
+
+### Round 1 (`adcfcfb`, job `2026-12-08__14-25-50`)
+
+The prompt above, as habits 1 to 7.
+
+| task | baseline | habits r1 | ungated b → r1 | agent s b → r1 | requests b → r1 |
+|---|---|---|---|---|---|
+| quote-from-conflicting-sources | 0.00 | 0.81 | 0.50 → 0.81 | 94 → 150 | 14 → 15 |
+| follow-up-new-prospect | 0.79 | 0.90 | 0.79 → 0.90 | 85 → 97 | 15 → 11 |
+| assess-new-hire-ramp | 0.89 | 0.89 | 0.89 → 0.89 | 184 → 186 | 20 → 17 |
+| build-scoping-pricing-proposal | 0.00 | 0.00 | 0.64 → 0.51 | 145 → 132 | 17 → 14 |
+| **mean** | **0.42** | **0.65** | 0.71 → 0.78 | 127 → 141 | |
+
+Agent cost $0.44 for the round (API-equivalent). One trial per task, so a single-task change can be noise.
+
+What changed:
+- The quote task lost its critical failure: the customer file no longer carried internal content and the CRM amount
+  was corrected. This is habits 6 and 7 working.
+- The follow-up task resolved more ownership and commitment items (habit 3).
+- The pricing proposal still fails both critical items: the user count is still off (by a smaller amount), a customer
+  file still carries internal approval and CRM text, a requested option was dropped instead of sequenced, and the CRM
+  close date was pulled in front of the date the customer can sign.
+- "Use the time" did not change behaviour: request counts went down, not up. The agent still stops after one pass.
+- A stage field that the evidence says should move was left unchanged again (follow-up), and a count error in the
+  ramp task is unchanged.
+
+Next round should make the final review a concrete action rather than a reminder, and state that every option the
+customer asked for stays on the table with its own dates.
