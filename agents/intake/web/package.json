@@ -1,5 +1,5 @@
 {
-  "name": "processing-status",
+  "name": "intake-status",
   "private": true,
   "type": "module",
   "scripts": {

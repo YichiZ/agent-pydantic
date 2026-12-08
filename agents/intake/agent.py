@@ -1,6 +1,6 @@
 """The tenant-resolution agent: reads one raw event, looks clients up in Postgres, returns a checked `TenantMatch`.
 
-`python -m agents processing <raw event file> [phone|gmail]` runs it once against `DATABASE_URL` and prints the match.
+`python -m agents intake <raw event file> [phone|gmail]` runs it once against `DATABASE_URL` and prints the match.
 """
 
 import os
@@ -13,9 +13,9 @@ from typing import Any
 from pydantic import BaseModel, Field
 from pydantic_ai import Agent, ModelRetry, RunContext
 
-from agents.processing import db
+from agents.intake import db
 
-MODEL = os.environ.get('PROCESSING_MODEL', 'anthropic:claude-sonnet-5-5')
+MODEL = os.environ.get('INTAKE_MODEL', 'anthropic:claude-sonnet-5-5')
 INSTRUCTIONS = """\
 You find which tenant (a business) a client event belongs to: an email, or a phone call with its transcript.
 Contact details change, so look up the sender's phone or email, and also the names, businesses and details the
@@ -37,7 +37,7 @@ class TenantMatch(BaseModel):
 
 agent = Agent(
     MODEL,
-    name='processing_agent',
+    name='intake_agent',
     defer_model_check=True,  # importable and testable without an API key
     deps_type=Deps,
     output_type=TenantMatch,
@@ -82,7 +82,7 @@ def resolve(deps: Deps, event_id: int, source: str, raw: str) -> TenantMatch:
 
 def main(argv: Sequence[str]) -> int:
     if not argv or argv[0] in ('-h', '--help'):
-        print('usage: python -m agents processing <raw event file> [phone|gmail]  (uses DATABASE_URL; calls the model)')
+        print('usage: python -m agents intake <raw event file> [phone|gmail]  (uses DATABASE_URL; calls the model)')
         return 0
     path = Path(argv[0])
     source = argv[1] if len(argv) > 1 else path.parent.name

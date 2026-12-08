@@ -18,9 +18,9 @@ import logfire
 from celery import Task
 from celery.signals import task_postrun, task_prerun, worker_process_init
 
-from agents.processing import db
-from agents.processing.agent import Deps, resolve
-from agents.processing.celery_app import app
+from agents.intake import db
+from agents.intake.agent import Deps, resolve
+from agents.intake.celery_app import app
 
 log = logging.getLogger(__name__)
 
@@ -28,7 +28,7 @@ log = logging.getLogger(__name__)
 @worker_process_init.connect
 def configure_logfire(**_: Any) -> None:
     # In each prefork child, after the fork. Sends traces only when LOGFIRE_TOKEN is set.
-    logfire.configure(send_to_logfire='if-token-present', service_name='processing', console=False)
+    logfire.configure(send_to_logfire='if-token-present', service_name='intake', console=False)
     logfire.instrument_pydantic_ai()
 
 
@@ -63,7 +63,7 @@ def store_and_enqueue(conn: Any, source: str, source_id: str, body: bytes) -> in
 
 
 def is_ours(task: Task) -> bool:
-    return task.name.startswith('agents.processing.')
+    return task.name.startswith('agents.intake.')
 
 
 @task_prerun.connect

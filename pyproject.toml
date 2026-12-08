@@ -28,5 +28,5 @@ pythonpath = ["."]
 addopts = "-m 'not e2e and not services'"  # offline by default; `-m e2e` runs live tests, `-m services` the pipeline
 markers = [
     "e2e: live runs against the real model; need ANTHROPIC_API_KEY",
-    "services: needs Redis and Postgres from agents/processing/docker-compose.yml",
+    "services: needs Redis and Postgres from agents/intake/docker-compose.yml",
 ]

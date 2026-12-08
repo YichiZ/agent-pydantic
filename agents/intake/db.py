@@ -14,7 +14,7 @@ from typing import Any
 import psycopg
 from psycopg.rows import dict_row
 
-DEFAULT_URL = 'postgresql://processing:processing@localhost:5432/processing'
+DEFAULT_URL = 'postgresql://intake:intake@localhost:5432/intake'
 SEED_PATH = Path(__file__).resolve().parent / 'fixtures' / 'seed.json'
 SOURCES = ('phone', 'gmail')
 SOURCE_ID = re.compile(r'[A-Za-z0-9][A-Za-z0-9_-]{0,127}')  # becomes a file name: no dots, slashes or spaces
@@ -217,7 +217,7 @@ def get_event(conn: psycopg.Connection, event_id: int) -> dict[str, Any] | None:
     return conn.execute('SELECT * FROM events WHERE id = %s', (event_id,)).fetchone()
 
 
-if __name__ == '__main__':  # python -m agents.processing.db: create the tables and load the seed tenants and clients
+if __name__ == '__main__':  # python -m agents.intake.db: create the tables and load the seed tenants and clients
     with connect() as connection:
         init(connection)
         seed(connection)

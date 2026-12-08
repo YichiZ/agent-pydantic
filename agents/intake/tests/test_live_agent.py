@@ -1,7 +1,7 @@
 """Live runs of the agent on the real model (costs money), against the seed data in the Postgres from
-docker-compose.yml (database `processing_live_test`, dropped afterwards).
+docker-compose.yml (database `intake_live_test`, dropped afterwards).
 
-Run with `uv run --env-file <path to .env> pytest -m e2e agents/processing`; skipped when ANTHROPIC_API_KEY is not set.
+Run with `uv run --env-file <path to .env> pytest -m e2e agents/intake`; skipped when ANTHROPIC_API_KEY is not set.
 """
 
 import os
@@ -12,11 +12,11 @@ import psycopg
 import pytest
 from psycopg.conninfo import make_conninfo
 
-from agents.processing import db
-from agents.processing.agent import Deps, resolve
+from agents.intake import db
+from agents.intake.agent import Deps, resolve
 
 FIXTURES = Path(__file__).resolve().parents[1] / 'fixtures'
-LIVE_DB = 'processing_live_test'
+LIVE_DB = 'intake_live_test'
 
 pytestmark = [
     pytest.mark.e2e,

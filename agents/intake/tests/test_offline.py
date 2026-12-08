@@ -9,11 +9,11 @@ import pytest
 from pydantic_ai.messages import ModelMessage, ModelResponse, RetryPromptPart, ToolCallPart
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
-from agents.processing import agent as agent_module
-from agents.processing import db
-from agents.processing.agent import Deps, TenantMatch, agent, resolve
-from agents.processing.ingest import signature_ok
-from agents.processing.tests.scripted import scripted_model
+from agents.intake import agent as agent_module
+from agents.intake import db
+from agents.intake.agent import Deps, TenantMatch, agent, resolve
+from agents.intake.ingest import signature_ok
+from agents.intake.tests.scripted import scripted_model
 
 FIXTURES = Path(__file__).resolve().parents[1] / 'fixtures'
 SEED = json.loads((FIXTURES / 'seed.json').read_text())

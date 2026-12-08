@@ -1,8 +1,8 @@
 """The happy path on real services: Redis and Postgres from docker-compose.yml, the ingest HTTP server in a thread,
 and a Celery worker in-process. Only the model is scripted (`scripted.py`), so it costs nothing.
 
-Uses Redis database 15 and a Postgres database `processing_test`, both wiped at start and end; dev data is untouched.
-Run with `uv run pytest -m services agents/processing` after `docker compose -f agents/processing/docker-compose.yml up -d`.
+Uses Redis database 15 and a Postgres database `intake_test`, both wiped at start and end; dev data is untouched.
+Run with `uv run pytest -m services agents/intake` after `docker compose -f agents/intake/docker-compose.yml up -d`.
 """
 
 import hashlib
@@ -27,18 +27,18 @@ from celery.signals import task_postrun, task_prerun
 from psycopg.conninfo import make_conninfo
 from pydantic_ai.models.function import FunctionModel
 
-from agents.processing import db
-from agents.processing.agent import agent
-from agents.processing.celery_app import app
-from agents.processing.ingest import Handler
-from agents.processing.tasks import poll_gmail
-from agents.processing.tests.scripted import scripted_model
+from agents.intake import db
+from agents.intake.agent import agent
+from agents.intake.celery_app import app
+from agents.intake.ingest import Handler
+from agents.intake.tasks import poll_gmail
+from agents.intake.tests.scripted import scripted_model
 
 pytestmark = pytest.mark.services
 
 FIXTURES = Path(__file__).resolve().parents[1] / 'fixtures'
 SECRET = 'test-webhook-secret'
-TEST_DB = 'processing_test'
+TEST_DB = 'intake_test'
 TEST_REDIS = 'redis://localhost:6379/15'
 seen_statuses: list[str] = []  # what the event's row said while the model was running
 ran_task_ids: set[str] = set()  # Celery task ids the worker ran
@@ -59,7 +59,7 @@ def base_url(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
         admin.execute(f'CREATE DATABASE {TEST_DB}')
     broker = redis.Redis.from_url(TEST_REDIS)
     broker.flushdb()
-    root = tmp_path_factory.mktemp('processing')
+    root = tmp_path_factory.mktemp('intake')
     overrides: dict[str, Any] = {}
 
     # The worker runs tasks in its own thread, which does not see a context var set here, so swap the model in
@@ -141,7 +141,7 @@ def test_a_signed_phone_webhook_is_stored_resolved_and_shown(base_url: str) -> N
     assert event['attempts'] == 1 and event['evidence'] and 'Priya Ramanathan' in event['raw']
     [job] = event['jobs']  # one resolve_tenant run, recorded from enqueue to finish
     assert (job['name'], job['status'], job['attempt'], job['error']) == (
-        'agents.processing.tasks.resolve_tenant', 'succeeded', 1, None)
+        'agents.intake.tasks.resolve_tenant', 'succeeded', 1, None)
     assert job['task_id'] in ran_task_ids and job['enqueued_at'] and job['started_at'] and job['finished_at']
     listing = get_json(f'{base_url}/api/events')
     assert listing['counts'].get('done', 0) >= 1
@@ -167,17 +167,17 @@ def test_poll_gmail_stores_mail_marks_it_read_and_it_resolves(base_url: str) -> 
     assert (new['status'], new['tenant_id'], new['client_id']) == ('done', 't_cedar', 'c_2002')
     assert [job['status'] for job in known['jobs'] + new['jobs']] == ['succeeded', 'succeeded']
     with db.connect() as conn:  # the poll is a job too, though no single event owns it
-        polls = conn.execute("SELECT * FROM jobs WHERE name = 'agents.processing.tasks.poll_gmail'").fetchall()
+        polls = conn.execute("SELECT * FROM jobs WHERE name = 'agents.intake.tasks.poll_gmail'").fetchall()
     assert [(job['event_id'], job['status']) for job in polls] == [(None, 'succeeded')]
     assert polls[0]['task_id'] in ran_task_ids
 
 
 def test_a_failed_attempt_and_its_retry_are_separate_job_rows(base_url: str) -> None:
     with db.connect() as conn:
-        db.job_queued(conn, 'task-x', 'agents.processing.tasks.resolve_tenant', None)
-        db.job_started(conn, 'task-x', 1, 'agents.processing.tasks.resolve_tenant', None)
+        db.job_queued(conn, 'task-x', 'agents.intake.tasks.resolve_tenant', None)
+        db.job_started(conn, 'task-x', 1, 'agents.intake.tasks.resolve_tenant', None)
         db.job_finished(conn, 'task-x', 1, "TimeoutError('model')")
-        db.job_started(conn, 'task-x', 2, 'agents.processing.tasks.resolve_tenant', None)  # Celery retry, same id
+        db.job_started(conn, 'task-x', 2, 'agents.intake.tasks.resolve_tenant', None)  # Celery retry, same id
         db.job_finished(conn, 'task-x', 2, None)
         rows = conn.execute("SELECT attempt, status, error, enqueued_at IS NOT NULL AS queued FROM jobs "
                             "WHERE task_id = 'task-x' ORDER BY attempt").fetchall()

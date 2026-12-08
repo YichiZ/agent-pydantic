@@ -4,8 +4,8 @@ import os
 
 from celery import Celery
 
-app = Celery('processing', broker=os.environ.get('REDIS_URL', 'redis://localhost:6379/0'),
-             include=['agents.processing.tasks'])
+app = Celery('intake', broker=os.environ.get('REDIS_URL', 'redis://localhost:6379/0'),
+             include=['agents.intake.tasks'])
 app.conf.update(
     task_acks_late=True,  # ack after the task finishes: a crash means a rerun, not a loss
     task_reject_on_worker_lost=True,  # requeue when a worker process dies mid-task
@@ -14,6 +14,6 @@ app.conf.update(
     task_ignore_result=True,  # progress lives in Postgres; no result backend
     broker_connection_retry_on_startup=True,
     beat_schedule={
-        'poll-gmail': {'task': 'agents.processing.tasks.poll_gmail', 'schedule': 5 * 60},
+        'poll-gmail': {'task': 'agents.intake.tasks.poll_gmail', 'schedule': 5 * 60},
     },
 )

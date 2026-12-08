@@ -5,7 +5,7 @@ POST /webhooks/phone     signed phone event -> raw/phone/{id}.json + events row 
 GET  /api/events       newest events and a count per status
 GET  /api/events/{id}  one event with its raw content and its jobs
 
-`python -m agents.processing.ingest` serves on HOST:PORT (default 127.0.0.1:8000).
+`python -m agents.intake.ingest` serves on HOST:PORT (default 127.0.0.1:8000).
 """
 
 import hashlib
@@ -18,8 +18,8 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
-from agents.processing import db
-from agents.processing.tasks import store_and_enqueue
+from agents.intake import db
+from agents.intake.tasks import store_and_enqueue
 
 log = logging.getLogger(__name__)
 MAX_BODY = 1_000_000  # bytes; a call transcript is far smaller

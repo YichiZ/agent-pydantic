@@ -1,4 +1,4 @@
-# Processing agent: implementation plan
+# Intake agent: implementation plan
 
 Builds the pipeline in [the README](../README.md): ingest phone webhooks and Gmail, store each raw event, resolve its
 tenant with a Pydantic AI agent on Celery workers, and show progress on a status page. The README is the design;
@@ -11,12 +11,12 @@ pipeline end to end, then add the rest.
 
 | # | Decision | Choice |
 |---|---|---|
-| 1 | Agent model | `anthropic:claude-sonnet-5-5`, changed with `PROCESSING_MODEL` |
+| 1 | Agent model | `anthropic:claude-sonnet-5-5`, changed with `INTAKE_MODEL` |
 | 2 | Frontend | A small Vite app (vanilla TypeScript) in `web/`, polling a JSON API on the ingest server. The Vite dev server proxies `/api` |
 | 3 | Gmail locally | A folder of JSON files (`GMAIL_INBOX_DIR`); "mark read" moves a file to `read/` |
 | 4 | Phone webhook signature | HMAC-SHA256 of the body in header `X-Webhook-Signature`, secret `PHONE_WEBHOOK_SECRET`. An assumption, not the provider's real scheme |
 | 5 | Raw storage | Folder `RAW_DIR`, file `raw/{source}/{source_id}.json` |
-| 6 | Postgres and Redis locally | `agents/processing/docker-compose.yml` |
+| 6 | Postgres and Redis locally | `agents/intake/docker-compose.yml` |
 | 7 | New dependencies | `celery[redis]`, `psycopg[binary]`; Vite in `web/package.json`. Flower stays optional |
 | 8 | Login | None |
 | 9 | New pytest marker | `services`: tests that need Redis and Postgres, left out of the default run |
@@ -24,13 +24,13 @@ pipeline end to end, then add the rest.
 ## Files
 
 ```
-agents/processing/
+agents/intake/
   README.md             design, setup, run, test
   docs/implementation-plan.md
-  __init__.py           exposes the Celery app (celery -A agents.processing)
+  __init__.py           exposes the Celery app (celery -A agents.intake)
   celery_app.py         Celery config: reliability settings, Beat schedule
   db.py                 schema, seed, claim statement, status-page queries
-  ingest.py             webhook + JSON API (python -m agents.processing.ingest)
+  ingest.py             webhook + JSON API (python -m agents.intake.ingest)
   web/                  Vite status page
   tasks.py              poll_gmail, resolve_tenant, job tracking (sweep comes in Phase 2)
   agent.py              Pydantic AI agent, tools, output validator
@@ -63,7 +63,7 @@ always fails. A live `e2e` test with the real model, run only with your OK.
 ## Verification before commit
 
 1. `uv run pytest`: the whole default suite, offline, still passes
-2. `docker compose -f agents/processing/docker-compose.yml up -d`, then `uv run pytest -m services agents/processing`
+2. `docker compose -f agents/intake/docker-compose.yml up -d`, then `uv run pytest -m services agents/intake`
 3. Run the happy path by hand from the README and watch it on the Vite page
 4. Code review
 
