@@ -11,7 +11,7 @@ denominator; a bad case file exits 2.
 Each case is one raw event with a known answer `(tenant_id, client_id)`; `null` means "no tenant" (spam, wrong
 number). The answer is exact, so no LLM judge is needed: scoring is a comparison.
 
-Each trial lands in one of four outcomes:
+Each trial lands in one outcome (`no client` and `error` were added later; see the README):
 
 | Outcome | Meaning | Why it matters |
 |---|---|---|
@@ -34,9 +34,11 @@ category, and mean seconds and mean cost per event. Any **wrong tenant** makes t
 - `look_alike`: name close to a client at another tenant
 - `no_tenant`: spam, phishing, wrong number
 
-Update, 2026-12-08: the 15 starting cases all passed on Sonnet 5.5, so they were replaced with 22 harder ones in
-`fixtures/hard/`, built in rounds until about 70% passed. New categories: `indirect`, `ambiguous`, `conflicting`,
-`shared_contact`, `messy_input`, `injection`. The README's Evals section lists them and the baseline.
+Update, 2026-12-08: the 15 starting cases all passed on Sonnet 5.5. Harder ones were added in rounds until 73%
+passed, but a review found the failing cases expected guesses the agent is told not to make, so they were relabelled.
+The set is now 5 easy cases and 22 harder ones in `fixtures/hard/`, and Sonnet 5.5 passes all 27. Scoring gained a
+fifth outcome, `no client` (right tenant, client left empty), and an `error` outcome for an agent that raises. The
+README's Evals section has the categories, limits and baseline.
 
 ## Runner
 

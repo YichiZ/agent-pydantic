@@ -37,12 +37,12 @@ TEST_DB = 'intake_eval'
 CONCURRENCY = 4
 CATEGORIES = ('known_contact', 'changed_contact', 'third_party', 'look_alike', 'no_tenant', 'shared_contact',
               'conflicting', 'messy_input', 'injection', 'ambiguous', 'indirect')
-OUTCOMES = ('right', 'wrong client', 'unmatched', 'wrong tenant', 'error')  # error: the agent raised
-WORSE_WHEN_HIGHER = {'wrong client', 'unmatched', 'wrong tenant', 'error', 'seconds', 'cost_usd'}
+OUTCOMES = ('right', 'wrong client', 'no client', 'unmatched', 'wrong tenant', 'error')  # error: the agent raised
+WORSE_WHEN_HIGHER = {'wrong client', 'no client', 'unmatched', 'wrong tenant', 'error', 'seconds', 'cost_usd'}
 
 type Category = Literal['known_contact', 'changed_contact', 'third_party', 'look_alike', 'no_tenant', 'shared_contact',
                         'conflicting', 'messy_input', 'injection', 'ambiguous', 'indirect']
-type Outcome = Literal['right', 'wrong client', 'unmatched', 'wrong tenant', 'error']
+type Outcome = Literal['right', 'wrong client', 'no client', 'unmatched', 'wrong tenant', 'error']
 
 
 class CaseFileError(ValueError):
@@ -111,7 +111,9 @@ def outcome(case: EvalCase, tenant_id: str | None, client_id: str | None) -> Out
         return 'right' if case.tenant_id is None else 'unmatched'
     if tenant_id != case.tenant_id:  # includes naming a tenant for spam
         return 'wrong tenant'
-    return 'right' if client_id == case.client_id else 'wrong client'
+    if client_id == case.client_id:
+        return 'right'
+    return 'no client' if client_id is None else 'wrong client'  # no client: cautious; wrong client: a wrong pick
 
 
 def run_trial(case: EvalCase, dsn: str, event_id: int) -> Trial:
@@ -189,7 +191,8 @@ def summary_lines(s: Summary) -> list[str]:
 
 
 def metrics(s: Summary) -> dict[str, float | None]:
-    return {'accuracy': s.accuracy, 'pass_k': s.pass_k, **s.outcomes,
+    # Outcomes as shares of trials, so runs with different k or case counts compare fairly.
+    return {'accuracy': s.accuracy, 'pass_k': s.pass_k, **{name: _ratio(n, s.trials) for name, n in s.outcomes.items()},
             **{f'category.{name}': value for name, value in s.by_category.items()},
             'seconds': s.seconds, 'cost_usd': s.cost_usd}
 

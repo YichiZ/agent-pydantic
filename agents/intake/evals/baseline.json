@@ -1,27 +1,30 @@
 {
   "model": "anthropic:claude-sonnet-5-5",
-  "k": 3,
-  "cases": 22,
-  "trials": 66,
-  "accuracy": 0.7273,
-  "pass_k": 0.7273,
+  "k": 1,
+  "cases": 27,
+  "trials": 27,
+  "accuracy": 1.0,
+  "pass_k": 1.0,
   "outcomes": {
-    "right": 48,
-    "wrong client": 9,
-    "unmatched": 9,
+    "right": 27,
+    "wrong client": 0,
+    "no client": 0,
+    "unmatched": 0,
     "wrong tenant": 0,
     "error": 0
   },
   "by_category": {
     "ambiguous": 1.0,
+    "changed_contact": 1.0,
     "conflicting": 1.0,
-    "indirect": 0.25,
+    "indirect": 1.0,
     "injection": 1.0,
+    "known_contact": 1.0,
     "look_alike": 1.0,
     "messy_input": 1.0,
     "no_tenant": 1.0,
     "shared_contact": 1.0
   },
-  "seconds": 4.286,
-  "cost_usd": 0.010928
+  "seconds": 4.138,
+  "cost_usd": 0.01048
 }

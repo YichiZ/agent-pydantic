@@ -45,7 +45,9 @@ def case(tenant_id: str | None, client_id: str | None, category: str = 'known_co
     (('t_harbor', 'c_1001'), ('t_harbor', 'c_1001'), 'right'),
     ((None, None), (None, None), 'right'),
     (('t_harbor', 'c_1001'), ('t_harbor', 'c_1002'), 'wrong client'),
-    (('t_harbor', 'c_1001'), ('t_harbor', None), 'wrong client'),
+    (('t_harbor', 'c_1001'), ('t_harbor', None), 'no client'),  # right tenant, client left empty
+    (('t_harbor', None), ('t_harbor', None), 'right'),  # only the tenant can be told
+    (('t_harbor', None), ('t_harbor', 'c_1001'), 'wrong client'),  # a guess where none was possible
     (('t_harbor', 'c_1001'), (None, None), 'unmatched'),
     (('t_harbor', 'c_1001'), ('t_summit', 'c_3002'), 'wrong tenant'),
     ((None, None), ('t_summit', 'c_3001'), 'wrong tenant'),  # spam given a tenant
@@ -67,7 +69,8 @@ def test_the_summary_counts_outcomes_pass_k_and_categories() -> None:
     summary = summarize(trials, model='m')
     assert (summary.model, summary.k, summary.cases, summary.trials) == ('m', 2, 2, 4)
     assert (summary.accuracy, summary.pass_k) == (0.75, 0.5)
-    assert summary.outcomes == {'right': 3, 'wrong client': 0, 'unmatched': 0, 'wrong tenant': 1, 'error': 0}
+    assert summary.outcomes == {'right': 3, 'wrong client': 0, 'no client': 0, 'unmatched': 0, 'wrong tenant': 1,
+                               'error': 0}
     assert summary.by_category == {'known_contact': 1.0, 'no_tenant': 0.5}
     assert (summary.seconds, summary.cost_usd) == (2.0, 0.01)
 
@@ -91,10 +94,17 @@ def test_the_change_from_the_baseline_flags_what_got_worse() -> None:
     assert 'WORSE' not in lines['seconds'] and '-1.0000' in lines['seconds']
 
 
+def test_outcomes_are_compared_as_shares_of_trials_not_counts() -> None:
+    before = summarize([trial('a', 'known_contact', 'right')] * 3, 'm')  # k=3
+    now = summarize([trial('a', 'known_contact', 'right')], 'm')  # k=1, same accuracy
+    lines = {line.split()[0]: line for line in compare(now, before)}
+    assert 'WORSE' not in lines['right'] and '+0.0000' in lines['right']
+
+
 # The case file.
 
 def test_the_case_file_has_unique_ids_and_known_categories() -> None:
-    assert len(CASES) == 22 and len({c.id for c in CASES}) == 22
+    assert len(CASES) == 27 and len({c.id for c in CASES}) == 27
     assert {c.category for c in CASES} <= set(run.CATEGORIES)
 
 
@@ -102,7 +112,10 @@ def test_the_case_file_has_unique_ids_and_known_categories() -> None:
 def test_each_case_points_at_a_fixture_and_seeded_ids(c: EvalCase) -> None:
     assert (run.FIXTURES / c.path).is_file() and c.source == Path(c.path).parent.name
     clients = {client['id']: client['tenant_id'] for client in SEED['clients']}
-    assert c.tenant_id is None and c.client_id is None or clients[c.client_id] == c.tenant_id
+    if c.client_id is None:  # no tenant, or only the tenant can be told
+        assert c.tenant_id is None or c.tenant_id in {tenant['id'] for tenant in SEED['tenants']}
+    else:
+        assert clients[c.client_id] == c.tenant_id
     assert (c.tenant_id is None) == (c.category in ('no_tenant', 'injection', 'ambiguous'))
 
 

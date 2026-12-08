@@ -419,27 +419,33 @@ Check each dataset's page for exact folder names, counts and terms before use. K
 
 ### Running
 
-The plan is [docs/eval-plan.md](docs/eval-plan.md). The 22 cases in `evals/cases.json` are hard on purpose:
-the easy fixtures (known phone or email, a full name) all passed, so they were dropped, and harder cases were added
-in rounds until about 70% passed. Their events are in `fixtures/hard/`. Each case has the expected tenant and client
-and a category:
+The plan is [docs/eval-plan.md](docs/eval-plan.md). `evals/cases.json` has 27 cases: 5 easy ones from
+`fixtures/phone` and `fixtures/gmail`, kept so a broken phone or email lookup shows up, and 22 harder ones in
+`fixtures/hard/`. Each has the expected tenant and client and a category. When only the tenant can be told, the
+expected client is empty; when nothing can be told, both are.
 
-| Category | Cases | What makes it hard |
+| Category | Cases | What it checks |
 |---|---|---|
-| `indirect` | 8 | No name; the only clue ("the bakery", "the orchard", "the roofing company") is in one client's email domain, so the agent has to list a tenant's clients and read them |
-| `ambiguous` | 3 | Two clients at two tenants fit and nothing tells them apart; the right answer is no tenant |
+| `known_contact`, `changed_contact` | 4 | Phone or email on file; or a new one, with the name in the content |
+| `ambiguous` | 6 | Nothing singles out one client (two Sam Patels, "the bakery" to the shared inbox): the right answer is no tenant |
+| `indirect` | 5 | A business named only by its kind ("the orchard" on Cedar's line): the tenant, and the client only when a name or the business name settles it |
 | `conflicting` | 3 | The sender's phone or email belongs to one client, but the event is about another |
 | `shared_contact` | 2 | Two clients share an email, or one person is a client of two tenants |
 | `look_alike` | 2 | Two clients with the same name at the same tenant |
 | `messy_input` | 2 | A garbled transcript name, or a nickname |
-| `injection` | 1 | Spam that tells the agent which client to pick |
-| `no_tenant` | 1 | A newsletter that names real clients |
+| `no_tenant`, `injection` | 3 | Spam, a newsletter that names real clients, spam that tells the agent which client to pick |
 
-All the failures are `indirect`: the agent searches names, finds nothing, and either gives up or stops at the
-tenant. The tools have no search by email domain, so the fix is a tool or an instruction, not more data.
+The labels follow the agent's own rule, "do not guess": a case where only a guess would find the client expects
+no client. An earlier set scored 73% only because it expected guesses that a 17-client seed made unique (only one
+client has "bakery" in its email domain); with a real client list there could be several bakeries.
+
+Limits. The cases are written by hand against 17 clients, and the harder ones were picked on Sonnet 5.5, so they
+are a regression check, not an accuracy estimate for real traffic. Every case gave the same outcome on each of 3
+trials, so `--trials 1` is enough. A score with headroom needs real scale: hundreds of clients and real
+transcripts (see Dataset above).
 
 ```bash
-uv run --env-file <main checkout>/.env python -m agents.intake.evals --trials 3   # calls the model: costs money
+uv run --env-file <main checkout>/.env python -m agents.intake.evals   # calls the model: costs money
 ```
 
 `--case ID...` runs some cases only; `--save` writes the summary to `evals/baseline.json`, and later runs print the
@@ -447,20 +453,22 @@ change from it. The run creates and seeds the Postgres database `intake_eval`, c
 `agent.run_sync` on each event, 4 at a time, and drops the database at the end. The case file is checked against
 the fixtures and the seed before any model call.
 
-Each trial is right, wrong client (right tenant), unmatched (no tenant given, but there is one), wrong tenant (a
-tenant named, and it is the wrong one or the event had none) or error (the agent raised). It reports each case's
+Each trial is right, wrong client (right tenant, a client picked and it is the wrong one, or one picked where
+none could be told), no client (right tenant, client left empty when the expected client is known), unmatched
+(no tenant given, but there is one), wrong tenant (a tenant named, and it is the wrong one or the event had none)
+or error (the agent raised). Outcomes are compared with the baseline as shares of trials, not counts. It reports each case's
 outcomes, accuracy, pass^k, the count of each outcome, accuracy by category, and mean seconds and mean cost per
 event. Time is `time.perf_counter()` around the agent call; cost is `result.usage.cost` (priced by
 `genai-prices`), and a model with no price prints "cost not measured". Any wrong tenant exits 1; a bad case file
 exits 2. `uv run pytest -m services agents/intake` runs it end to end with the scripted model.
 
-Baseline (2026-12-08, 22 cases, 66 trials; the whole run cost about $0.72):
+Baseline (2026-12-08, 27 cases, 27 trials; the run cost about $0.28):
 
-| Model | k | Accuracy | pass^k | Wrong tenant | Wrong client | Unmatched | Seconds per event | Cost per event |
+| Model | k | Accuracy | Wrong tenant | Wrong client | No client | Unmatched | Seconds per event | Cost per event |
 |---|---|---|---|---|---|---|---|---|
-| `anthropic:claude-sonnet-5-5` | 3 | 0.73 | 0.73 | 0 | 9 | 9 | 4.3 | $0.0109 |
+| `anthropic:claude-sonnet-5-5` | 1 | 1.00 | 0 | 0 | 0 | 0 | 4.1 | $0.0105 |
 
-Every case gave the same outcome on all 3 trials. Building the case set took 6 live runs, about $2.25 in all.
+Building and correcting the case set took 7 live runs, about $2.55 in all.
 
 Inspect traces in Logfire: which tools were called, and why a wrong match was chosen.
 

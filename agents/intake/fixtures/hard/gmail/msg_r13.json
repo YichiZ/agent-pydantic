@@ -1,0 +1,8 @@
+{
+ "id": "msg_r13",
+ "from": "bill.o.home@example.com",
+ "to": "intake@clientdesk.example",
+ "subject": "Burst pipe",
+ "date": "2026-12-08T14:00:00Z",
+ "body": "Hi, Bill Okafor here. A pipe burst in the basement overnight and there's water everywhere. Please call me back."
+}
