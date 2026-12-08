@@ -48,8 +48,9 @@ The final set: 19 cases at level 0, 38 at level 1, 19 at level 2, 13 at level 3,
 ### What it says about search
 
 - Paraphrase is not the weak spot: 28 of the first 40 rewrites still ranked first, and every level 3 and 4 case passes.
-- Hubs are: one vector per whole conversation makes long multi-topic chats match everything. Embedding the
-  first user turn (or each turn) separately, or skipping chats whose first message is a greeting, should fix most.
+- Hubs looked like the weak spot: one vector per whole conversation makes long multi-topic chats match
+  generic queries. Tested below: they were only the top hit for 4 of 100 queries, and embedding the first
+  message instead made search worse.
 - Exact details (numbers, named subjects) get lost; a keyword match (Postgres full-text) next to the vector
   search would catch the template cases.
 
@@ -59,3 +60,52 @@ The final set: 19 cases at level 0, 38 at level 1, 19 at level 2, 13 at level 3,
   the conversation is identifiable from it would make the 0.82 mean more.
 - The near-duplicate filter only drops exact duplicates; dropping cases whose nearest neighbour is within a small
   cosine distance would remove the template ambiguity.
+
+## 2026-12-08: first-message embedding experiment
+
+**Embedding only the first user message is worse (pass 0.62 vs 0.82). Searching both vectors and keeping the
+closer one ranks targets higher (recall@1 0.29 to 0.38, MRR 0.475 to 0.528) but finds no more of them in the
+top 10 (0.80 vs 0.82).**
+
+### Parameters
+
+| | |
+|---|---|
+| Repo commit | `04ab367`, plus `evals/first_message.py` and `evals.run --index` |
+| Commands | `python -m agents.chat_topic_clustering.evals.first_message`, then `evals.run --index {transcript,first,both}` with `--cases cases.jsonl` and `--cases cases-round0.jsonl` |
+| first_embedding | New column `conversations.first_embedding`: `text-embedding-3-small` of `user: <first user message>`, same 24,000-char and 8,000-token caps as the transcript. Backfill: 9,985 messages, 3,116,946 tokens, $0.06, 2 min 24 s. |
+| Indexes | `transcript`: `embedding`, what `/search` uses. `first`: `first_embedding`. `both`: `LEAST` of the two cosine distances. All exact scans. |
+| Case sets | `cases.jsonl`, the hardened 100 above. `cases-round0.jsonl`, the same 100 conversations with their first, unhardened queries. |
+
+### Results
+
+| Cases | Index | Pass (top 10) | Recall@1 | Recall@5 | MRR | p50 / p95 ms |
+|---|---|---|---|---|---|---|
+| hardened | transcript | **0.82** | 0.29 | 0.72 | 0.475 | 234 / 338 |
+| hardened | first | 0.62 | 0.33 | 0.56 | 0.432 | 221 / 348 |
+| hardened | both | 0.80 | **0.38** | 0.72 | **0.528** | 278 / 406 |
+| round 0 | transcript | **0.97** | 0.81 | 0.96 | 0.872 | 259 / 674 |
+| round 0 | first | 0.88 | 0.74 | 0.86 | 0.791 | 246 / 530 |
+| round 0 | both | **0.97** | **0.85** | 0.96 | **0.898** | 288 / 422 |
+
+Cost per run: about $0.00003 of query embeddings, as before.
+
+### What changed, case by case (hardened set)
+
+- `first` lost 25 cases the transcript found. None of those conversations opens with a tiny message (median
+  first message: 76 characters). The queries describe what the conversation became, which the first message
+  alone does not hold. The queries were written from the first 4,000 characters of each transcript, so this set
+  leans toward whole-conversation content; people looking for an old chat probably remember it the same way.
+- A short-opener chat ("hi" and the like) was the top hit for 4 queries with `transcript`, 2 with `first` and 3
+  with `both`. Hubs are a minor effect.
+- `both` fixed 3 misses (including "250 famous world landmarks coloring book") and pushed 5 cases that sat at
+  ranks 2 to 9 out of the top 10: short first-message vectors of other conversations sit close to short queries.
+  ±2 cases in 100 is within noise; the gain at rank 1 (+9 hardened, +4 round 0) points the same way on both sets.
+- Bias to keep in mind: the hardened set was built by rewriting the cases `transcript` found easily, so it is
+  harder for `transcript` by construction. `both` still wins on recall@1 on the unhardened round-0 set.
+
+### Verdict
+
+`both` is a modest win for what a user sees first (the top result) and a wash for whether the conversation is
+found at all. It costs a second vector per conversation (+24% embedding tokens at ingest) and 30 to 45 ms more
+per search on an exact scan. Not wired into the worker or `/search`; `first_embedding` stays an experiment column.
