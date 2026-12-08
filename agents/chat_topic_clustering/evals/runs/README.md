@@ -51,8 +51,8 @@ The final set: 19 cases at level 0, 38 at level 1, 19 at level 2, 13 at level 3,
 - Hubs looked like the weak spot: one vector per whole conversation makes long multi-topic chats match
   generic queries. Tested below: they were only the top hit for 4 of 100 queries, and embedding the first
   message instead made search worse.
-- Exact details (numbers, named subjects) get lost; a keyword match (Postgres full-text) next to the vector
-  search would catch the template cases.
+- Exact details (numbers, named subjects) get lost. Tested below: Postgres full-text search next to the vector
+  search did not catch the template cases and made ranking worse.
 
 ### What it says about the eval
 
@@ -109,3 +109,49 @@ Cost per run: about $0.00003 of query embeddings, as before.
 `both` is a modest win for what a user sees first (the top result) and a wash for whether the conversation is
 found at all. It costs a second vector per conversation (+24% embedding tokens at ingest) and 30 to 45 ms more
 per search on an exact scan. Not wired into the worker or `/search`; `first_embedding` stays an experiment column.
+
+## 2026-12-08: keyword and hybrid search experiment
+
+**Keyword search alone is far weaker than vector search, and fusing the two finds no more targets while ranking
+them worse (recall@1 0.81 to 0.70 on the original queries). Keyword search rescued 1 of vector search's misses.**
+
+### Parameters
+
+| | |
+|---|---|
+| Repo commit | the first-message commit, plus `evals/fts.py` and `evals.run --index keyword/hybrid` |
+| Commands | `python -m agents.chat_topic_clustering.evals.fts`, then `evals.run --index {keyword,hybrid}` on both case sets |
+| fts | New column `conversations.fts`: `to_tsvector('english', …)` of the same transcript text the embedding sees, GIN index. Backfill: 9,985 conversations in 17 s, no API cost. |
+| keyword | Any of the query's stemmed words (`plainto_tsquery` with `&` turned into `|`), ranked by `ts_rank_cd(fts, q, 2)`. Normalization 2 divides by document length; without it long transcripts win every query (round 0 pass 0.41, normalization 1: 0.49, 8: 0.67, 2: 0.81). |
+| hybrid | Reciprocal rank fusion: top 50 by vector distance and top 50 by keyword rank, score = sum of 1 / (60 + rank). |
+
+### Results
+
+| Cases | Index | Pass (top 10) | Recall@1 | Recall@5 | MRR | p50 / p95 ms |
+|---|---|---|---|---|---|---|
+| hardened | transcript (vector, current) | **0.82** | **0.29** | **0.72** | **0.475** | 234 / 338 |
+| hardened | keyword | 0.15 | 0.01 | 0.10 | 0.040 | 42 / 92 |
+| hardened | hybrid | 0.67 | 0.18 | 0.50 | 0.307 | 273 / 414 |
+| round 0 | transcript (vector, current) | **0.97** | **0.81** | **0.96** | **0.872** | 259 / 674 |
+| round 0 | keyword | 0.81 | 0.39 | 0.70 | 0.507 | **33 / 67** |
+| round 0 | hybrid | **0.97** | 0.70 | 0.92 | 0.795 | 284 / 445 |
+
+Keyword runs make no API call, so they cost nothing and take ~35 ms; vector and hybrid pay one query embedding.
+
+### What happened
+
+- The hardened set is built against keyword search: hardening asked for queries without the conversation's
+  distinctive words, names and numbers, which is exactly what keyword search matches. Judge keyword search on
+  the round-0 set; there it finds 81 of 100, against 97 for vector search.
+- Of vector search's misses (18 hardened, 3 round 0), keyword search found 1 in each set ("futuristic galactic
+  groovy dance music genres", at rank 1). It did not find "250 famous world landmarks coloring book": the
+  template words shared by all the coloring-book prompts outweigh "250" and "landmarks".
+- `ts_rank_cd` has no term rarity weighting (no IDF): "landmarks" counts the same as "write". A real BM25 ranking
+  (an extension such as ParadeDB's `pg_search`) may do better; not tested.
+- Equal-weight fusion lets the weaker keyword list pull targets down from rank 1: 14 lost and 3 gained on round 0,
+  17 lost and 6 gained on the hardened set.
+
+### Verdict
+
+Keep vector-only search. Keyword search would only be worth another try with BM25 ranking, and then fused with a
+lower weight than the vector list. `fts` stays an experiment column, like `first_embedding`.
