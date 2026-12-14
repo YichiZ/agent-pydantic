@@ -45,7 +45,7 @@ README's Evals section has the categories, limits and baseline.
 `uv run --env-file <main checkout>/.env python -m agents.intake.evals [--trials k] [--case ID...] [--save]`
 
 - `pydantic_evals` `Dataset`, one `Case` per event, `repeat=k`, `max_concurrency` 4. Same shape as
-  `agents/collections/evals/`.
+  `agents/archive/collections/evals/`.
 - Each case calls the agent exactly as the worker does: `agent.run_sync(prompt(...), deps=Deps(conn))`. No change
   to the agent, its prompt or its tools.
 - The tools query Postgres, so the run uses the `intake_eval` database from Docker Compose, seeded from

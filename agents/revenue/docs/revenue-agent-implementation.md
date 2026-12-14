@@ -19,7 +19,7 @@ loader.
 
 - Work in the worktree `.claude/worktrees/revenue-agent-research`. **Do not commit, stash, reset or switch branch.**
 - No new project dependency. `pyarrow` is imported inside `load()` only and supplied with `uv run --with pyarrow`.
-- Never import from `agents.collections` or `agents.browser`. Copy a pattern if you need it.
+- Never import from `agents.archive.collections` or `agents.browser`. Copy a pattern if you need it.
 - Offline tests call no model and no network, and never read `evals/.benchmark/`. They use the tiny world from Task 1.
 - Never write benchmark question text, answer keys or gold evidence into any tracked file, test or log line.
 - Repo style: single quotes, 120 columns, type hints, frozen dataclasses or frozen Pydantic models, no mutation of

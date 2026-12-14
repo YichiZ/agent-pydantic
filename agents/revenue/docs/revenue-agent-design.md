@@ -92,7 +92,7 @@ built first and what waits.
 | Approach | Trade-off | Outcome |
 |---|---|---|
 | Account brief and table only (research shape A) | Best-evidenced Rox job; no writes, no runtime | Chat is step 1; the account table waits for phase 2 |
-| Transcript to CRM fields with approval (shape B) | Top seller complaint, but repeats what `agents/collections` already does | Narrowed to "propose a CRM fix with its evidence", phase 2 |
+| Transcript to CRM fields with approval (shape B) | Top seller complaint, but repeats what `agents/archive/collections` already does | Narrowed to "propose a CRM fix with its evidence", phase 2 |
 | Daily watcher (shape C) | Needs a trigger system | Folded in: the watcher's job is a saved question |
 | One agent, chat plus automations | Larger build; matches Rox's Chat and Automations | **Chosen (owner)** |
 
@@ -150,7 +150,7 @@ built first and what waits.
 ### 6.3 Query interface (reads)
 
 Plain functions `(db, scope, clock, ...)` hold the logic. Thin wrappers expose them to the model and inject `db`,
-`scope` and `clock` from deps, following `agents/collections`. Every result row carries its record id, so it can be
+`scope` and `clock` from deps, following `agents/archive/collections`. Every result row carries its record id, so it can be
 cited. Every list query has a limit and says when it was cut. **(proposal: names and exact set)**
 
 | Query | Returns |
