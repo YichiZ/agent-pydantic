@@ -203,6 +203,6 @@ tools. Quiz attempts are keyed on the stable section path.
 
 - [ ] **Step 1:** `test_live_answer_cites_book` (`e2e`): needs ingested DB + credentials, else skip; ask "What is RAG?" through `study_agent()` → output contains `p.`.
 - [ ] **Step 2:** Fill `SKIP_TITLES` from the real outline (print top-level titles; titles only, no text).
-- [ ] **Step 3:** Run `uv run --env-file /Users/yichizhang/code/agent-pydantic/.env python -m agents book_study init-db` then `... ingest "/Users/yichizhang/Desktop/AI Engineering by Chip Huyen.pdf"`. Expected: ~1,000–2,000 chunks, fallback warnings on few headings (list the count). Cost ≈ 1¢.
+- [ ] **Step 3:** Run `uv run --env-file /Users/yichizhang/code/agent-pydantic/.env python -m agents book_study init-db` then `... ingest "<path to your PDF>"`. Expected: ~1,000–2,000 chunks, fallback warnings on few headings (list the count). Cost ≈ 1¢.
 - [ ] **Step 4:** Run `uv run --env-file ... pytest agents/book_study -m e2e -v` → PASS. Spot-check `chat` with one question and one quiz round; run `progress`.
 - [ ] **Step 5:** `git status` shows no book-derived files. **Commit** `test: live smoke test for book_study`.

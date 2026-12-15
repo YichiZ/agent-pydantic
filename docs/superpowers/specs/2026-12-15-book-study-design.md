@@ -44,7 +44,7 @@ Anti-goals (a failure even if it runs)
   embed the book once). Every search also embeds the query with the same model, a recurring but negligible cost
   (~$0.02 per million tokens; a whole semester of questions stays well under a cent). Needs `OPENAI_API_KEY` in the
   main checkout's `.env`.
-- PDF: `/Users/yichizhang/Desktop/AI Engineering by Chip Huyen.pdf` (991 pages, Calibre export, clean text layer).
+- PDF: `<path to your PDF>` (991 pages, Calibre export, clean text layer).
   Path passed on the command line, not hard-coded.
 - Follow `chat_topic_clustering`'s patterns: `config.py` constants, `db.py` with `register_vector`, `schema.sql`,
   its own `docker-compose.yml` with `pgvector/pgvector:pg17`, lazy `@cache` model builders so imports never touch
@@ -71,13 +71,13 @@ User picked A, with OpenAI embeddings and Codex for everything else.
    its start page and cut there, so a subsection that starts mid-page (or several on one page) gets exactly its own
    text, and a parent's intro text before its first child belongs to the parent. If a heading can't be found on its
    page, fall back to the page start and log it. Each resulting piece is a **node** keyed by its stable section path
-   (`"6. RAG and Agents › RAG › Retrieval Algorithms"`); nodes are what chunks cite.
+   (`"3. Example Chapter › Example Section › Example Subsection"`); nodes are what chunks cite.
    - **Section** (the unit for mastery, quiz picks and `progress`) is the level-2 entry, chapter › section (e.g.
-     `"6. RAG and Agents › RAG"`). Subsections roll up into it. Chapter-level intro text rolls up to a synthetic
+     `"3. Example Chapter › Example Section"`). Subsections roll up into it. Chapter-level intro text rolls up to a synthetic
      `"<chapter> › Introduction"` section.
 3. Split each section into **chunks** of ~500 tokens (tiktoken `cl100k_base`) with ~50 tokens overlap, breaking on
    paragraph boundaries where possible. Each chunk records: chapter title, section path
-   (`"6. RAG and Agents › RAG › Retrieval Algorithms"`), start/end PDF page, text.
+   (`"3. Example Chapter › Example Section › Example Subsection"`), start/end PDF page, text.
 4. Embed chunks in batches with `Embedder.embed_documents`; store in `chunks` with a `vector(1536)` column and a
    generated `tsvector` column.
 5. Skip front/back matter that isn't study material (copyright, index, "About the Author", O'Reilly

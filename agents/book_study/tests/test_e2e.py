@@ -19,7 +19,12 @@ def book_conn():
         conn = db.connect()
     except psycopg.OperationalError:
         pytest.skip("needs Postgres: docker compose -f agents/book_study/docker-compose.yml up -d")
-    if conn.execute("SELECT 1 FROM chunks LIMIT 1").fetchone() is None:
+    try:
+        empty = conn.execute("SELECT 1 FROM chunks LIMIT 1").fetchone() is None
+    except psycopg.errors.UndefinedTable:
+        empty = True
+    if empty:
+        conn.close()
         pytest.skip("needs an ingested book: run `python -m agents book_study ingest <pdf>`")
     yield conn
     conn.close()

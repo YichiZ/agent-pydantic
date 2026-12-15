@@ -8,10 +8,10 @@ log = logging.getLogger(__name__)
 
 SEP = " › "
 
-# Top-level outline titles that are not study material (compared case-insensitively). Preface is kept.
+# Top-level outline titles that are not study material (compared case-insensitively). Preface and epilogue are kept.
 SKIP_TITLES = frozenset({
     "cover", "title page", "copyright", "table of contents", "contents", "index",
-    "about the author", "about the authors", "colophon", "epilogue",
+    "about the author", "about the authors", "colophon",
 })
 
 _QUOTES = {"‘": "'", "’": "'", "“": '"', "”": '"'}

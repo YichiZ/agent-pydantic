@@ -73,3 +73,9 @@ def test_heading_missing_after_earlier_heading_on_same_page(caplog):
     assert nodes["Renamed Two"].text == "first words\nsecond words"
     assert "Alpha One" not in nodes  # its text went to the fallback node; nothing duplicated
     assert "Renamed Two" in caplog.text
+
+
+def test_epilogue_kept():
+    pages = ["Zeta\nzeta words", "Epilogue\nclosing words"]
+    nodes = build_nodes(pages, [OutlineEntry("Zeta", 1, 0), OutlineEntry("Epilogue", 2, 0)])
+    assert [n.path for n in nodes] == ["Zeta", "Epilogue"]
