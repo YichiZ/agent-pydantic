@@ -1,5 +1,6 @@
 """Read a PDF book, cut it into outline nodes and chunks, embed them and replace the chunks table."""
 
+import logging
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 
@@ -9,6 +10,8 @@ import pypdf
 from agents.book_study.chunk import chunk_text
 from agents.book_study.models import embed_documents
 from agents.book_study.outline import OutlineEntry, build_nodes
+
+log = logging.getLogger(__name__)
 
 EmbedFn = Callable[[list[str]], Awaitable[list[list[float]]]]
 
@@ -22,8 +25,10 @@ def read_pdf(path: Path) -> tuple[list[str], list[OutlineEntry]]:
         for item in items:
             if isinstance(item, list):  # children of the preceding entry
                 walk(item, depth + 1)
+            elif (page := reader.get_destination_page_number(item)) is None:
+                log.warning("bookmark %r has no destination page; skipping it", item.title)
             else:
-                entries.append(OutlineEntry(item.title, reader.get_destination_page_number(item) + 1, depth))
+                entries.append(OutlineEntry(item.title, page + 1, depth))
 
     walk(reader.outline, 0)
     if not entries:

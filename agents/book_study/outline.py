@@ -11,7 +11,7 @@ SEP = " › "
 # Top-level outline titles that are not study material (compared case-insensitively). Preface is kept.
 SKIP_TITLES = frozenset({
     "cover", "title page", "copyright", "table of contents", "contents", "index",
-    "about the author", "about the authors", "colophon",
+    "about the author", "about the authors", "colophon", "epilogue",
 })
 
 _QUOTES = {"‘": "'", "’": "'", "“": '"', "”": '"'}
