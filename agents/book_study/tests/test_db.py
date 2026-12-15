@@ -29,8 +29,8 @@ def unit(i: int) -> list[float]:
 
 def add(conn, section_path: str, text: str, vec: list[float], page: int = 1) -> None:
     conn.execute(
-        "INSERT INTO chunks (node_path, section_path, chapter, ord, page_start, page_end, text, embedding) "
-        "VALUES (%s, %s, %s, 0, %s, %s, %s, %s::vector)",
+        "INSERT INTO chunks (node_path, section_path, chapter, page_start, page_end, text, embedding) "
+        "VALUES (%s, %s, %s, %s, %s, %s, %s::vector)",
         (section_path, section_path, section_path.split(" › ")[0], page, page, text, vec),
     )
 
@@ -74,8 +74,8 @@ VEC = [0.0] * 1535 + [1.0]
 
 def add_section(conn, section_path: str) -> None:
     conn.execute(
-        "INSERT INTO chunks (node_path, section_path, chapter, ord, page_start, page_end, text, embedding) "
-        "VALUES (%s, %s, %s, 0, 1, 1, 'Invented filler text.', %s::vector)",
+        "INSERT INTO chunks (node_path, section_path, chapter, page_start, page_end, text, embedding) "
+        "VALUES (%s, %s, %s, 1, 1, 'Invented filler text.', %s::vector)",
         (section_path, section_path, section_path.split(" › ")[0], VEC),
     )
 
@@ -103,11 +103,6 @@ def test_orphan_attempts_hidden(conn):
     attempt(conn, "Gone › Old", 0)
     assert mastery(conn) == {"Ch1 › Basics": None}
     assert pick_section(conn, "Gone", random.Random(0)) is None
-
-
-def test_record_attempt_rejects_bad_score(conn):
-    with pytest.raises(ValueError):
-        attempt(conn, "Ch1 › Basics", 3)
 
 
 def test_pick_section_favours_weak(conn):

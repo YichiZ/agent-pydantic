@@ -34,12 +34,6 @@ def _connect() -> psycopg.Connection:
     return conn
 
 
-def init_db(_args) -> int:
-    _connect()
-    print("schema ready")
-    return 0
-
-
 def ingest(args) -> int:
     from agents.book_study.ingest import ingest as run_ingest
 
@@ -51,7 +45,7 @@ def ingest(args) -> int:
         count = asyncio.run(run_ingest(conn, pdf))
     except (pypdf.errors.PdfReadError, FileNotFoundError):
         return _error(f"could not read PDF: {pdf}")
-    except openai.AuthenticationError:
+    except ModelAuthenticationError:
         return _error(BAD_KEY)
     except ValueError as e:  # e.g. a PDF without bookmarks
         return _error(f"Cannot ingest {pdf}: {e}")
@@ -86,8 +80,6 @@ async def _repl(conn: psycopg.Connection) -> int:
             if "codex" not in str(e).lower():
                 raise
             return _error(CODEX_AUTH)
-        except (openai.AuthenticationError, openai.PermissionDeniedError):  # embeddings: the API key
-            return _error(BAD_KEY)
         except ModelAPIError as e:
             status = getattr(e, "status_code", None)
             if status in (401, 403) or isinstance(e, ModelAuthenticationError):
@@ -131,7 +123,6 @@ def progress(_args) -> int:
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="python -m agents book_study")
     sub = parser.add_subparsers(required=True)
-    sub.add_parser("init-db", help="create missing tables (safe to re-run)").set_defaults(fn=init_db, model=False)
     p = sub.add_parser("ingest", help="replace the book with this PDF (quiz history is kept)")
     p.add_argument("pdf")
     p.set_defaults(fn=ingest, model=True)

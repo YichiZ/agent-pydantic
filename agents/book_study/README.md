@@ -17,7 +17,6 @@ command below passes it with `--env-file <main checkout>/.env`.
 ## Commands
 
 ```sh
-uv run --env-file <main checkout>/.env python -m agents book_study init-db         # create tables (safe to re-run)
 uv run --env-file <main checkout>/.env python -m agents book_study ingest book.pdf  # replace the book; quiz history is kept
 uv run --env-file <main checkout>/.env python -m agents book_study chat            # ask questions, or "quiz me on chapter 3"
 uv run --env-file <main checkout>/.env python -m agents book_study progress        # mastery per section, weakest first

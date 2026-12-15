@@ -16,8 +16,8 @@ def test_db(conn, monkeypatch):
 
 def add_section(conn, section_path: str) -> None:
     conn.execute(
-        "INSERT INTO chunks (node_path, section_path, chapter, ord, page_start, page_end, text, embedding) "
-        "VALUES (%s, %s, %s, 0, 1, 1, 'Invented filler.', %s::vector)",
+        "INSERT INTO chunks (node_path, section_path, chapter, page_start, page_end, text, embedding) "
+        "VALUES (%s, %s, %s, 1, 1, 'Invented filler.', %s::vector)",
         (section_path, section_path, section_path.split(" › ")[0], VEC),
     )
 
@@ -130,16 +130,14 @@ def test_ingest_missing_file_one_line(monkeypatch, capsys, tmp_path):
 
 
 def test_ingest_bad_openai_key_one_line(test_db, monkeypatch, capsys, tmp_path):
-    import httpx
-    import openai
+    from pydantic_ai.exceptions import ModelAuthenticationError
 
     from agents.book_study import ingest
     from agents.book_study.ingest import OutlineEntry
 
-    class RejectingEmbedder:
+    class RejectingEmbedder:  # pydantic-ai wraps openai's 401 as ModelAuthenticationError
         async def embed_documents(self, _texts):
-            response = httpx.Response(401, request=httpx.Request("POST", "https://example.invalid"))
-            raise openai.AuthenticationError("Incorrect API key provided", response=response, body=None)
+            raise ModelAuthenticationError(model_name="text-embedding-3-small", message="Incorrect API key provided")
 
     monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
     monkeypatch.setattr(ingest, "read_pdf", lambda _p: (["Alpha\nInvented words."], [OutlineEntry("Alpha", 1, 0)]))

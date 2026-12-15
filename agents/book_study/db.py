@@ -17,12 +17,10 @@ load_dotenv()
 DATABASE_URL = os.environ.get("DATABASE_URL", "postgresql://postgres:postgres@localhost:5434/book_study")
 EMBED_MODEL = "openai:text-embedding-3-small"
 CHAT_MODEL = "openai-codex:gpt-6.1-terra"
-EMBED_DIM = 1536  # text-embedding-3-small; must match vector(1536) in SCHEMA
 
 SCHEMA = """
-CREATE EXTENSION IF NOT EXISTS vector;
 CREATE TABLE IF NOT EXISTS chunks (id serial PRIMARY KEY, node_path text NOT NULL, section_path text NOT NULL,
-  chapter text NOT NULL, ord int NOT NULL, page_start int NOT NULL, page_end int NOT NULL, text text NOT NULL,
+  chapter text NOT NULL, page_start int NOT NULL, page_end int NOT NULL, text text NOT NULL,
   embedding vector(1536) NOT NULL, tsv tsvector GENERATED ALWAYS AS (to_tsvector('english', text)) STORED);
 CREATE INDEX IF NOT EXISTS chunks_tsv ON chunks USING gin (tsv);
 CREATE TABLE IF NOT EXISTS attempts (id serial PRIMARY KEY, section_path text NOT NULL,
@@ -125,8 +123,6 @@ GROUP BY s.section_path
 def record_attempt(
     conn: psycopg.Connection, section_path: str, question: str, user_answer: str, score: int, feedback: str
 ) -> None:
-    if score not in (0, 1, 2):
-        raise ValueError(f"score must be 0, 1 or 2, got {score!r}")
     conn.execute(
         "INSERT INTO attempts (section_path, question, user_answer, score, feedback) VALUES (%s, %s, %s, %s, %s)",
         (section_path, question, user_answer, score, feedback),

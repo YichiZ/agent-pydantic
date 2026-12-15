@@ -50,11 +50,11 @@ def _format(node_path: str, page_start: int, page_end: int, text: str) -> str:
 
 
 def _resolve_chapter(chapters: list[str], name: str) -> list[str]:
-    """Exact match, else whole-word prefix ("1" -> "1. X", not "10. Y"), else prefix, else substring matches."""
+    """Exact match, else whole-word prefix ("1" -> "1. X", not "10. Y"), else substring matches."""
     s = name.lower()
     word_prefix = re.compile(re.escape(s) + r"(?!\w)")
     return ([c for c in chapters if c.lower() == s] or [c for c in chapters if word_prefix.match(c.lower())]
-            or [c for c in chapters if c.lower().startswith(s)] or [c for c in chapters if s in c.lower()])
+            or [c for c in chapters if s in c.lower()])
 
 
 def _chapters(conn: psycopg.Connection) -> list[str]:

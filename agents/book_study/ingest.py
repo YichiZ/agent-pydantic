@@ -3,6 +3,7 @@
 Nodes follow the PDF outline; chunks are overlapping, paragraph-aligned pieces of a node's text.
 """
 
+import bisect
 import logging
 import re
 from collections.abc import Awaitable, Callable
@@ -131,19 +132,12 @@ def _n_tokens(text: str) -> int:
     return len(_encoding().encode(text, disallowed_special=()))
 
 
-def _last_true(lo: int, hi: int, ok: Callable[[int], bool]) -> int:
-    """Largest i in [lo, hi] with ok(i), given ok is true up to some point and false after; lo must be ok."""
-    while lo < hi:
-        mid = (lo + hi + 1) // 2
-        lo, hi = (mid, hi) if ok(mid) else (lo, mid - 1)
-    return lo
-
-
 def _split_long(para: str, max_tokens: int) -> list[str]:
     """Cut a paragraph into pieces of at most max_tokens, at whitespace when possible, never mid-character."""
     pieces = []
     while _n_tokens(para) > max_tokens:
-        end = _last_true(1, len(para), lambda i: _n_tokens(para[:i]) <= max_tokens)
+        # Longest prefix within max_tokens: index of the first too-long prefix length in 1..len(para).
+        end = bisect.bisect_left(range(1, len(para) + 1), True, key=lambda i: _n_tokens(para[:i]) > max_tokens)
         space = para.rfind(" ", 0, end + 1)
         end = space if space > 0 else end
         pieces.append(para[:end].strip())
@@ -153,7 +147,9 @@ def _split_long(para: str, max_tokens: int) -> list[str]:
 
 def _tail(text: str, overlap: int) -> str:
     """Longest suffix of text with at most `overlap` tokens, cut on a character boundary."""
-    start = len(text) - _last_true(0, len(text), lambda n: _n_tokens(text[len(text) - n :]) <= overlap)
+    # Suffix lengths 0..len(text) that fit come first; the first misfit's index - 1 is the longest that fits.
+    n = bisect.bisect_left(range(len(text) + 1), True, key=lambda n: _n_tokens(text[len(text) - n :]) > overlap) - 1
+    start = len(text) - n
     return text[start:].strip()
 
 
@@ -223,9 +219,9 @@ def read_pdf(path: Path) -> tuple[list[str], list[OutlineEntry]]:
 async def ingest(conn: psycopg.Connection, pdf: Path, embed: EmbedFn = embed_documents, batch: int = 100) -> int:
     """Replace all chunks with the book's; attempts are kept. Returns the chunk count."""
     rows = [
-        (node.path, node.section_path, node.chapter, ord_, node.page_start, node.page_end, text)
+        (node.path, node.section_path, node.chapter, node.page_start, node.page_end, text)
         for node in build_nodes(*read_pdf(pdf))
-        for ord_, text in enumerate(chunk_text(node.text))
+        for text in chunk_text(node.text)
     ]
     texts = [row[-1] for row in rows]
     vectors = [v for i in range(0, len(texts), batch) for v in await embed(texts[i:i + batch])]
@@ -235,8 +231,8 @@ async def ingest(conn: psycopg.Connection, pdf: Path, embed: EmbedFn = embed_doc
     with conn.transaction(), conn.cursor() as cur:
         cur.execute("DELETE FROM chunks")
         cur.executemany(
-            "INSERT INTO chunks (node_path, section_path, chapter, ord, page_start, page_end, text, embedding) "
-            "VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
+            "INSERT INTO chunks (node_path, section_path, chapter, page_start, page_end, text, embedding) "
+            "VALUES (%s, %s, %s, %s, %s, %s, %s)",
             [(*row, vec) for row, vec in zip(rows, vectors)],
         )
     return len(rows)

@@ -33,12 +33,12 @@ def run(conn) -> int:
 def test_ingest_stores_chunks_with_citations(conn):
     n = run(conn)
     rows = conn.execute(
-        "SELECT node_path, section_path, chapter, ord, page_start, page_end FROM chunks ORDER BY id").fetchall()
+        "SELECT node_path, section_path, chapter, page_start, page_end FROM chunks ORDER BY id").fetchall()
     assert n == len(rows) == 3
     assert rows == [
-        ("Alpha", "Alpha › Introduction", "Alpha", 0, 1, 1),
-        ("Alpha › Alpha Part", "Alpha › Alpha Part", "Alpha", 0, 2, 2),
-        ("Beta", "Beta › Introduction", "Beta", 0, 3, 3),
+        ("Alpha", "Alpha › Introduction", "Alpha", 1, 1),
+        ("Alpha › Alpha Part", "Alpha › Alpha Part", "Alpha", 2, 2),
+        ("Beta", "Beta › Introduction", "Beta", 3, 3),
     ]
 
 
