@@ -46,3 +46,12 @@ def test_paragraph_boundaries_kept():
 def test_empty_text_no_chunks():
     assert chunk_text("") == []
     assert chunk_text("  \n\n \t\n") == []
+
+
+def test_non_ascii_long_paragraph_not_corrupted():
+    text = "“Quoted” — 漢字かな交じり文🙂🧪 " * 400 + "𠀋𡈽𡌛" * 300  # one paragraph, no blank lines
+    for chunk in chunk_text(text):
+        assert "�" not in chunk
+        assert n_tokens(chunk) <= 550
+    bodies = chunk_text(text, overlap=0)
+    assert "".join("".join(bodies).split()) == "".join(text.split())
