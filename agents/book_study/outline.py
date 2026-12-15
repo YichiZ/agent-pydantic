@@ -43,13 +43,15 @@ def _title_pattern(title: str) -> re.Pattern:
 
 
 def _heading_cut(pages: list[str], entry: OutlineEntry, search_from: int) -> tuple[int, int, int]:
-    """(page index, cut offset, text-start offset) for the entry's heading on its start page."""
+    """(page index, cut offset, text-start offset) for the entry's heading on its start page.
+
+    Not found: cut at search_from (page start, or just after the previous heading on the same page)."""
     p = entry.page - 1
     text = pages[p]
     m = _title_pattern(entry.title).search(text, search_from)
     if m is None:
-        log.warning("heading %r not found on page %d; cutting at page start", entry.title, entry.page)
-        return p, 0, 0
+        log.warning("heading %r not found on page %d; cutting at offset %d", entry.title, entry.page, search_from)
+        return p, search_from, search_from
     eol = text.find("\n", m.end())
     return p, m.start(), len(text) if eol == -1 else eol + 1
 

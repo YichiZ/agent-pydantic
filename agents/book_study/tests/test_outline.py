@@ -62,3 +62,14 @@ def test_wrapped_title_with_curly_quote_matches():
     nodes = by_title(build_nodes(pages, entries))
     assert nodes["Eta"].text == "eta intro"
     assert nodes["The Writer's Long Title"].text == "body words"
+
+
+def test_heading_missing_after_earlier_heading_on_same_page(caplog):
+    pages = ["Alpha\nalpha intro\nAlpha One\nfirst words\nsecond words"]
+    entries = [OutlineEntry("Alpha", 1, 0), OutlineEntry("Alpha One", 1, 1), OutlineEntry("Renamed Two", 1, 1)]
+    with caplog.at_level(logging.WARNING):
+        nodes = by_title(build_nodes(pages, entries))
+    assert nodes["Alpha"].text == "alpha intro"
+    assert nodes["Renamed Two"].text == "first words\nsecond words"
+    assert "Alpha One" not in nodes  # its text went to the fallback node; nothing duplicated
+    assert "Renamed Two" in caplog.text
