@@ -78,3 +78,15 @@ def test_read_pdf_skips_bookmark_without_page(tmp_path, monkeypatch, caplog):
     _, entries = ingest.read_pdf(pdf)
     assert entries == [OutlineEntry("Kept", 1, 0)]
     assert "'Dangling' has no destination page" in caplog.text
+
+
+def test_read_pdf_drops_nul_bytes(tmp_path, monkeypatch):
+    monkeypatch.undo()  # use the real read_pdf
+    writer = pypdf.PdfWriter()
+    writer.add_blank_page(width=72, height=72)
+    writer.add_outline_item(title="Only", page_number=0)
+    pdf = tmp_path / "book.pdf"
+    writer.write(pdf)
+    monkeypatch.setattr(pypdf.PageObject, "extract_text", lambda self, *a, **k: "a\x00b")
+    pages, _ = ingest.read_pdf(pdf)
+    assert pages == ["ab"]  # Postgres text cannot hold NUL

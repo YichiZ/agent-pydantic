@@ -18,7 +18,7 @@ EmbedFn = Callable[[list[str]], Awaitable[list[list[float]]]]
 
 def read_pdf(path: Path) -> tuple[list[str], list[OutlineEntry]]:
     reader = pypdf.PdfReader(path)
-    pages = [page.extract_text() or "" for page in reader.pages]
+    pages = [(page.extract_text() or "").replace("\x00", "") for page in reader.pages]  # Postgres text rejects NUL
     entries: list[OutlineEntry] = []
 
     def walk(items: list, depth: int) -> None:
