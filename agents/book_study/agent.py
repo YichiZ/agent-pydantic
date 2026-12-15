@@ -11,10 +11,9 @@ from pydantic_ai import Agent, ModelRetry, RunContext
 from pydantic_ai.capabilities import ProcessHistory
 from pydantic_ai.messages import ModelMessage, ModelRequest, SystemPromptPart, UserPromptPart
 
-from agents.book_study import config, models
-from agents.book_study.mastery import pick_section, record_attempt
-from agents.book_study.outline import SEP
-from agents.book_study.search import search
+from agents.book_study import ingest
+from agents.book_study.db import CHAT_MODEL, pick_section, record_attempt, search
+from agents.book_study.ingest import SEP
 
 QUIZ_PASSAGES = 6
 RECENT_QUESTIONS = 3
@@ -72,7 +71,7 @@ async def search_book(ctx: RunContext[Deps], query: str, chapter: str | None = N
             listed = "\n".join(matches or chapters)
             return f"Chapter {chapter!r} matches {'several' if matches else 'no'} chapters. Choose one of:\n{listed}"
         prefix = f"{matches[0]}{SEP.rstrip()}"  # "1. X ›" so "1." can't match "10."
-    hits = search(ctx.deps.conn, query, await models.embed_query(query), section_prefix=prefix)
+    hits = search(ctx.deps.conn, query, await ingest.embed_query(query), section_prefix=prefix)
     if not hits:
         return "No passages found."
     return "\n\n".join(_format(h.node_path, h.page_start, h.page_end, h.text) for h in hits)
@@ -124,7 +123,7 @@ def keep_recent(messages: list[ModelMessage]) -> list[ModelMessage]:
 @cache
 def study_agent() -> Agent[Deps, str]:
     return Agent(
-        config.CHAT_MODEL,
+        CHAT_MODEL,
         deps_type=Deps,
         instructions=INSTRUCTIONS,
         tools=[search_book, start_quiz, record_grade],

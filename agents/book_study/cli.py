@@ -13,8 +13,8 @@ from pydantic_ai.exceptions import ModelAPIError, ModelAuthenticationError, Unex
 from pydantic_ai.providers.openai_codex import CredentialsRefreshError
 
 from agents.book_study import db
-from agents.book_study.mastery import mastery
-from agents.book_study.outline import SEP
+from agents.book_study.db import mastery
+from agents.book_study.ingest import SEP
 
 DB_DOWN = "Postgres not running: docker compose -f agents/book_study/docker-compose.yml up -d"
 NO_KEY = "OPENAI_API_KEY is not set: run with `uv run --env-file <main checkout>/.env ...`"

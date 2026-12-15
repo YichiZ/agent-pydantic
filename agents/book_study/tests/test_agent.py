@@ -4,9 +4,9 @@ from types import SimpleNamespace
 from pydantic_ai.messages import ModelRequest, ModelResponse, TextPart, ToolCallPart, ToolReturnPart, UserPromptPart
 from pydantic_ai.models.function import FunctionModel
 
-from agents.book_study import models
+from agents.book_study import ingest
 from agents.book_study.agent import KEEP_MESSAGES, Deps, keep_recent, start_quiz, study_agent
-from agents.book_study.mastery import record_attempt
+from agents.book_study.db import record_attempt
 
 VEC = [0.0] * 1535 + [1.0]
 
@@ -78,14 +78,14 @@ def test_start_quiz_returns_section_passages(conn):
 
 
 def test_search_book_formats_citations(conn, monkeypatch):
-    monkeypatch.setattr(models, "embed_query", fake_embed)
+    monkeypatch.setattr(ingest, "embed_query", fake_embed)
     add(conn, "A › A1", "Widgets spin gears.", 3)
     out = call_tool(conn, "search_book", {"query": "widgets"})
     assert "[A › A1, p. 3]\nWidgets spin gears." in out
 
 
 def test_search_book_chapter_filter(conn, monkeypatch):
-    monkeypatch.setattr(models, "embed_query", fake_embed)
+    monkeypatch.setattr(ingest, "embed_query", fake_embed)
     add(conn, "1. Intro › One", "Gears in chapter one.", 1)
     add(conn, "10. Later › Ten", "Gears in chapter ten.", 50)
     out = call_tool(conn, "search_book", {"query": "gears", "chapter": "1. intro"})
@@ -93,7 +93,7 @@ def test_search_book_chapter_filter(conn, monkeypatch):
 
 
 def test_search_book_unknown_chapter_lists_chapters(conn, monkeypatch):
-    monkeypatch.setattr(models, "embed_query", fake_embed)
+    monkeypatch.setattr(ingest, "embed_query", fake_embed)
     add(conn, "1. Intro › One", "Gears in chapter one.", 1)
     add(conn, "10. Later › Ten", "Gears in chapter ten.", 50)
     out = call_tool(conn, "search_book", {"query": "gears", "chapter": "Zebra"})

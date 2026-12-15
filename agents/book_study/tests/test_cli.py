@@ -1,8 +1,8 @@
 import psycopg
 import pytest
 
-from agents.book_study import cli, config, db
-from agents.book_study.mastery import record_attempt
+from agents.book_study import cli, db
+from agents.book_study.db import record_attempt
 from agents.book_study.tests.conftest import TEST_URL
 
 VEC = [0.0] * 1535 + [1.0]
@@ -10,7 +10,7 @@ VEC = [0.0] * 1535 + [1.0]
 
 @pytest.fixture
 def test_db(conn, monkeypatch):
-    monkeypatch.setattr(config, "DATABASE_URL", TEST_URL)
+    monkeypatch.setattr(db, "DATABASE_URL", TEST_URL)
     return conn
 
 
@@ -133,8 +133,8 @@ def test_ingest_bad_openai_key_one_line(test_db, monkeypatch, capsys, tmp_path):
     import httpx
     import openai
 
-    from agents.book_study import ingest, models
-    from agents.book_study.outline import OutlineEntry
+    from agents.book_study import ingest
+    from agents.book_study.ingest import OutlineEntry
 
     class RejectingEmbedder:
         async def embed_documents(self, _texts):
@@ -143,7 +143,7 @@ def test_ingest_bad_openai_key_one_line(test_db, monkeypatch, capsys, tmp_path):
 
     monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
     monkeypatch.setattr(ingest, "read_pdf", lambda _p: (["Alpha\nInvented words."], [OutlineEntry("Alpha", 1, 0)]))
-    monkeypatch.setattr(models, "_embedder", lambda: RejectingEmbedder())
+    monkeypatch.setattr(ingest, "_embedder", lambda: RejectingEmbedder())
     pdf = tmp_path / "book.pdf"
     pdf.write_bytes(b"%PDF-1.4 placeholder")
     assert cli.main(["ingest", str(pdf)]) == 1
