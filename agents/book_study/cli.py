@@ -5,8 +5,11 @@ import random
 import sys
 from pathlib import Path
 
+import httpx
+import openai
 import psycopg
-from pydantic_ai.exceptions import ModelHTTPError, UserError
+import pypdf
+from pydantic_ai.exceptions import ModelAPIError, ModelAuthenticationError, UnexpectedModelBehavior, UserError
 from pydantic_ai.providers.openai_codex import CredentialsRefreshError
 
 from agents.book_study import db
@@ -17,6 +20,7 @@ DB_DOWN = "Postgres not running: docker compose -f agents/book_study/docker-comp
 NO_KEY = "OPENAI_API_KEY is not set: run with `uv run --env-file <main checkout>/.env ...`"
 NO_BOOK = "No book ingested yet: run `ingest <pdf>` first."
 CODEX_AUTH = "Codex sign-in failed: run `codex login`, then try again."
+BAD_KEY = "OpenAI rejected OPENAI_API_KEY: check the key in your .env."
 
 
 def _error(msg: str) -> int:
@@ -41,14 +45,24 @@ def ingest(args) -> int:
 
     pdf = Path(args.pdf)
     if not pdf.is_file():
-        return _error(f"No such PDF: {pdf}")
+        return _error(f"could not read PDF: {pdf}")
     conn = _connect()
     try:
         count = asyncio.run(run_ingest(conn, pdf))
+    except (pypdf.errors.PdfReadError, FileNotFoundError):
+        return _error(f"could not read PDF: {pdf}")
+    except openai.AuthenticationError:
+        return _error(BAD_KEY)
     except ValueError as e:  # e.g. a PDF without bookmarks
         return _error(f"Cannot ingest {pdf}: {e}")
     print(f"ingested {count} chunks")
     return 0
+
+
+def _turn_failed(e: Exception) -> None:
+    """One line about a failed turn; the history stays as it was, so the user can just ask again."""
+    detail = str(e).strip().splitlines()[0] if str(e).strip() else ""
+    print(f"That turn failed ({type(e).__name__}: {detail}); ask again.", file=sys.stderr)
 
 
 async def _repl(conn: psycopg.Connection) -> int:
@@ -72,11 +86,18 @@ async def _repl(conn: psycopg.Connection) -> int:
             if "codex" not in str(e).lower():
                 raise
             return _error(CODEX_AUTH)
-        except ModelHTTPError as e:
-            if e.status_code in (401, 403):
-                return _error(f"Model sign-in rejected (HTTP {e.status_code}): run `codex login` and check "
+        except (openai.AuthenticationError, openai.PermissionDeniedError):  # embeddings: the API key
+            return _error(BAD_KEY)
+        except ModelAPIError as e:
+            status = getattr(e, "status_code", None)
+            if status in (401, 403) or isinstance(e, ModelAuthenticationError):
+                return _error(f"Model sign-in rejected (HTTP {status}): run `codex login` and check "
                               "OPENAI_API_KEY.")
-            raise
+            _turn_failed(e)
+            continue
+        except (UnexpectedModelBehavior, openai.OpenAIError, httpx.HTTPError) as e:
+            _turn_failed(e)
+            continue
         history = result.all_messages()
         print(result.output)
 

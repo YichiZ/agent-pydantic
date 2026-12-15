@@ -79,3 +79,73 @@ def test_chat_repl_runs_turns_and_reports_codex_auth(test_db, monkeypatch, capsy
     out = capsys.readouterr()
     assert "hi there" in out.out
     assert out.err.strip() == cli.CODEX_AUTH
+
+
+def test_chat_repl_survives_model_errors(test_db, monkeypatch, capsys):
+    import httpx
+    import openai
+    from pydantic_ai.exceptions import ModelHTTPError, UnexpectedModelBehavior
+    from pydantic_ai.messages import ModelResponse, TextPart
+    from pydantic_ai.models.function import FunctionModel
+
+    from agents.book_study.agent import study_agent
+
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+    add_section(test_db, "Ch1 › Basics")
+    lines = iter(["one", "two", "three", "four", "quit"])
+    monkeypatch.setattr("builtins.input", lambda _prompt: next(lines))
+    failures = [
+        ModelHTTPError(500, "gpt-test", "server exploded"),
+        UnexpectedModelBehavior("garbled reply"),
+        openai.APIConnectionError(request=httpx.Request("POST", "https://example.invalid")),
+    ]
+    seen = []
+
+    def model(messages, _info):
+        seen.append(len(messages))
+        if failures:
+            raise failures.pop(0)
+        return ModelResponse(parts=[TextPart("answered")])
+
+    with study_agent().override(model=FunctionModel(model)):
+        assert cli.main(["chat"]) == 0
+    out = capsys.readouterr()
+    assert out.out.count("answered") == 1
+    assert len(out.err.strip().splitlines()) == 3 and "ask again" in out.err
+    assert seen == [1, 1, 1, 1]  # failed turns left no trace in the history
+
+
+def test_ingest_non_pdf_one_line(test_db, monkeypatch, capsys, tmp_path):
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+    fake = tmp_path / "notes.pdf"
+    fake.write_text("Invented plain text, not a PDF.")
+    assert cli.main(["ingest", str(fake)]) == 1
+    assert capsys.readouterr().err.strip() == f"could not read PDF: {fake}"
+
+
+def test_ingest_missing_file_one_line(monkeypatch, capsys, tmp_path):
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+    assert cli.main(["ingest", str(tmp_path / "nope.pdf")]) == 1
+    assert capsys.readouterr().err.strip() == f"could not read PDF: {tmp_path / 'nope.pdf'}"
+
+
+def test_ingest_bad_openai_key_one_line(test_db, monkeypatch, capsys, tmp_path):
+    import httpx
+    import openai
+
+    from agents.book_study import ingest, models
+    from agents.book_study.outline import OutlineEntry
+
+    class RejectingEmbedder:
+        async def embed_documents(self, _texts):
+            response = httpx.Response(401, request=httpx.Request("POST", "https://example.invalid"))
+            raise openai.AuthenticationError("Incorrect API key provided", response=response, body=None)
+
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+    monkeypatch.setattr(ingest, "read_pdf", lambda _p: (["Alpha\nInvented words."], [OutlineEntry("Alpha", 1, 0)]))
+    monkeypatch.setattr(models, "_embedder", lambda: RejectingEmbedder())
+    pdf = tmp_path / "book.pdf"
+    pdf.write_bytes(b"%PDF-1.4 placeholder")
+    assert cli.main(["ingest", str(pdf)]) == 1
+    err = capsys.readouterr().err
+    assert len(err.strip().splitlines()) == 1 and "OPENAI_API_KEY" in err
