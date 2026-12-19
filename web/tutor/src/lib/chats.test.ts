@@ -1,0 +1,102 @@
+import { describe, expect, it } from 'vitest'
+import type { SupabaseClient } from '@supabase/supabase-js'
+import {
+  chatTitle, createChat, deleteChat, listChats, listMessages, listProjects, renameChat,
+} from './chats'
+
+type Call = [string, ...unknown[]]
+
+// A fake supabase client: records every builder call and resolves to `result` when awaited.
+function fakeClient(result: { data: unknown; error: { message: string } | null }) {
+  const calls: Call[] = []
+  const chain: Record<string, unknown> = {}
+  for (const name of ['from', 'select', 'insert', 'update', 'delete', 'eq', 'order', 'single']) {
+    chain[name] = (...args: unknown[]) => { calls.push([name, ...args]); return chain }
+  }
+  chain.then = (resolve: (v: unknown) => unknown) => resolve(result)
+  const client = { schema: (s: string) => { calls.push(['schema', s]); return chain } }
+  return { client: client as unknown as SupabaseClient, calls }
+}
+
+describe('chatTitle', () => {
+  it('keeps short text', () => {
+    expect(chatTitle('How does reranking work?')).toBe('How does reranking work?')
+  })
+  it('collapses whitespace', () => {
+    expect(chatTitle('  How   does\n\treranking   work? ')).toBe('How does reranking work?')
+  })
+  it('keeps exactly 60 characters', () => {
+    const text = 'a'.repeat(60)
+    expect(chatTitle(text)).toBe(text)
+  })
+  it('cuts long text at a word boundary within 60 characters and adds an ellipsis', () => {
+    const text = 'Why would a retrieval system add a reranker after the first vector search step at all?'
+    const title = chatTitle(text)
+    expect(title.endsWith('…')).toBe(true)
+    const body = title.slice(0, -1)
+    expect(body.length).toBeLessThanOrEqual(60)
+    expect(text.startsWith(body)).toBe(true)
+    expect(text[body.length]).toBe(' ')
+    expect(body).toBe('Why would a retrieval system add a reranker after the first')
+  })
+  it('hard-cuts a single long word', () => {
+    expect(chatTitle('x'.repeat(80))).toBe('x'.repeat(60) + '…')
+  })
+})
+
+describe('listChats', () => {
+  it('reads the project chats from the tutor schema, newest first, without history', async () => {
+    const rows = [{ id: 'c2', title: 'B', updated_at: '2026-12-02' }, { id: 'c1', title: 'A', updated_at: '2026-12-01' }]
+    const { client, calls } = fakeClient({ data: rows, error: null })
+    expect(await listChats(client, 'p1')).toEqual(rows)
+    expect(calls).toContainEqual(['schema', 'tutor'])
+    expect(calls).toContainEqual(['from', 'chats'])
+    expect(calls).toContainEqual(['eq', 'project_id', 'p1'])
+    expect(calls).toContainEqual(['order', 'updated_at', { ascending: false }])
+    const select = calls.find((c) => c[0] === 'select')!
+    expect(String(select[1])).not.toContain('history')
+  })
+  it('throws a one-line error', async () => {
+    const { client } = fakeClient({ data: null, error: { message: 'permission denied\nfor table chats' } })
+    await expect(listChats(client, 'p1')).rejects.toThrow('permission denied for table chats')
+  })
+})
+
+describe('chat writes', () => {
+  it('creates a chat owned by the user with empty history', async () => {
+    const { client, calls } = fakeClient({ data: { id: 'c1', title: 'T' }, error: null })
+    expect(await createChat(client, 'p1', 'u1', 'T')).toEqual({ id: 'c1', title: 'T' })
+    expect(calls).toContainEqual(['insert', { project_id: 'p1', user_id: 'u1', title: 'T', history: [] }])
+  })
+  it('renames with a trimmed title and rejects empty or long titles', async () => {
+    const { client, calls } = fakeClient({ data: null, error: null })
+    await renameChat(client, 'c1', '  New name ')
+    expect(calls).toContainEqual(['update', { title: 'New name' }])
+    expect(calls).toContainEqual(['eq', 'id', 'c1'])
+    await expect(renameChat(client, 'c1', '   ')).rejects.toThrow('Title is empty')
+    await expect(renameChat(client, 'c1', 'x'.repeat(61))).rejects.toThrow('60')
+  })
+  it('deletes by id', async () => {
+    const { client, calls } = fakeClient({ data: null, error: null })
+    await deleteChat(client, 'c1')
+    expect(calls).toContainEqual(['delete'])
+    expect(calls).toContainEqual(['eq', 'id', 'c1'])
+  })
+})
+
+describe('reads', () => {
+  it('lists messages of a chat in order from chat_messages', async () => {
+    const rows = [{ ord: 1, role: 'user', text: 'Hi' }]
+    const { client, calls } = fakeClient({ data: rows, error: null })
+    expect(await listMessages(client, 'c1')).toEqual(rows)
+    expect(calls).toContainEqual(['from', 'chat_messages'])
+    expect(calls).toContainEqual(['eq', 'chat_id', 'c1'])
+    expect(calls).toContainEqual(['order', 'ord', { ascending: true }])
+  })
+  it('lists projects by name', async () => {
+    const { client, calls } = fakeClient({ data: [{ id: 'p1', name: 'A' }], error: null })
+    expect(await listProjects(client)).toEqual([{ id: 'p1', name: 'A' }])
+    expect(calls).toContainEqual(['from', 'projects'])
+    expect(calls).toContainEqual(['order', 'name', { ascending: true }])
+  })
+})
