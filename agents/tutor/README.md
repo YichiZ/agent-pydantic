@@ -43,6 +43,8 @@ uv run python -m agents tutor capture-web URL --source NAME [--prefix PATH] [--e
                                    [--max-pages N] [--replace]   # save web pages as Markdown (below)
 uv run python -m agents tutor chat --user EMAIL [--project NAME]     # ask questions, or "quiz me on chapter 3"
 uv run python -m agents tutor progress --user EMAIL [--project NAME] # mastery per source and section, weakest first
+uv run python -m agents tutor migrate                   # web app view, grants and row security (below)
+uv run python -m agents tutor serve [--host H] [--port N] # the agent over HTTP for the web app (below)
 ```
 
 `--project` can be left off `chat` and `progress` when there is only one project. `--source` defaults to the PDF's
@@ -94,6 +96,26 @@ before ingesting: a page from another site may need its own content element.
 
 Captured pages, the browser profile (`data/browser-profile/`, which holds your login) and eval cases all stay in the
 gitignored `agents/tutor/data/`.
+
+## Web app
+
+A React app (`web/tutor`) signs in with Supabase Auth and reads chats through PostgREST; each message goes through
+the `tutor-turn` Edge Function (which wakes the Daytona sandbox via `tutor-wake` when it sleeps) to this agent's HTTP
+server.
+
+1. Once, and after upgrades: `uv run --env-file <main checkout>/.env python -m agents tutor migrate` (prints
+   `tutor schema migrated`). It adds the transcript view, row security and the browser's grants; other commands
+   never take those table locks. It waits at most 5 s for locks, so retry if a turn was running.
+2. In Supabase → API settings, add `tutor` to the exposed schemas. **Do not run the `GRANT ALL ... TO anon,
+   authenticated` snippet Supabase suggests**: it would let a user rewrite their chat's history. `tutor migrate`
+   sets the right grants.
+3. The agent server (in the sandbox, env `OPENAI_API_KEY`, `DATABASE_URL`, `TUTOR_SECRET`, `TUTOR_CHAT_MODEL`):
+   `TUTOR_SECRET=… TUTOR_CHAT_MODEL=… uv run python -m agents tutor serve` (port 8000).
+4. Edge Functions, env `DAYTONA_API_KEY`, `DAYTONA_SANDBOX_ID`, `TUTOR_SECRET` (the same value), `ALLOWED_ORIGIN`
+   (the web app's origin), and locally `AGENT_URL` (e.g. `http://host.docker.internal:8000`, skips Daytona):
+   `supabase functions serve --env-file <file>`.
+5. The browser app: `cd web/tutor && npm install && npm run dev`, with `.env.local` holding `VITE_SUPABASE_URL` and
+   `VITE_SUPABASE_ANON_KEY` (see `.env.example`).
 
 ## What you can ask
 
