@@ -103,6 +103,19 @@ A React app (`web/tutor`) signs in with Supabase Auth and reads chats through Po
 the `tutor-turn` Edge Function (which wakes the Daytona sandbox via `tutor-wake` when it sleeps) to this agent's HTTP
 server.
 
+Pages (`web/tutor/src/lib/route.ts`):
+
+| Path | Page |
+|---|---|
+| `/` | Landing page, with Log in and Sign up at the top right |
+| `/login`, `/signup`, `/forgot-password` | Sign-in pages |
+| `/app` | Dashboard: project picker, chat list, chat |
+
+A signed-in visitor on any page but `/app` is sent to `/app`; a signed-out one on `/app` goes to `/login`; an unknown
+path goes to `/`. A password-reset link shows "Choose a new password" first, whatever the path. To look at the
+signed-out pages without a Supabase project, start the dev server with any placeholder values, e.g.
+`VITE_SUPABASE_URL=http://127.0.0.1:59999 VITE_SUPABASE_ANON_KEY=x npm run dev`.
+
 1. Once, and after upgrades: `uv run --env-file <main checkout>/.env python -m agents tutor migrate` (prints
    `tutor schema migrated`). It adds the transcript view, row security and the browser's grants; other commands
    never take those table locks. It waits at most 5 s for locks, so retry if a turn was running.
@@ -144,7 +157,12 @@ After the branch is merged to `main` (the sandbox clones it from GitHub):
    `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` (read at build time; redeploy after changing them). Under Rewrites and
    redirects add the single-page-app rule: source
    `</^[^.]+$|\.(?!(css|gif|ico|jpg|js|png|txt|svg|woff|woff2|ttf|map|json|webp)$)([^.]+$)/>`, target `/index.html`,
-   type `200 (Rewrite)`.
+   type `200 (Rewrite)`. Without it, opening `/login`, `/signup` or `/app` directly (or from an email link) is a 404.
+   Every push to `main` builds and deploys. To check a deploy (after `aws login`):
+   `aws amplify list-jobs --region us-east-1 --app-id <app id> --branch-name main --max-items 3` shows each job's
+   commit and status; `aws amplify list-apps --region us-east-1` finds the app id.
+
+   Deployed app: `https://main.<app id>.amplifyapp.com` (fill in the app id once the app exists).
 4. **Supabase Auth.** In Authentication → URL Configuration, set the Site URL to the Amplify origin and add it to the
    redirect URLs, so confirmation and reset emails land on the deployed app.
 
