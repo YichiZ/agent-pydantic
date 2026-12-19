@@ -13,6 +13,7 @@ import numpy as np
 import psycopg
 from dotenv import load_dotenv
 from pgvector.psycopg import register_vector
+from pydantic_ai.messages import ModelMessage, ModelMessagesTypeAdapter
 
 load_dotenv()
 
@@ -37,11 +38,64 @@ CREATE TABLE IF NOT EXISTS chunks (id uuid PRIMARY KEY DEFAULT gen_random_uuid()
 CREATE INDEX IF NOT EXISTS chunks_tsv ON chunks USING gin (tsv);
 CREATE UNIQUE INDEX IF NOT EXISTS chunks_source_ord ON chunks (source_id, ord);
 CREATE TABLE IF NOT EXISTS attempts (id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  user_id uuid NOT NULL REFERENCES auth.users ON DELETE CASCADE, chat_id uuid,
+  user_id uuid NOT NULL REFERENCES auth.users ON DELETE CASCADE,
   source_id uuid NOT NULL REFERENCES sources ON DELETE CASCADE, section_key text NOT NULL, section_path text NOT NULL,
   asked_at timestamptz NOT NULL DEFAULT clock_timestamp(), question text NOT NULL, user_answer text NOT NULL,
   score smallint NOT NULL CHECK (score BETWEEN 0 AND 2), feedback text NOT NULL);
 -- No vector index: ~1,500 rows, an exact scan is fast.
+CREATE TABLE IF NOT EXISTS chats (id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES auth.users ON DELETE CASCADE,
+  project_id uuid NOT NULL REFERENCES projects ON DELETE CASCADE, title text NOT NULL,
+  history jsonb NOT NULL DEFAULT '[]', created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now());
+-- An attempts table from before per-user quizzes lacks these; live Supabase had it empty, so NOT NULL is safe.
+ALTER TABLE attempts ADD COLUMN IF NOT EXISTS user_id uuid NOT NULL REFERENCES auth.users ON DELETE CASCADE;
+ALTER TABLE attempts ADD COLUMN IF NOT EXISTS chat_id uuid;  -- null for CLI attempts
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT FROM pg_constraint WHERE conname = 'attempts_chat_id_fkey'
+                 AND conrelid = 'attempts'::regclass) THEN
+    ALTER TABLE attempts ADD CONSTRAINT attempts_chat_id_fkey FOREIGN KEY (chat_id) REFERENCES chats ON DELETE SET NULL;
+  END IF;
+END $$;
+-- The browser's transcript: user prompts and assistant text from ModelMessagesTypeAdapter JSON, in order.
+-- security_invoker, so the caller's RLS on chats applies.
+CREATE OR REPLACE VIEW chat_messages WITH (security_invoker = true) AS
+SELECT c.id AS chat_id, row_number() OVER (PARTITION BY c.id ORDER BY m.i, p.j) AS ord,
+       CASE m.msg->>'kind' WHEN 'request' THEN 'user' ELSE 'assistant' END AS role, p.part->>'content' AS text
+FROM chats c, jsonb_array_elements(c.history) WITH ORDINALITY m(msg, i),
+     jsonb_array_elements(m.msg->'parts') WITH ORDINALITY p(part, j)
+WHERE ((m.msg->>'kind' = 'request' AND p.part->>'part_kind' = 'user-prompt')
+    OR (m.msg->>'kind' = 'response' AND p.part->>'part_kind' = 'text'))
+  AND jsonb_typeof(p.part->'content') = 'string';
+"""
+
+# Browser access (role `authenticated`, via PostgREST). The agent connects as the owner and bypasses RLS.
+# Revoke first so a re-run leaves exactly these grants (a column grant does not narrow an old table grant).
+RLS = """
+REVOKE ALL ON ALL TABLES IN SCHEMA tutor FROM anon, authenticated;
+GRANT USAGE ON SCHEMA tutor TO authenticated;
+ALTER TABLE projects ENABLE ROW LEVEL SECURITY;
+ALTER TABLE sources ENABLE ROW LEVEL SECURITY;
+ALTER TABLE chunks ENABLE ROW LEVEL SECURITY;
+ALTER TABLE chats ENABLE ROW LEVEL SECURITY;
+ALTER TABLE attempts ENABLE ROW LEVEL SECURITY;
+GRANT SELECT ON projects, chat_messages TO authenticated;
+GRANT SELECT, INSERT, DELETE, UPDATE (title) ON chats TO authenticated;
+GRANT SELECT ON attempts TO authenticated;
+DROP POLICY IF EXISTS projects_read ON projects;
+CREATE POLICY projects_read ON projects FOR SELECT TO authenticated USING (true);
+DROP POLICY IF EXISTS chats_select ON chats;
+CREATE POLICY chats_select ON chats FOR SELECT TO authenticated USING (user_id = auth.uid());
+DROP POLICY IF EXISTS chats_insert ON chats;
+CREATE POLICY chats_insert ON chats FOR INSERT TO authenticated
+  WITH CHECK (user_id = auth.uid() AND history = '[]');
+DROP POLICY IF EXISTS chats_update ON chats;
+CREATE POLICY chats_update ON chats FOR UPDATE TO authenticated
+  USING (user_id = auth.uid()) WITH CHECK (user_id = auth.uid());
+DROP POLICY IF EXISTS chats_delete ON chats;
+CREATE POLICY chats_delete ON chats FOR DELETE TO authenticated USING (user_id = auth.uid());
+DROP POLICY IF EXISTS attempts_select ON attempts;
+CREATE POLICY attempts_select ON attempts FOR SELECT TO authenticated USING (user_id = auth.uid());
 """
 
 # Every agent shares one Postgres database, each in its own schema. Supabase installs extensions in schema
@@ -81,6 +135,7 @@ def init_db(conn: psycopg.Connection) -> None:
     conn.execute(f"CREATE SCHEMA IF NOT EXISTS {SCHEMA_NAME}")
     _ensure_vector(conn)
     conn.execute(SCHEMA)
+    conn.execute(RLS)
 
 
 def reset_schema(conn: psycopg.Connection) -> None:
@@ -196,6 +251,32 @@ def search(conn: psycopg.Connection, project_id: uuid.UUID, query: str, query_ve
     ).fetchall()
     by_id = {row[0]: Hit(*row[1:]) for row in rows}
     return [by_id[id_] for id_ in ids]
+
+
+# --- chats ---
+
+
+@dataclass(frozen=True)
+class Chat:
+    id: uuid.UUID
+    user_id: uuid.UUID
+    project_id: uuid.UUID
+    title: str
+    history: list[ModelMessage]
+
+
+def load_chat(conn: psycopg.Connection, chat_id: uuid.UUID, user_id: uuid.UUID) -> Chat | None:
+    """The user's chat, row locked until the caller's transaction ends; None if missing or someone else's."""
+    row = conn.execute("SELECT id, user_id, project_id, title, history FROM chats WHERE id = %s AND user_id = %s "
+                       "FOR UPDATE", (chat_id, user_id)).fetchone()
+    if row is None:
+        return None
+    return Chat(*row[:4], ModelMessagesTypeAdapter.validate_python(row[4]))
+
+
+def save_history(conn: psycopg.Connection, chat_id: uuid.UUID, messages: list[ModelMessage]) -> None:
+    conn.execute("UPDATE chats SET history = %s::jsonb, updated_at = now() WHERE id = %s",
+                 (ModelMessagesTypeAdapter.dump_json(messages).decode(), chat_id))
 
 
 # --- mastery ---

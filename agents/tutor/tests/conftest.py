@@ -23,6 +23,8 @@ END $$;
 
 @pytest.fixture
 def conn():
+    if psycopg.conninfo.conninfo_to_dict(TEST_URL).get("host") not in ("localhost", "127.0.0.1"):
+        pytest.fail("DATABASE_URL_TEST must point at localhost: the fixture truncates auth.users")
     try:
         c = db.connect(TEST_URL)
     except psycopg.OperationalError:

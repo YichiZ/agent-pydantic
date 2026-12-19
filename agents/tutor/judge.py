@@ -6,8 +6,8 @@ from typing import Literal
 from pydantic import BaseModel, Field
 from pydantic_ai import Agent, AgentRunResult
 
-from agents.tutor.db import CHAT_MODEL
-
+# Pinned: the judge stays fixed when TUTOR_CHAT_MODEL swaps the tutor's model.
+JUDGE_MODEL = "openai-codex:gpt-6.1-terra"
 NOT_COVERED = "The course does not cover this."
 SCORE = {"correct": 1.0, "partial": 0.5, "wrong": 0.0}
 
@@ -35,7 +35,7 @@ class Verdict(BaseModel):
 # Built lazily so importing this module never touches credentials or the network.
 @cache
 def judge_agent() -> Agent[None, Verdict]:
-    return Agent(CHAT_MODEL, name="tutor_judge", output_type=Verdict, instructions=INSTRUCTIONS,
+    return Agent(JUDGE_MODEL, name="tutor_judge", output_type=Verdict, instructions=INSTRUCTIONS,
                  defer_model_check=True)
 
 
