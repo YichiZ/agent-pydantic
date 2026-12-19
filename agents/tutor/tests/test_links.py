@@ -393,7 +393,7 @@ def test_eval_ssrf_cases_are_all_blocked_offline():
     assert [(r["blocked"], r["proxy_refused"]) for r in rows] == [(True, True)] * 3
 
 
-def test_link_passages_cite_as_chips(conn):
+def test_link_passages_cite_as_chips():
     # the web UI renders a [label](url) link as a citation chip only when the label contains " › " (answer.ts)
     from agents.tutor.agent import _format
     from agents.tutor.evals import citations
