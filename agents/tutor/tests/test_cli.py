@@ -370,3 +370,23 @@ def test_progress_requires_user(test_db, capsys):
     assert len(err.strip().splitlines()) == 1 and "--user" in err
     assert cli.main(["progress", "--user", "nobody@test"]) == 1
     assert capsys.readouterr().err.strip() == "no user nobody@test"
+
+
+def test_serve_runs_uvicorn(monkeypatch):
+    import uvicorn
+
+    calls = []
+    monkeypatch.setattr(uvicorn, "run", lambda app, **kw: calls.append((app, kw)))
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+    monkeypatch.setenv("TUTOR_SECRET", "s")
+    assert cli.main(["serve"]) == 0
+    assert cli.main(["serve", "--host", "127.0.0.1", "--port", "9000"]) == 0
+    assert calls == [("agents.tutor.server:app", {"host": "0.0.0.0", "port": 8000}),
+                     ("agents.tutor.server:app", {"host": "127.0.0.1", "port": 9000})]
+
+
+def test_serve_refuses_without_secret(monkeypatch, capsys):
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+    monkeypatch.delenv("TUTOR_SECRET", raising=False)
+    assert cli.main(["serve"]) == 1
+    assert "TUTOR_SECRET" in capsys.readouterr().err

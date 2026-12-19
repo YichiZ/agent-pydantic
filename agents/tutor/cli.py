@@ -144,9 +144,9 @@ def _study_project(conn: psycopg.Connection, name: str | None) -> uuid.UUID:
 
 
 def _turn_failed(e: Exception) -> None:
-    """One line about a failed turn; the history stays as it was, so the user can just ask again."""
-    detail = str(e).strip().splitlines()[0] if str(e).strip() else ""
-    print(f"That turn failed ({type(e).__name__}: {detail}); ask again.", file=sys.stderr)
+    from agents.tutor.agent import turn_failed
+
+    print(turn_failed(e), file=sys.stderr)
 
 
 async def _repl(conn: psycopg.Connection, project_id: uuid.UUID, user_id: uuid.UUID) -> int:
@@ -248,6 +248,17 @@ def progress(args) -> int:
     return 0
 
 
+def serve(args) -> int:
+    import uvicorn
+
+    from agents.tutor.server import NO_SECRET
+
+    if not os.environ.get("TUTOR_SECRET"):
+        return _error(NO_SECRET)
+    uvicorn.run("agents.tutor.server:app", host=args.host, port=args.port)
+    return 0
+
+
 def _positive(value: str) -> int:
     n = int(value)
     if n < 1:
@@ -294,6 +305,11 @@ def main(argv: list[str]) -> int:
         p.add_argument("--project", help="needed when there is more than one project")
         p.add_argument("--user", metavar="EMAIL", help="the account whose quiz history to use (required)")
         p.set_defaults(fn=fn, model=name == "chat")
+
+    p = sub.add_parser("serve", help="the agent over HTTP for the web app (needs TUTOR_SECRET)")
+    p.add_argument("--host", default="0.0.0.0")
+    p.add_argument("--port", type=int, default=8000)
+    p.set_defaults(fn=serve, model=True)
     args = parser.parse_args(argv)
     if args.model and not os.environ.get("OPENAI_API_KEY"):
         return _error(NO_KEY)
