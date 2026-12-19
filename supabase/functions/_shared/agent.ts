@@ -45,7 +45,7 @@ export class HttpError extends Error {
   }
 }
 
-const jsonResponse = (status: number, body: unknown, headers: Record<string, string> = {}): Response =>
+export const jsonResponse = (status: number, body: unknown, headers: Record<string, string> = {}): Response =>
   new Response(JSON.stringify(body), { status, headers: { ...headers, "content-type": "application/json" } });
 
 function required(env: Env, name: string): string {
@@ -162,7 +162,7 @@ function cors(env: Env): Record<string, string> {
 type Action = (req: Request, deps: Deps, userId: string) => Promise<Response>;
 
 /** CORS, method check, auth and error mapping around one action. */
-function handler(action: Action): (req: Request, deps: Deps) => Promise<Response> {
+export function handler(action: Action): (req: Request, deps: Deps) => Promise<Response> {
   return async (req, deps) => {
     const headers = cors(deps.env);
     if (req.method === "OPTIONS") return new Response("ok", { headers });

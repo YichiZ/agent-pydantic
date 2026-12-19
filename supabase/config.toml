@@ -12,3 +12,6 @@ verify_jwt = true
 # let any signed-in user call it).
 [functions.tutor-cleanup]
 verify_jwt = false
+
+[functions.tutor-index]
+verify_jwt = true

@@ -145,6 +145,35 @@ FROM chats c, jsonb_array_elements(c.history) WITH ORDINALITY m(msg, i),
 WHERE ((m.msg->>'kind' = 'request' AND p.part->>'part_kind' = 'user-prompt')
     OR (m.msg->>'kind' = 'response' AND p.part->>'part_kind' = 'text'))
   AND jsonb_typeof(p.part->'content') = 'string';
+-- Step 5: the browser's own sources (§4.5, §5.1). A trigger, not the insert policy, checks the limits: functions.sql
+-- drops every function on each run, and a policy would pin the one it calls. Trigger functions it leaves alone.
+-- For a browser insert: the caller's own project, the limits (can_add_source, which raises the reason), a name made
+-- unique in the project ("paper (2).pdf"), and origin set to the Storage path {uid}/{id}.pdf, so nothing the browser
+-- sends picks a path. A rename is trimmed and checked. The agent and the CLI insert as the owner: not checked here.
+CREATE OR REPLACE FUNCTION source_from_browser() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = tutor, extensions, public, pg_temp AS $$
+DECLARE uid uuid := auth.uid(); base text; n int := 1;
+BEGIN
+  NEW.name := btrim(NEW.name);
+  IF NEW.name = '' OR char_length(NEW.name) > 200 THEN
+    RAISE EXCEPTION 'A source name must be 1 to 200 characters.' USING ERRCODE = 'check_violation';
+  END IF;
+  IF TG_OP = 'UPDATE' THEN RETURN NEW; END IF;
+  IF uid IS NULL OR NOT EXISTS (SELECT FROM projects p WHERE p.id = NEW.project_id AND p.user_id = uid) THEN
+    RAISE EXCEPTION 'not one of your projects' USING ERRCODE = 'insufficient_privilege';
+  END IF;
+  PERFORM can_add_source(uid, NEW.byte_size);
+  base := NEW.name;
+  WHILE EXISTS (SELECT FROM sources s WHERE s.project_id = NEW.project_id AND lower(s.name) = lower(NEW.name)) LOOP
+    n := n + 1;
+    NEW.name := regexp_replace(base, '(\\.[^.]*)?$', ' (' || n || ')\\1');
+  END LOOP;
+  IF NEW.kind = 'pdf' THEN NEW.origin := uid || '/' || NEW.id || '.pdf'; END IF;
+  RETURN NEW;
+END $$;
+DROP TRIGGER IF EXISTS sources_from_browser ON sources;
+CREATE TRIGGER sources_from_browser BEFORE INSERT OR UPDATE OF name ON sources
+  FOR EACH ROW WHEN (current_user = 'authenticated') EXECUTE FUNCTION source_from_browser();
 """
 
 # Browser access (role `authenticated`, via PostgREST). The agent connects as the owner and bypasses RLS.
@@ -193,6 +222,55 @@ DROP POLICY IF EXISTS chats_delete ON chats;
 CREATE POLICY chats_delete ON chats FOR DELETE TO authenticated USING (user_id = auth.uid());
 DROP POLICY IF EXISTS attempts_select ON attempts;
 CREATE POLICY attempts_select ON attempts FOR SELECT TO authenticated USING (user_id = auth.uid());
+-- Step 5: the user's own PDFs in their own projects. Insert names five columns (status, path, sizes in the database
+-- and the lease are the server's); the trigger above checks limits and sets the path. Starter rows are hidden with
+-- hide_source, never renamed or deleted.
+GRANT INSERT (project_id, name, kind, origin, byte_size), UPDATE (name), DELETE ON sources TO authenticated;
+DROP POLICY IF EXISTS sources_insert ON sources;
+CREATE POLICY sources_insert ON sources FOR INSERT TO authenticated
+  WITH CHECK (kind = 'pdf' AND status = 'pending' AND template_source_id IS NULL
+              AND EXISTS (SELECT FROM projects p WHERE p.id = sources.project_id AND p.user_id = auth.uid()));
+DROP POLICY IF EXISTS sources_update ON sources;
+CREATE POLICY sources_update ON sources FOR UPDATE TO authenticated
+  USING (template_source_id IS NULL
+         AND EXISTS (SELECT FROM projects p WHERE p.id = sources.project_id AND p.user_id = auth.uid()))
+  WITH CHECK (template_source_id IS NULL
+              AND EXISTS (SELECT FROM projects p WHERE p.id = sources.project_id AND p.user_id = auth.uid()));
+DROP POLICY IF EXISTS sources_delete ON sources;
+CREATE POLICY sources_delete ON sources FOR DELETE TO authenticated
+  USING (template_source_id IS NULL
+         AND EXISTS (SELECT FROM projects p WHERE p.id = sources.project_id AND p.user_id = auth.uid()));
+"""
+
+# Step 5: the private `kb-files` bucket and its policies (§4.4), applied by migrate where Supabase Storage exists
+# (production; tests stub it). Files live at {uid}/{source_id}.pdf. The browser may upload only to the path of one of
+# its own pending PDF sources, and read or delete only under its own folder. If the migrating role may not change
+# storage.objects, migrate warns and goes on; then run this block in the Supabase SQL editor.
+STORAGE = """
+DO $$ BEGIN
+  IF to_regclass('storage.objects') IS NULL THEN RETURN; END IF;
+  INSERT INTO storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+  VALUES ('kb-files', 'kb-files', false, 25 * 1024 * 1024, '{application/pdf,text/markdown}')
+  ON CONFLICT (id) DO UPDATE SET public = false, file_size_limit = EXCLUDED.file_size_limit,
+                                 allowed_mime_types = EXCLUDED.allowed_mime_types;
+  DROP POLICY IF EXISTS kb_user_insert ON storage.objects;
+  CREATE POLICY kb_user_insert ON storage.objects FOR INSERT TO authenticated
+    WITH CHECK (
+      bucket_id = 'kb-files'
+      AND (storage.foldername(storage.objects.name))[1] = (SELECT auth.uid()::text)
+      AND EXISTS (SELECT FROM tutor.sources s JOIN tutor.projects p ON p.id = s.project_id
+                  WHERE p.user_id = auth.uid() AND s.status = 'pending' AND s.kind = 'pdf'
+                    AND s.template_source_id IS NULL
+                    AND storage.objects.name = auth.uid() || '/' || s.id || '.pdf'));
+  DROP POLICY IF EXISTS kb_user_select ON storage.objects;
+  CREATE POLICY kb_user_select ON storage.objects FOR SELECT TO authenticated
+    USING (bucket_id = 'kb-files' AND (storage.foldername(name))[1] = (SELECT auth.uid()::text));
+  DROP POLICY IF EXISTS kb_user_delete ON storage.objects;
+  CREATE POLICY kb_user_delete ON storage.objects FOR DELETE TO authenticated
+    USING (bucket_id = 'kb-files' AND (storage.foldername(name))[1] = (SELECT auth.uid()::text));
+EXCEPTION WHEN insufficient_privilege THEN
+  RAISE WARNING 'kb-files bucket and policies not applied (%): run db.STORAGE in the Supabase SQL editor', SQLERRM;
+END $$;
 """
 
 # The one-time move to per-user projects (§4.6 "Existing users", L7), run by migrate after FUNCTIONS_SQL (it calls
@@ -350,6 +428,7 @@ def migrate(conn: psycopg.Connection) -> None:
         conn.execute(FUNCTIONS_SQL)  # with its REVOKE, in this transaction
         conn.execute(DATA_MIGRATION)  # after the functions: it calls copy_template
         conn.execute(STARTER_DATA)
+        conn.execute(STORAGE)  # after RLS: its policies read tutor.sources
 
 
 def reset_schema(conn: psycopg.Connection) -> None:
