@@ -232,6 +232,15 @@ for (const [status, error] of [[404, "no such chat"], [502, "model failed"], [20
   });
 }
 
+const LIMIT = { error: "limit", limit: "messages", used: 100, max: 100, resets_on: "2027-01-01" };
+
+Deno.test("handleTurn: the agent's monthly-limit 429 reaches the browser unchanged", async () => {
+  const res = await handleTurn(req("good"), deps({ fetch: fakeFetch({ "/turn": [json(429, LIMIT)] }).fetch }));
+  assertEquals(res.status, 429);
+  assertEquals(await res.text(), JSON.stringify(LIMIT));
+  assertEquals(res.headers.get("access-control-allow-origin"), "*");
+});
+
 // --- HTTP handlers: auth, CORS, status mapping ---
 
 function deps(over: Partial<Deps> = {}): Deps {

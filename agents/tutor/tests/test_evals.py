@@ -1,7 +1,7 @@
 import asyncio
 
 from agents.tutor import db, evals
-from agents.tutor.evals import admits_gap, citations, hit_rank, mrr, p95
+from agents.tutor.evals import admits_gap, citation_hit, citations, hit_rank, mrr, p95
 
 
 def test_hit_rank_matches_prefix():
@@ -211,3 +211,9 @@ def test_calibration_wrong_answer_comes_from_another_page():
              {**case("c", gold="C"), "page": "p2"}]
     bad = {c["id"]: b for c, _, b in evals.calibration_answers(cases)}
     assert bad == {"a": "C", "b": "C", "c": "A"}
+
+
+def test_citation_hit_counts_a_lesson_named_as_its_source():
+    case = {"expected": ["RAG › What Is RAG?"], "style": "fact"}
+    assert citation_hit("See [RAG › What Is RAG?](https://x.test/rag).", case)
+    assert not citation_hit("See [Evals › Why](https://x.test/e).", case)

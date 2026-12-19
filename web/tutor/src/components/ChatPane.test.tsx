@@ -2,8 +2,8 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { useState, type ReactNode } from 'react'
-import { getTurnState, listMessages, parseTurnState, type Message, type TurnState } from '@/lib/chats'
+import { useState, type ComponentProps, type ReactNode } from 'react'
+import { getTurnState, HINT_TEXT, listMessages, parseTurnState, type Message, type TurnState } from '@/lib/chats'
 import { SendError, sendMessage, type SendResult } from '@/lib/send'
 import { ChatPane } from './ChatPane'
 
@@ -247,10 +247,10 @@ const quiz = () => screen.queryByRole('group', { name: 'Quiz actions' })
 const CHIPS: TurnState = { mode: 'answer', suggestions: ['Go deeper', 'Quiz me on this', 'Compare with caching', 'Fourth'] }
 const QUIZ: TurnState = { mode: 'quiz_question', suggestions: ['ignored'], quizSection: 'Caching › Write policies' }
 
-async function openChat(rows: Message[], state: TurnState) {
+async function openChat(rows: Message[], state: TurnState, extra: Partial<ComponentProps<typeof ChatPane>> = {}) {
   vi.mocked(listMessages).mockResolvedValue(rows)
   vi.mocked(getTurnState).mockResolvedValue(state)
-  render(<ChatPane {...props} chatId="A" />)
+  render(<ChatPane {...props} chatId="A" {...extra} />)
   await screen.findByText(rows.at(-1)!.text)
   await act(async () => {})
 }
@@ -375,5 +375,54 @@ describe('ChatPane starters', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Quiz me on one idea' }))
     typeAndSend('Quiz me on one idea about caching')
     expect(vi.mocked(sendMessage).mock.calls[1][0]).toMatchObject({ via: 'typed' })
+  })
+})
+
+describe('ChatPane quiz look after a hint', () => {
+  it('stays on the question, not on the hint reply', async () => {
+    await openChat([user(0, 'Quiz me'), msg(1, 'What does write-through cost?'), user(2, HINT_TEXT), msg(3, 'Hint: count the writes.')],
+      { ...QUIZ, hintUsed: true })
+    const label = screen.getByText('Quiz')
+    const question = screen.getByText('What does write-through cost?')
+    const hint = screen.getByText('Hint: count the writes.')
+    const turnOf = (el: HTMLElement) => el.closest('[data-slot="message-content"]') ?? el.parentElement!.parentElement!
+    expect(turnOf(question).contains(label)).toBe(true)
+    expect(turnOf(hint).contains(label)).toBe(false)
+  })
+})
+
+describe('ChatPane project starters', () => {
+  it('shows the 3 general starters and the 2 project ones under "For this project"', () => {
+    render(<ChatPane {...props} chatId={null} projectPrompts={['How do agents use tools?', 'What is a harness?', 'extra']} />)
+    const own = screen.getByRole('group', { name: 'For this project' })
+    expect([...own.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['How do agents use tools?', 'What is a harness?'])
+    expect(screen.getAllByRole('button').filter((b) => b.closest('[role=group]') !== own)).toHaveLength(4)  // 3 + Send
+  })
+})
+
+describe('ChatPane message limit', () => {
+  const allowance = (used: number) => ({ used, max: 100, resets_on: '2027-01-01' })
+
+  it('shows how many messages are left under the input', () => {
+    render(<ChatPane {...props} chatId={null} allowance={allowance(13)} />)
+    expect(screen.getByText('87 of 100 messages left this month')).toBeTruthy()
+  })
+
+  it('at the limit, the message replaces the input and the starters, while the quiz buttons stay', async () => {
+    await openChat([user(0, 'Quiz me'), msg(1, 'What does write-through cost?')], QUIZ, { allowance: allowance(100) })
+    expect(screen.getByText("You've used all 100 messages this month. More on January 1.")).toBeTruthy()
+    expect(screen.queryByLabelText('Message')).toBeNull()
+    expect(quiz()).toBeTruthy()
+  })
+
+  it('a 429 from a send swaps the input for the message, with no error line', async () => {
+    vi.mocked(listMessages).mockResolvedValue([])
+    vi.mocked(sendMessage).mockRejectedValue(new SendError("You've used all 100 messages this month. More on January 1.", 'A',
+      { limit: 'messages', used: 100, max: 100, resets_on: '2027-01-01' }))
+    render(<ChatPane {...props} chatId="A" allowance={allowance(99)} />)
+    typeAndSend('one more')
+    expect(await screen.findByText("You've used all 100 messages this month. More on January 1.")).toBeTruthy()
+    expect(screen.queryByLabelText('Message')).toBeNull()
+    expect(screen.queryByText(/didn't answer/)).toBeNull()
   })
 })

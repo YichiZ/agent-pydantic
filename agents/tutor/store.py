@@ -171,9 +171,14 @@ class Store:
         return self._rpc("append_history", {"chat": chat_id, "uid": user_id, "expected_len": expected_len,
                                             "messages": messages, "state": turn_state or {}}, True)
 
-    def begin_turn(self, user_id: uuid.UUID, chat_id: uuid.UUID | None, meta: dict[str, Any]) -> tuple[int, int]:
-        """Logs a pending turn: (its id, today's site-wide count of turns that reached the model, this one included)."""
-        r = self._rpc("begin_turn", {"uid": user_id, "chat": chat_id, "turn_meta": meta}, True)
+    def begin_turn(self, user_id: uuid.UUID, chat_id: uuid.UUID | None, meta: dict[str, Any],
+                   counts: bool = False) -> tuple[int, int] | dict[str, Any]:
+        """Logs a pending turn: (its id, today's site-wide count of turns that reached the model, this one included).
+        `counts` takes one of the user's monthly messages; with none left, nothing is logged as pending and the result
+        is the 429 body {"error": "limit", "limit", "used", "max", "resets_on"}."""
+        r = self._rpc("begin_turn", {"uid": user_id, "chat": chat_id, "turn_meta": meta, "counts": counts}, True)
+        if "error" in r:
+            return {k: r[k] for k in ("error", "limit", "used", "max", "resets_on")}  # the contract's key order
         return r["id"], r["today"]
 
     def finish_turn(self, turn_id: int, outcome: Literal["ok", "failed", "limit"], meta: dict[str, Any]) -> None:

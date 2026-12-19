@@ -13,7 +13,11 @@ import {
   MessageScrollerProvider, MessageScrollerViewport,
 } from '@/components/ui/message-scroller'
 import { QuizLabel, TurnActions, type Outgoing } from '@/components/TurnActions'
-import { getTurnState, listMessages, type Message as ChatMessage, type TurnState } from '@/lib/chats'
+import { SupportLink } from '@/components/SupportLink'
+import {
+  getTurnState, listMessages, quizQuestionOrd, type Message as ChatMessage, type TurnState,
+} from '@/lib/chats'
+import { left, limitMessage, messagesLeft, type Allowance, type LimitHit } from '@/lib/limits'
 import { prewarm, SendError, sendMessage } from '@/lib/send'
 import { CITE_HREF, citeLabel, isCitation, linkBareCitations, parseGrade, type Grade } from '@/lib/answer'
 import { cn } from '@/lib/utils'
@@ -32,6 +36,14 @@ type Props = {
   onTurnDone: () => void
   /** Named in the new-chat empty state. */
   projectName?: string
+  /** The project's own starter prompts, under "For this project" (design doc §3.6.1). */
+  projectPrompts?: string[]
+  /** The monthly message allowance, shown under the input; none left replaces the input (§3.5). */
+  allowance?: Allowance | null
+  /** For the Contact the founder link on the limit message. */
+  email?: string
+  /** A reply arrived (not a failure): the minimized docked chat shows a dot. */
+  onReply?: () => void
 }
 
 // Markdown without raw HTML (react-markdown escapes it by default) and without images, which would fetch a URL the
@@ -87,7 +99,9 @@ type Pending = { text: string; waking: boolean; since: number }
 const without = <T,>(rec: Record<string, T>, key: string) =>
   Object.fromEntries(Object.entries(rec).filter(([k]) => k !== key))
 
-export function ChatPane({ sb, projectId, userId, chatId, onChatCreated, onTurnDone, projectName }: Props) {
+export function ChatPane({
+  sb, projectId, userId, chatId, onChatCreated, onTurnDone, projectName, projectPrompts, allowance, email = '', onReply,
+}: Props) {
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const [drafts, setDrafts] = useState<Record<string, string>>({})
   const [pendings, setPendings] = useState<Record<string, Pending>>({})
@@ -103,6 +117,7 @@ export function ChatPane({ sb, projectId, userId, chatId, onChatCreated, onTurnD
   const [turnStates, setTurnStates] = useState<Record<string, TurnState>>({})
   const setTurnState = (id: string, t: TurnState) => setTurnStates((all) => ({ ...all, [id]: t }))
   const picked = useRef<Record<string, string>>({})  // the starter put in each box, to tell it from typed text
+  const [limitHit, setLimitHit] = useState<LimitHit | null>(null)  // a send was refused by the message limit
 
   useEffect(() => {
     current.current = chatId
@@ -134,6 +149,10 @@ export function ChatPane({ sb, projectId, userId, chatId, onChatCreated, onTurnD
   const latestReply = shown.at(-1)?.role === 'assistant' ? shown.at(-1)!.ord : null
   const turnState = (chatId && turnStates[chatId]) || {}
   const quizOpen = turnState.mode === 'quiz_question'
+  const quizOrd = quizOpen ? quizQuestionOrd(shown) : null
+  // Out of messages: the input goes, starters and chips hide; quiz buttons are free, so they stay (§3.5).
+  const used = limitHit ?? (allowance && left(allowance) === 0 && allowance.resets_on
+    ? { limit: 'messages', used: allowance.used, max: allowance.max, resets_on: allowance.resets_on } : null)
 
   /** Re-reads `id`'s messages; applies them only if the pane still shows `view` when the read lands. `answered`:
    * the last message is the reply that was just sent for, so it fades in. */
@@ -181,7 +200,8 @@ export function ChatPane({ sb, projectId, userId, chatId, onChatCreated, onTurnD
     } catch (err) {
       failed = true
       if (err instanceof SendError) landed = err.chatId
-      if (current.current === sentFrom) setError(`The tutor didn't answer: ${(err as Error).message}, try again`)
+      if (err instanceof SendError && err.limit) setLimitHit(err.limit)
+      else if (current.current === sentFrom) setError(`The tutor didn't answer: ${(err as Error).message}, try again`)
     }
     const stayed = current.current === sentFrom
     // A failed first send that created a chat moves to it (if the user stayed), so its draft goes there too.
@@ -200,6 +220,7 @@ export function ChatPane({ sb, projectId, userId, chatId, onChatCreated, onTurnD
       }
     }
     if (landed) onTurnDone()
+    if (!failed) onReply?.()
     setPendings((p) => without(p, sentKey))
   }
 
@@ -211,26 +232,26 @@ export function ChatPane({ sb, projectId, userId, chatId, onChatCreated, onTurnD
   }
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    <div className="@container flex min-h-0 flex-1 flex-col">
       <MessageScrollerProvider autoScroll>
         <MessageScroller className="flex-1">
           <MessageScrollerViewport>
             <MessageScrollerContent className="mx-auto flex w-full max-w-3xl flex-col gap-4 p-4">
               {shown.length === 0 && !sending && failedText === undefined && (chatId
                 ? <p className="py-12 text-center text-muted-foreground">No messages yet.</p>
-                : <Welcome projectName={projectName} onPick={(s) => {
+                : <Welcome projectName={projectName} prompts={used ? null : projectPrompts ?? []} onPick={(s) => {
                   setDraft(key, s)
                   picked.current = { ...picked.current, [key]: s }
                   box.current?.focus()
                 }} />)}
               {shown.map((m, i) => (
                 <Turn key={m.ord} id={String(m.ord)} role={m.role} text={m.text} fresh={m.ord === fresh}
-                  quiz={quizOpen && m.ord === latestReply ? turnState.quizSection ?? '' : undefined}
+                  quiz={m.ord === quizOrd ? turnState.quizSection ?? '' : undefined}
                   copy={m.role === 'assistant' && shown[i + 1]?.role !== 'assistant' ? replyRun(shown, i) : undefined} />
               ))}
               {latestReply !== null && !sending && (
                 <MessageScrollerItem messageId="turn-actions">
-                  <TurnActions state={turnState} onSend={(out) => void sendTurn(out)} />
+                  <TurnActions state={used && !quizOpen ? {} : turnState} onSend={(out) => void sendTurn(out)} />
                 </MessageScrollerItem>
               )}
               {failedText !== undefined && (
@@ -253,7 +274,7 @@ export function ChatPane({ sb, projectId, userId, chatId, onChatCreated, onTurnD
         </MessageScroller>
       </MessageScrollerProvider>
 
-      <form onSubmit={send} className="mx-auto w-full max-w-3xl p-4 pt-0">
+      {used ? <LimitReached hit={used} email={email} quiz={quizOpen} /> : <form onSubmit={send} className="mx-auto w-full max-w-3xl p-4 pt-0">
         {/* Never disabled while sending (that would drop focus): only the submit is blocked. */}
         <div className={cn('flex items-end gap-2 rounded-2xl border border-input bg-white py-1.5 pr-1.5 pl-2',
           'shadow-[0_1px_2px_rgb(24_34_43/0.05),0_6px_20px_-12px_rgb(24_34_43/0.18)] transition-[border-color,box-shadow]',
@@ -264,11 +285,14 @@ export function ChatPane({ sb, projectId, userId, chatId, onChatCreated, onTurnD
           <Button type="submit" size="icon-sm" aria-label="Send" className="mb-px rounded-full"
             disabled={sending || !trimmed || tooLong}><ArrowUp /></Button>
         </div>
-        <p className="mt-1.5 hidden px-2 text-xs text-graphite sm:block">Enter to send, Shift+Enter for a new line</p>
+        <p className="mt-1.5 flex justify-between gap-3 px-2 text-xs text-graphite">
+          <span className="hidden @lg:inline">Enter to send, Shift+Enter for a new line</span>
+          {allowance && <span className="ml-auto tabular-nums">{messagesLeft(allowance)}</span>}
+        </p>
         {tooLong && <p role="alert" className="mt-2 text-sm text-destructive">
           Messages are limited to {TEXT_MAX} characters (this one has {text.length}).</p>}
         {!tooLong && error && <p role="alert" className="mt-2 text-sm text-destructive">{error}</p>}
-      </form>
+      </form>}
     </div>
   )
 }
@@ -367,7 +391,29 @@ function PendingReply({ waking, since }: { waking: boolean; since: number }) {
   )
 }
 
-function Welcome({ projectName, onPick }: { projectName?: string; onPick: (starter: string) => void }) {
+/** In place of the input once the month's messages are used up (design doc §3.5, §4.5.1 rule 5). */
+function LimitReached({ hit, email, quiz }: { hit: LimitHit; email: string; quiz: boolean }) {
+  return (
+    <div role="status" className="mx-auto w-full max-w-3xl p-4 pt-0">
+      <div className="rounded-2xl border border-dashed border-input px-4 py-3.5">
+        <p className="text-[15px] text-ink">{limitMessage(hit)}</p>
+        <p className="mt-1 flex flex-wrap items-baseline gap-x-3 text-sm text-graphite">
+          {quiz && <span>The quiz buttons above still work.</span>}
+          <SupportLink subject="Tutor: message limit" email={email} />
+        </p>
+      </div>
+    </div>
+  )
+}
+
+const STARTER_BUTTON = cn('max-w-full rounded-full border border-border bg-white px-3.5 py-1.5 text-left text-sm text-ink',
+  'transition-colors hover:border-pine/40 hover:bg-accent', FOCUS)
+
+/** `prompts`: the project's own starters; null hides every starter (no messages left). */
+function Welcome({ projectName, prompts, onPick }: {
+  projectName?: string; prompts: string[] | null; onPick: (starter: string) => void
+}) {
+  const own = (prompts ?? []).slice(0, 2)
   return (
     <div className="flex min-h-[50dvh] flex-col justify-center py-8">
       <h2 className="font-serif text-[1.75rem] leading-tight font-medium text-ink sm:text-[2rem]">
@@ -376,15 +422,15 @@ function Welcome({ projectName, onPick }: { projectName?: string; onPick: (start
       <p className="mt-2 text-sm text-graphite">
         Answers cite the page they come from. Ask for a quiz whenever you're ready.
       </p>
-      <div className="mt-6 flex flex-col items-start gap-2">
-        {STARTERS.map((s) => (
-          <button key={s} type="button" onClick={() => onPick(s)}
-            className={cn('rounded-full border border-border bg-white px-3.5 py-1.5 text-sm text-ink transition-colors',
-              'hover:border-pine/40 hover:bg-accent', FOCUS)}>
-            {s}
-          </button>
-        ))}
-      </div>
+      {prompts && <div className="mt-6 flex flex-col items-start gap-2">
+        {STARTERS.map((s) => <button key={s} type="button" onClick={() => onPick(s)} className={STARTER_BUTTON}>{s}</button>)}
+      </div>}
+      {own.length > 0 && (
+        <div role="group" aria-labelledby="project-starters" className="mt-5 flex flex-col items-start gap-2">
+          <p id="project-starters" className="text-xs font-medium text-graphite">For this project</p>
+          {own.map((s) => <button key={s} type="button" onClick={() => onPick(s)} className={STARTER_BUTTON}>{s}</button>)}
+        </div>
+      )}
     </div>
   )
 }

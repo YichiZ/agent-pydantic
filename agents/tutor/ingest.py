@@ -254,4 +254,6 @@ async def ingest(conn: psycopg.Connection, source_id: uuid.UUID, path: Path, emb
             "text, embedding) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
             [(source_id, i, *row, vec) for i, (row, vec) in enumerate(zip(rows, vectors))],
         )
+        cur.execute("UPDATE sources SET meta = meta || jsonb_build_object('passages', %s::int) WHERE id = %s",
+                    (len(rows), source_id))
     return len(rows)

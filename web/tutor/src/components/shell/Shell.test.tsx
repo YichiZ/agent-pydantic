@@ -8,10 +8,16 @@ vi.mock('@/lib/chats', async (load) => ({
   ensureStarterProjects: vi.fn(),
   listProjects: vi.fn(),
 }))
+vi.mock('@/lib/projects', async (load) => ({
+  ...await load<typeof import('@/lib/projects')>(),
+  myUsage: vi.fn().mockRejectedValue(new Error('no usage in tests')),
+}))
 vi.mock('@/components/ChatPane', () => ({ ChatPane: ({ projectName }: { projectName?: string }) => <h2>Ask about {projectName}</h2> }))
-vi.mock('@/components/ChatList', () => ({ ChatList: () => null }))
+vi.mock('@/lib/chat-state', () => ({
+  useChatState: () => ({ chatId: null, select: () => {}, chats: [], active: null, refresh: async () => {}, error: '' }),
+}))
 
-import { Dashboard } from './Dashboard'
+import { Shell as Dashboard } from './Shell'
 import { ensureStarterProjects, listProjects } from '@/lib/chats'
 
 const sb = {} as SupabaseClient
@@ -19,8 +25,9 @@ const session = { user: { id: 'u', email: 'a@b.co' } } as Session
 const SEEDED = { id: 'p1', name: 'Agentic system design' }
 
 afterEach(() => { cleanup(); vi.unstubAllEnvs(); vi.restoreAllMocks(); localStorage.clear() })
+vi.spyOn(console, 'warn').mockImplementation(() => {})
 
-describe('Dashboard starter projects', () => {
+describe('Shell starter projects', () => {
   it('seeds before listing, so a new user lands on their seeded project', async () => {
     const order: string[] = []
     let seeded = false

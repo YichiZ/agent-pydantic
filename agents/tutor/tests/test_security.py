@@ -1,5 +1,5 @@
 """Two users through the REST API the browser uses (PostgREST, role authenticated, each with their own JWT): neither
-can read, change or delete the other's rows, see templates, or run anything but ensure_starter_projects (§4.5)."""
+can read, change or delete the other's rows, see templates, or run anything but the browser's functions (§4.5)."""
 
 import base64
 import hashlib
@@ -90,9 +90,77 @@ def test_chats_own_rows_in_own_projects(two, conn):
     assert r.status_code == 201 and r.json()[0]["kind"] == "chat"
 
 
-def test_no_browser_access_to_sources_chunks_or_activity(two):
-    for table in ("sources", "chunks", "activity_log"):
+def test_no_browser_access_to_chunks_or_activity(two):
+    for table in ("chunks", "activity_log"):
         assert refused(two["cb"].get(f"/{table}")), table
+
+
+SOURCE_COLUMNS = ("id,project_id,name,kind,origin,status,byte_size,db_bytes,hidden_at,meta,template_source_id,"
+                  "created_at")
+
+
+def test_sources_read_only_own_and_only_the_listed_columns(two, conn):
+    ca, cb, pa, pb = two["ca"], two["cb"], two["pa"], two["pb"]
+    sa = conn.execute("INSERT INTO sources (project_id, name, kind, origin) VALUES (%s, 'A doc', 'pdf', 'a.pdf') "
+                      "RETURNING id", (pa,)).fetchone()[0]
+    assert cb.post("/rpc/ensure_starter_projects", json={}).status_code in (200, 204)
+    rows = cb.get("/sources", params={"select": SOURCE_COLUMNS}).json()
+    assert sorted(r["name"] for r in rows) == ["Introduction", "RAG"]  # b's starter copies; not a's, no templates
+    assert {r["meta"]["passages"] for r in rows} == {2} and all(r["template_source_id"] for r in rows)
+    assert [r["name"] for r in ca.get("/sources", params={"select": "name"}).json()] == ["A doc"]
+    assert refused(cb.get("/sources", params={"select": "id,version"}))  # server-only columns stay hidden
+    # no writes in step 3 (uploads come in step 5)
+    mine = rows[0]["id"]
+    assert refused(cb.post("/sources", json={"project_id": str(pb), "name": "x", "kind": "pdf", "origin": "x"}))
+    assert refused(cb.patch("/sources", params={"id": f"eq.{mine}"}, json={"name": "renamed"}))
+    assert refused(cb.patch("/sources", params={"id": f"eq.{mine}"}, json={"hidden_at": None}))
+    assert refused(cb.delete("/sources", params={"id": f"eq.{mine}"}))
+    assert conn.execute("SELECT count(*) FROM sources WHERE id IN (%s, %s)", (mine, sa)).fetchone() == (2,)
+
+
+def test_hide_and_restore_only_own_starter_rows(two, conn):
+    ca, cb = two["ca"], two["cb"]
+    for c in (ca, cb):
+        assert c.post("/rpc/ensure_starter_projects", json={}).status_code in (200, 204)
+    a_row, a_project = conn.execute(
+        "SELECT s.id, s.project_id FROM sources s JOIN projects p ON p.id = s.project_id "
+        "WHERE p.user_id = %s AND s.template_source_id IS NOT NULL LIMIT 1", (two["a"],)).fetchone()
+    assert refused(cb.post("/rpc/hide_source", json={"source": str(a_row)}))
+    assert ca.post("/rpc/hide_source", json={"source": str(a_row)}).status_code in (200, 204)
+    assert cb.post("/rpc/restore_starter_sources", json={"project": str(a_project)}).json() == 0
+    assert conn.execute("SELECT hidden_at IS NOT NULL FROM sources WHERE id = %s", (a_row,)).fetchone() == (True,)
+    assert ca.post("/rpc/restore_starter_sources", json={"project": str(a_project)}).json() == 1
+    plain = conn.execute("INSERT INTO sources (project_id, name, kind, origin) VALUES (%s, 'Mine', 'pdf', 'm.pdf') "
+                         "RETURNING id", (two["pa"],)).fetchone()[0]
+    assert ca.post("/rpc/hide_source", json={"source": str(plain)}).status_code >= 400  # only starter rows hide
+
+
+def test_start_from_template_for_the_caller_only(two, conn):
+    cb = two["cb"]
+    pid = cb.post("/rpc/start_from_template", json={"slug": ASD}).json()
+    assert conn.execute("SELECT user_id FROM projects WHERE id = %s", (pid,)).fetchone() == (two["b"],)
+    assert cb.post("/rpc/start_from_template", json={"slug": ASD}).json() == pid
+    assert cb.post("/rpc/start_from_template", json={"slug": "ai-engineering"}).status_code >= 400  # not legacy
+    assert refused(cb.post("/rpc/start_from_template", json={"slug": ASD, "uid": str(two["a"])}))
+    assert conn.execute("SELECT count(*) FROM projects WHERE user_id = %s", (two["a"],)).fetchone() == (1,)
+
+
+def test_my_usage_is_the_callers(two, conn):
+    conn.execute("INSERT INTO activity_log (user_id, kind, counted) VALUES (%s, 'turn', true)", (two["a"],))
+    conn.execute("INSERT INTO sources (project_id, name, kind, origin, byte_size, db_bytes) "
+                 "VALUES (%s, 'A doc', 'pdf', 'a.pdf', 10, 20)", (two["pa"],))
+    a, b = (two[c].post("/rpc/my_usage", json={}).json() for c in ("ca", "cb"))
+    assert (a["messages"]["used"], a["kb_bytes"]["used"], a["file_bytes"]["used"]) == (1, 20, 10)
+    assert (b["messages"]["used"], b["kb_bytes"]["used"], b["file_bytes"]["used"]) == (0, 0, 0)
+    assert refused(two["cb"].post("/rpc/my_usage", json={"uid": str(two["a"])}))
+
+
+@pytest.mark.parametrize("fn,args", [("hide_source", {"source": str(uuid.uuid4())}),
+                                     ("restore_starter_sources", {"project": str(uuid.uuid4())}),
+                                     ("start_from_template", {"slug": ASD}), ("my_usage", {})])
+def test_anon_cannot_run_the_browser_functions(two, fn, args):
+    anon = httpx.post(f"{two['cb'].base_url}/rpc/{fn}", json=args, headers={"Content-Profile": "tutor"})
+    assert refused(anon)
 
 
 @pytest.mark.parametrize("fn", sorted(FUNCTIONS + INTERNAL_FUNCTIONS))

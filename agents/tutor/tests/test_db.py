@@ -191,8 +191,10 @@ def test_search_matches_the_python_fusion_it_started_as(conn):
 
 FUNCTIONS = ("catalog", "search_candidates", "mastery", "quiz_material", "section_ref", "record_attempt", "claim_chat",
              "release_chat", "append_history", "begin_turn", "finish_turn")
-BROWSER_FUNCTIONS = ("ensure_starter_projects",)  # take the user from the JWT
-INTERNAL_FUNCTIONS = ("capacity_paused", "copy_template", "touch_activity")  # called only by the functions above
+BROWSER_FUNCTIONS = ("ensure_starter_projects", "hide_source", "my_usage", "restore_starter_sources",
+                     "start_from_template")  # take the user from the JWT
+INTERNAL_FUNCTIONS = ("allowance", "allowed_templates", "capacity_paused", "copy_template", "limit_value",
+                      "touch_activity", "use_allowance")  # called only by the functions above
 BEGIN = "SELECT tutor.begin_turn(gen_random_uuid(), NULL, '{}')"
 
 

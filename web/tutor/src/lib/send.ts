@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { chatTitle, createChat, parseTurnState, type TurnMode } from './chats'
+import { limitMessage, parseLimit, type LimitHit } from './limits'
 
 export type Via = 'typed' | 'starter' | 'chip' | 'button'
 export type QuizButton = 'idk' | 'hint' | 'end_quiz'
@@ -19,7 +20,10 @@ let lastWake = 0
 
 class FunctionFailure extends Error {
   readonly status: number
-  constructor(message: string, status: number) { super(message); this.status = status }
+  readonly limit: LimitHit | null
+  constructor(message: string, status: number, limit: LimitHit | null = null) {
+    super(message); this.status = status; this.limit = limit
+  }
 }
 
 const oneLine = (s: string) => s.replace(/\s+/g, ' ').trim()
@@ -28,15 +32,17 @@ type ErrorResponse = { status: number; text: () => Promise<string> }
 const isErrorResponse = (r: unknown): r is ErrorResponse =>
   typeof (r as ErrorResponse | null)?.status === 'number' && typeof (r as ErrorResponse).text === 'function'
 
-/** The line to show for a non-2xx reply: our `{error}`, else the platform's `{message}` (e.g. a function timeout),
- * else the status. Never supabase-js's generic "Edge Function returned a non-2xx status code". */
-async function errorLine(res: ErrorResponse): Promise<string> {
-  try {
-    const json = JSON.parse(await res.text())
-    if (typeof json?.error === 'string') return json.error
-    if (typeof json?.message === 'string') return json.message
-  } catch { /* not JSON */ }
-  return `the tutor's server answered HTTP ${res.status}`
+/** The failure for a non-2xx reply: a request-time limit (429, §4.5.1) as its one message; else our `{error}`,
+ * else the platform's `{message}` (e.g. a function timeout), else the status. Never supabase-js's generic
+ * "Edge Function returned a non-2xx status code". */
+async function failure(res: ErrorResponse): Promise<FunctionFailure> {
+  let json: { error?: unknown; message?: unknown } | null = null
+  try { json = JSON.parse(await res.text()) } catch { /* not JSON */ }
+  const limit = parseLimit(res.status, json)
+  if (limit) return new FunctionFailure(limitMessage(limit), res.status, limit)
+  const line = typeof json?.error === 'string' ? json.error
+    : typeof json?.message === 'string' ? json.message : `the tutor's server answered HTTP ${res.status}`
+  return new FunctionFailure(oneLine(line), res.status)
 }
 
 /** Calls an Edge Function; a non-2xx reply throws its error line with the status. */
@@ -46,7 +52,7 @@ async function call<T>(sb: SupabaseClient, name: string, body: object): Promise<
   // supabase-js v2: FunctionsHttpError.context is the Response. Duck-typed: instanceof fails across realms.
   const res = (error as { context?: unknown }).context
   if (!isErrorResponse(res)) throw new FunctionFailure(oneLine((error as Error).message), 0)
-  throw new FunctionFailure(oneLine(await errorLine(res)), res.status)
+  throw await failure(res)
 }
 
 /** Wakes the sandbox; `woke` is true only if it was asleep and had to be started. */
@@ -63,10 +69,14 @@ export function prewarm(sb: SupabaseClient): void {
   wake(sb).catch(() => { lastWake = 0 })
 }
 
-/** A failed send; `chatId` is set so a chat created by this send isn't created twice on retry. */
+/** A failed send; `chatId` is set so a chat created by this send isn't created twice on retry. `limit`: the
+ * monthly message limit refused it. */
 export class SendError extends Error {
   readonly chatId: string | null
-  constructor(message: string, chatId: string | null) { super(message); this.chatId = chatId }
+  readonly limit: LimitHit | null
+  constructor(message: string, chatId: string | null, limit: LimitHit | null = null) {
+    super(message); this.chatId = chatId; this.limit = limit
+  }
 }
 
 /** Sends one turn. Creates the chat on first send; if the sandbox was asleep, wakes it and retries exactly once. */
@@ -86,7 +96,7 @@ export async function sendMessage(input: SendInput, deps: SendDeps): Promise<Sen
     const { mode = 'answer', suggestions = [], quizSection = null } = parseTurnState(out)
     return { chatId, reply: out.reply, mode, suggestions, quizSection }
   } catch (e) {
-    throw new SendError((e as Error).message, chatId)
+    throw new SendError((e as Error).message, chatId, e instanceof FunctionFailure ? e.limit : null)
   }
 }
 

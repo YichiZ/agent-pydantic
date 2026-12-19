@@ -621,4 +621,51 @@ def test_turn_logs_its_activity(client, conn):
     assert outcome == "ok" and (meta["via"], meta["button"], meta["mode"]) == ("chip", None, "answer")
     assert meta["latency_ms"] >= 200 and meta["input_tokens"] > 0 and meta["output_tokens"] > 0
     assert conn.execute("SELECT user_id, chat_id, kind, counted FROM activity_log").fetchall() == [
-        (uid, chat, "turn", False)]
+        (uid, chat, "turn", True)]  # a typed (or chip, or starter) turn uses the monthly allowance
+
+
+# --- the monthly message allowance (§4.5.1) ---
+
+
+def used_up(conn, uid, n=100) -> None:
+    conn.execute("INSERT INTO activity_log (user_id, kind, counted, outcome) "
+                 "SELECT %s, 'turn', true, 'ok' FROM generate_series(1, %s)", (uid, n))
+
+
+def test_at_the_monthly_limit_a_turn_is_refused_before_the_model(client, conn):
+    from agents.tutor.tests.test_shell import resets_on
+
+    chat = new_chat(conn, uid := user(conn))
+    used_up(conn, uid)
+    with study_agent().override(model=FunctionModel(never)):
+        r = turn(client, uid, chat, "Q1")
+    assert r.status_code == 429
+    assert r.json() == {"error": "limit", "limit": "messages", "used": 100, "max": 100, "resets_on": resets_on()}
+    assert list(r.json()) == ["error", "limit", "used", "max", "resets_on"]
+    assert chat_rows(conn, chat) == [] and busy_until(conn, chat) is None
+    assert turns_today(conn) == 100  # the refused one isn't counted
+
+
+def test_free_buttons_work_at_the_monthly_limit(client, conn):
+    chat = new_chat(conn, uid := user(conn))
+    used_up(conn, uid)
+    for button in ("hint", "idk"):
+        set_state(conn, chat, OPEN)
+        with study_agent().override(model=FunctionModel(echo)):
+            assert turn(client, uid, chat, via="button", button=button).status_code == 200, button
+    assert conn.execute("SELECT counted, outcome FROM activity_log WHERE meta ? 'button' ORDER BY id").fetchall() == [
+        (False, "ok"), (False, "ok")]
+
+
+def test_a_failed_turn_gives_its_message_back(client, conn):
+    chat = new_chat(conn, uid := user(conn))
+    used_up(conn, uid, 99)
+
+    def broken(_messages, _info):
+        raise RuntimeError("model down")
+
+    with study_agent().override(model=FunctionModel(broken)):
+        assert turn(client, uid, chat, "Q1").status_code == 502
+    with study_agent().override(model=FunctionModel(echo)):
+        assert turn(client, uid, chat, "Q2").status_code == 200
+        assert turn(client, uid, chat, "Q3").status_code == 429

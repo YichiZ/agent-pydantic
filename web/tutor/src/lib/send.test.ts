@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { FunctionsHttpError } from '@supabase/supabase-js'
 import { createChat } from './chats'
-import { sendMessage } from './send'
+import { SendError, sendMessage } from './send'
 
 vi.mock('./chats', async (orig) => ({
   ...(await orig<typeof import('./chats')>()),
@@ -176,5 +176,21 @@ describe('sendMessage errors', () => {
   it('a failed first send keeps the created chat id on the error', async () => {
     const { sb } = fakeSb([{ status: 500, error: 'boom' }])
     await expect(sendMessage({ ...base, chatId: null }, { sb })).rejects.toMatchObject({ message: 'boom', chatId: 'new-chat' })
+  })
+})
+
+describe('sendMessage at the message limit', () => {
+  it('a 429 limit reply throws a SendError carrying the limit, with the one message', async () => {
+    const body = { error: 'limit', limit: 'messages', used: 100, max: 100, resets_on: '2027-01-01' }
+    const invoke = vi.fn(async () => ({
+      data: null, error: new FunctionsHttpError(new Response(JSON.stringify(body), { status: 429 })),
+    }))
+    const sb = { functions: { invoke } } as unknown as SupabaseClient
+    const err = await sendMessage(base, { sb }).catch((e) => e)
+    expect(err).toBeInstanceOf(SendError)
+    expect(err.limit).toEqual({ limit: 'messages', used: 100, max: 100, resets_on: '2027-01-01' })
+    expect(err.message).toBe("You've used all 100 messages this month. More on January 1.")
+    expect(err.chatId).toBe('c1')
+    expect(invoke).toHaveBeenCalledTimes(1)
   })
 })

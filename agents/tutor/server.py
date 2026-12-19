@@ -129,7 +129,8 @@ def open_store() -> stores.Store:
 async def _claimed_turn(store: stores.Store, body: TurnIn, background: BackgroundTasks) -> dict | JSONResponse:
     """Claim the chat (a busy one is refused before any cost), check a button, count the turn, answer, save or let go.
 
-    A turn refused before the model is settled as 'limit' and not counted; once the model ran, the turn cost money and
+    A typed, starter or chip turn first takes one of the user's monthly messages (refused with 429 at the limit). A turn
+    refused before the model is settled as 'limit' and not counted; once the model ran, the turn cost money and
     stays counted (ok or failed), so failing or racing turns can't get around the daily cap. finish_turn runs after the
     response, so the Edge Function's clock covers only claim, begin_turn, save and release.
     """
@@ -149,12 +150,15 @@ async def _claimed_turn(store: stores.Store, body: TurnIn, background: Backgroun
         if body.button == "end_quiz":
             out, saved = await _end_quiz(store, body, claim.chat, background)
             return out
-        try:
-            turn_id, used = await run_in_threadpool(store.begin_turn, body.user_id, body.chat_id,
-                                                    {"via": body.via, "button": body.button})
+        try:  # the free buttons (idk, hint) don't use the monthly allowance
+            begun = await run_in_threadpool(store.begin_turn, body.user_id, body.chat_id,
+                                            {"via": body.via, "button": body.button}, body.button is None)
         except DATA_ERRORS:
             log.exception("cannot count the turn")
             return _error(502, NO_DB)
+        if isinstance(begun, dict):  # no messages left this month: the one 429 shape (§4.5.1)
+            return JSONResponse(begun, status_code=429)
+        turn_id, used = begun
         if used > DAILY_LIMIT:
             background.add_task(_settle, store, turn_id, "limit", {})
             return _error(429, LIMIT_REACHED)
