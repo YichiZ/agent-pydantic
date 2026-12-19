@@ -124,11 +124,12 @@ def test_rls_hides_other_users_rows(conn):
             conn.execute(f"SELECT count(*) FROM {table}")
 
 
-def test_browser_has_no_access_to_usage(conn):
-    assert conn.execute("SELECT relrowsecurity FROM pg_class WHERE oid = 'tutor.usage'::regclass").fetchone()[0]
+def test_browser_has_no_access_to_activity_log(conn):
+    assert conn.execute("SELECT relrowsecurity FROM pg_class WHERE oid = 'tutor.activity_log'::regclass").fetchone()[0]
     for role in ("anon", "authenticated"):
         for priv in ("SELECT", "INSERT", "UPDATE", "DELETE"):
-            assert not conn.execute("SELECT has_table_privilege(%s, 'tutor.usage', %s)", (role, priv)).fetchone()[0]
+            assert not conn.execute("SELECT has_table_privilege(%s, 'tutor.activity_log', %s)",
+                                    (role, priv)).fetchone()[0]
 
 
 def test_browser_cannot_write_history(conn):
@@ -143,6 +144,12 @@ def test_browser_cannot_write_history(conn):
         conn.execute("INSERT INTO chats (user_id, project_id, title) VALUES (%s, %s, 'x')", (a, pid))
     with as_user(conn, b), pytest.raises(psycopg.errors.InsufficientPrivilege, match="row-level security"):
         conn.execute("INSERT INTO chats (user_id, project_id, title, history) VALUES (%s, %s, 'x', '[{}]')", (b, pid))
+    with as_user(conn, b), pytest.raises(psycopg.errors.InsufficientPrivilege, match="row-level security"):
+        # a forged open question would unlock the free quiz buttons
+        conn.execute("INSERT INTO chats (user_id, project_id, title, turn_state) VALUES (%s, %s, 'x', "
+                     "'{\"mode\": \"quiz_question\"}')", (b, pid))
+    with as_user(conn, b), pytest.raises(psycopg.errors.InsufficientPrivilege):
+        conn.execute("UPDATE chats SET turn_state = '{}' WHERE id = %s", (own,))
     with as_user(conn, b):  # a fresh chat of one's own is allowed
         conn.execute("INSERT INTO chats (user_id, project_id, title) VALUES (%s, %s, 'x')", (b, pid))
     with as_user(conn, b), pytest.raises(psycopg.errors.InsufficientPrivilege):

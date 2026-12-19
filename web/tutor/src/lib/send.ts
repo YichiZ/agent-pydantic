@@ -1,10 +1,18 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { chatTitle, createChat } from './chats'
+import { chatTitle, createChat, parseTurnState, type TurnMode } from './chats'
 
-export type SendInput = { chatId: string | null; projectId: string; userId: string; text: string }
+export type Via = 'typed' | 'starter' | 'chip' | 'button'
+export type QuizButton = 'idk' | 'hint' | 'end_quiz'
+/** Exactly one of `text` or `button`: a button sends its id and the server writes the message. */
+export type SendInput = { chatId: string | null; projectId: string; userId: string; via: Via }
+  & ({ text: string; button?: undefined } | { button: QuizButton; text?: undefined })
 /** `onCreated`: the first send made a chat (before its reply), so the chat list can show it at once. */
 export type SendDeps = { sb: SupabaseClient; onWaking?: () => void; onCreated?: (chatId: string) => void }
-export type SendResult = { chatId: string; reply: string }
+export type SendResult = {
+  chatId: string; reply: string; mode: TurnMode; suggestions: string[]; quizSection: string | null
+}
+type TurnBody = { chat_id: string; via: Via; text?: string; button?: QuizButton }
+type TurnReply = { reply: string; mode?: unknown; suggestions?: unknown; quiz_section?: unknown }
 
 const WAKE_EVERY_MS = 10 * 60 * 1000
 let lastWake = 0
@@ -65,18 +73,25 @@ export class SendError extends Error {
 export async function sendMessage(input: SendInput, deps: SendDeps): Promise<SendResult> {
   let chatId = input.chatId
   try {
+    if (input.button !== undefined && !chatId) throw new Error('a button needs an existing chat')
     if (!chatId) {
-      chatId = (await createChat(deps.sb, input.projectId, input.userId, chatTitle(input.text))).id
+      chatId = (await createChat(deps.sb, input.projectId, input.userId, chatTitle(input.text ?? ''))).id
       deps.onCreated?.(chatId)
     }
-    return { chatId, reply: await turnWithWake(deps, chatId, input.text) }
+    const body: TurnBody = input.button !== undefined
+      ? { chat_id: chatId, via: input.via, button: input.button }
+      : { chat_id: chatId, text: input.text, via: input.via }
+    const out = await turnWithWake(deps, body)
+    // An unknown mode reads as a plain answer, with no chips.
+    const { mode = 'answer', suggestions = [], quizSection = null } = parseTurnState(out)
+    return { chatId, reply: out.reply, mode, suggestions, quizSection }
   } catch (e) {
     throw new SendError((e as Error).message, chatId)
   }
 }
 
-async function turnWithWake({ sb, onWaking }: SendDeps, chatId: string, text: string): Promise<string> {
-  const turn = async () => (await call<{ reply: string }>(sb, 'tutor-turn', { chat_id: chatId, text })).reply
+async function turnWithWake({ sb, onWaking }: SendDeps, body: TurnBody): Promise<TurnReply> {
+  const turn = () => call<TurnReply>(sb, 'tutor-turn', body)
   try {
     return await turn()
   } catch (e) {

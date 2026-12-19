@@ -150,7 +150,7 @@ def _turn_failed(e: Exception) -> None:
 
 
 async def _repl(conn: psycopg.Connection, project_id: uuid.UUID, user_id: uuid.UUID) -> int:
-    from agents.tutor.agent import Deps, study_agent
+    from agents.tutor.agent import Deps, split_suggestions, study_agent, without_suggestions
 
     deps, history = Deps(db.local(conn), random.Random(), project_id, user_id), []
     while True:
@@ -180,8 +180,9 @@ async def _repl(conn: psycopg.Connection, project_id: uuid.UUID, user_id: uuid.U
         except (UnexpectedModelBehavior, openai.OpenAIError, httpx.HTTPError) as e:
             _turn_failed(e)
             continue
-        history = result.all_messages()
-        print(result.output)
+        history, suggestions = without_suggestions(result.all_messages())
+        print(split_suggestions(result.output)[0])
+        print("".join(f"  › {s}\n" for s in suggestions), end="")
 
 
 def chat(args) -> int:

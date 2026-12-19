@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import {
-  chatTitle, createChat, deleteChat, listChats, listMessages, listProjects, renameChat,
+  chatTitle, createChat, deleteChat, getTurnState, listChats, listMessages, listProjects, parseTurnState, renameChat,
 } from './chats'
 
 type Call = [string, ...unknown[]]
@@ -111,5 +111,34 @@ describe('reads', () => {
     expect(await listProjects(client)).toEqual([{ id: 'p1', name: 'A' }])
     expect(calls).toContainEqual(['from', 'projects'])
     expect(calls).toContainEqual(['order', 'name', { ascending: true }])
+  })
+})
+
+describe('parseTurnState', () => {
+  it('reads a full turn state into camelCase', () => {
+    expect(parseTurnState({ mode: 'quiz_question', suggestions: [], quiz_section: 'Caching › Writes', hint_used: true }))
+      .toEqual({ mode: 'quiz_question', suggestions: [], quizSection: 'Caching › Writes', hintUsed: true })
+  })
+
+  it.each([null, undefined, 'answer', 3, [], { mode: 7 }])('%j → {} (old chats, unknown shapes)', (raw) => {
+    expect(parseTurnState(raw)).toEqual({})
+  })
+
+  it('drops fields of the wrong type and keeps the rest', () => {
+    expect(parseTurnState({ mode: 'learn', suggestions: ['a', 2, 'b'], quiz_section: 5, hint_used: 'yes' }))
+      .toEqual({ suggestions: ['a', 'b'] })
+  })
+})
+
+describe('getTurnState', () => {
+  it("selects the chat's turn_state and parses it", async () => {
+    const { client, calls } = fakeClient({ data: { turn_state: { mode: 'answer', suggestions: ['Go deeper'] } }, error: null })
+    expect(await getTurnState(client, 'c1')).toEqual({ mode: 'answer', suggestions: ['Go deeper'] })
+    expect(calls).toEqual([['schema', 'tutor'], ['from', 'chats'], ['select', 'turn_state'], ['eq', 'id', 'c1'], ['single']])
+  })
+
+  it('throws the error line', async () => {
+    const { client } = fakeClient({ data: null, error: { message: 'no\nrow' } })
+    await expect(getTurnState(client, 'c1')).rejects.toThrow(/^no row$/)
   })
 })

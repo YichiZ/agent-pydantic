@@ -3,11 +3,15 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { useState, type ReactNode } from 'react'
-import { listMessages, type Message } from '@/lib/chats'
-import { SendError, sendMessage } from '@/lib/send'
+import { getTurnState, listMessages, parseTurnState, type Message, type TurnState } from '@/lib/chats'
+import { SendError, sendMessage, type SendResult } from '@/lib/send'
 import { ChatPane } from './ChatPane'
 
-vi.mock('@/lib/chats', () => ({ listMessages: vi.fn() }))
+vi.mock('@/lib/chats', async (orig) => ({
+  ...(await orig<typeof import('@/lib/chats')>()),
+  listMessages: vi.fn(),
+  getTurnState: vi.fn(),
+}))
 vi.mock('@/lib/send', async (orig) => ({
   ...(await orig<typeof import('@/lib/send')>()),
   prewarm: vi.fn(),
@@ -39,13 +43,17 @@ function typeAndSend(text: string) {
   fireEvent.keyDown(box(), { key: 'Enter' })
 }
 
-beforeEach(() => { vi.mocked(listMessages).mockReset(); vi.mocked(sendMessage).mockReset() })
+beforeEach(() => {
+  vi.mocked(listMessages).mockReset()
+  vi.mocked(sendMessage).mockReset()
+  vi.mocked(getTurnState).mockReset().mockResolvedValue({})
+})
 afterEach(cleanup)
 
 describe('ChatPane switching chats mid-send', () => {
   it("doesn't show A's pending bubble or lock B, and restores A's text when A's send fails", async () => {
     vi.mocked(listMessages).mockImplementation(async (_sb, id) => [msg(1, `history of ${id}`)])
-    const send = deferred<{ chatId: string; reply: string }>()
+    const send = deferred<SendResult>()
     vi.mocked(sendMessage).mockReturnValue(send.promise)
 
     const view = render(<ChatPane {...props} chatId="A" />)
@@ -77,7 +85,7 @@ describe('ChatPane switching chats mid-send', () => {
       if (id === 'A' && ++aReads === 2) return lateA.promise  // the re-read after the send
       return [msg(1, `history of ${id}`)]
     })
-    vi.mocked(sendMessage).mockResolvedValue({ chatId: 'A', reply: 'r' })
+    vi.mocked(sendMessage).mockResolvedValue(result())
 
     const view = render(<ChatPane {...props} chatId="A" />)
     await screen.findByText('history of A')
@@ -139,7 +147,7 @@ describe('ChatPane failed first send, wired like App', () => {
     typeAndSend('my first question')
     await act(async () => {})
     await act(async () => {})
-    const again = deferred<{ chatId: string; reply: string }>()
+    const again = deferred<SendResult>()
     vi.mocked(sendMessage).mockReturnValueOnce(again.promise)
     fireEvent.keyDown(box(), { key: 'Enter' })
     expect(screen.queryByText(/Not answered/)).toBeNull()
@@ -159,7 +167,7 @@ describe('ChatPane switching projects', () => {
 
   it("a new-chat send from A that lands after the switch doesn't select A's chat in B", async () => {
     vi.mocked(listMessages).mockResolvedValue([])
-    const send = deferred<{ chatId: string; reply: string }>()
+    const send = deferred<SendResult>()
     vi.mocked(sendMessage).mockReturnValue(send.promise)
     const onChatCreated = vi.fn()
 
@@ -170,7 +178,7 @@ describe('ChatPane switching projects', () => {
     expect(screen.queryByText('Thinking')).toBeNull()
     expect(box().disabled).toBe(false)
 
-    await act(async () => send.resolve({ chatId: 'chatInA', reply: 'r' }))
+    await act(async () => send.resolve(result({ chatId: 'chatInA' })))
     expect(onChatCreated).not.toHaveBeenCalled()
   })
 })
@@ -228,5 +236,144 @@ describe('ChatPane new chat', () => {
     expect(box().value).toBe('Quiz me on one idea')
     expect(document.activeElement).toBe(box())
     expect(sendMessage).not.toHaveBeenCalled()
+  })
+})
+
+const user = (ord: number, text: string): Message => ({ ord, role: 'user', text })
+const result = (over: Partial<SendResult> = {}): SendResult =>
+  ({ chatId: 'A', reply: 'r', mode: 'answer', suggestions: [], quizSection: null, ...over })
+const chips = () => screen.queryByRole('group', { name: 'Suggested follow-ups' })
+const quiz = () => screen.queryByRole('group', { name: 'Quiz actions' })
+const CHIPS: TurnState = { mode: 'answer', suggestions: ['Go deeper', 'Quiz me on this', 'Compare with caching', 'Fourth'] }
+const QUIZ: TurnState = { mode: 'quiz_question', suggestions: ['ignored'], quizSection: 'Caching › Write policies' }
+
+async function openChat(rows: Message[], state: TurnState) {
+  vi.mocked(listMessages).mockResolvedValue(rows)
+  vi.mocked(getTurnState).mockResolvedValue(state)
+  render(<ChatPane {...props} chatId="A" />)
+  await screen.findByText(rows.at(-1)!.text)
+  await act(async () => {})
+}
+
+describe('ChatPane follow-up chips', () => {
+  it('shows up to 3 chips once, after the latest reply, loaded from the chat', async () => {
+    await openChat([user(0, 'q1'), msg(1, 'first reply'), user(2, 'q2'), msg(3, 'latest reply')], CHIPS)
+    expect(getTurnState).toHaveBeenCalledWith(sb, 'A')
+    const group = chips()!
+    expect([...group.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Go deeper', 'Quiz me on this', 'Compare with caching'])
+    expect(screen.getAllByRole('group', { name: 'Suggested follow-ups' })).toHaveLength(1)
+    const latest = screen.getByText('latest reply')
+    expect(latest.compareDocumentPosition(group) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(quiz()).toBeNull()
+  })
+
+  it('hides while a turn is in flight', async () => {
+    await openChat([msg(1, 'reply')], CHIPS)
+    vi.mocked(sendMessage).mockReturnValue(deferred<SendResult>().promise)
+    typeAndSend('another question')
+    expect(chips()).toBeNull()
+  })
+
+  it('a chip sends its text at once, via chip, and keeps the draft', async () => {
+    await openChat([msg(1, 'reply')], CHIPS)
+    vi.mocked(sendMessage).mockReturnValue(deferred<SendResult>().promise)
+    fireEvent.change(box(), { target: { value: 'half typed' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Go deeper' }))
+    expect(sendMessage).toHaveBeenCalledWith(expect.objectContaining({ chatId: 'A', text: 'Go deeper', via: 'chip' }), expect.anything())
+    expect(screen.getByText('Go deeper')).toBeTruthy()  // the user bubble
+    expect(box().value).toBe('half typed')
+  })
+
+  it('takes the new turn state after a send', async () => {
+    await openChat([msg(1, 'reply')], {})
+    expect(chips()).toBeNull()
+    vi.mocked(sendMessage).mockResolvedValue(result({ suggestions: ['Next idea'] }))
+    vi.mocked(getTurnState).mockResolvedValue({ mode: 'answer', suggestions: ['Next idea'] })
+    vi.mocked(listMessages).mockResolvedValue([msg(1, 'reply'), user(2, 'q'), msg(3, 'new reply')])
+    typeAndSend('q')
+    expect(await screen.findByRole('button', { name: 'Next idea' })).toBeTruthy()
+  })
+
+  it('ignores a malformed turn state', async () => {
+    vi.mocked(listMessages).mockResolvedValue([msg(1, 'reply')])
+    vi.mocked(getTurnState).mockImplementation(async () => parseTurnState({ mode: 'learn', suggestions: 'Go deeper' }))
+    render(<ChatPane {...props} chatId="A" />)
+    await screen.findByText('reply')
+    await act(async () => {})
+    expect(chips()).toBeNull()
+    expect(quiz()).toBeNull()
+  })
+
+  it('a failed turn state read shows the chat without chips', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    vi.mocked(listMessages).mockResolvedValue([msg(1, 'reply')])
+    vi.mocked(getTurnState).mockRejectedValue(new Error('no column turn_state'))
+    render(<ChatPane {...props} chatId="A" />)
+    await screen.findByText('reply')
+    await act(async () => {})
+    expect(chips()).toBeNull()
+    expect(screen.queryByRole('alert')).toBeNull()
+    warn.mockRestore()
+  })
+})
+
+describe('ChatPane quiz mode', () => {
+  it('marks the open question, shows the quiz buttons instead of chips, and asks for an answer', async () => {
+    await openChat([user(0, 'Quiz me'), msg(1, 'What does write-through cost?')], QUIZ)
+    expect(chips()).toBeNull()
+    expect([...quiz()!.querySelectorAll('button')].map((b) => b.textContent)).toEqual(["I don't know", 'Hint', 'End quiz'])
+    expect(screen.getByText('Quiz')).toBeTruthy()
+    expect(screen.getByTitle('Caching › Write policies').textContent).toBe('Caching › Write policies')
+    expect(box().placeholder).toBe('Type your answer…')
+  })
+
+  it('a button sends its id via button, no text, and shows what the server will write', async () => {
+    await openChat([msg(1, 'Question?')], QUIZ)
+    vi.mocked(sendMessage).mockReturnValue(deferred<SendResult>().promise)
+    fireEvent.click(screen.getByRole('button', { name: 'Hint' }))
+    const input = vi.mocked(sendMessage).mock.calls[0][0]
+    expect(input).toMatchObject({ chatId: 'A', via: 'button', button: 'hint' })
+    expect(input.text).toBeUndefined()
+    expect(screen.getByText('Give me a hint.')).toBeTruthy()
+    expect(quiz()).toBeNull()
+  })
+
+  it('Hint is disabled, with a reason, once used', async () => {
+    await openChat([msg(1, 'Question?')], { ...QUIZ, hintUsed: true })
+    const hint = screen.getByRole('button', { name: 'Hint' })
+    expect(hint.getAttribute('aria-disabled')).toBe('true')
+    expect(hint.getAttribute('title')).toBe('Hint already used')
+    fireEvent.click(hint)
+    expect(sendMessage).not.toHaveBeenCalled()
+  })
+
+  it("a refused button shows the server's line and re-reads the turn state, without touching the box", async () => {
+    await openChat([msg(1, 'Question?')], QUIZ)
+    vi.mocked(sendMessage).mockRejectedValue(new SendError('no quiz question is open', 'A'))
+    vi.mocked(getTurnState).mockResolvedValue({ mode: 'answer', suggestions: [] })
+    fireEvent.click(screen.getByRole('button', { name: 'End quiz' }))
+    await act(async () => {})
+    await act(async () => {})
+    expect(screen.getByRole('alert').textContent).toMatch(/no quiz question is open/)
+    expect(getTurnState).toHaveBeenCalledTimes(2)
+    expect(quiz()).toBeNull()
+    expect(box().value).toBe('')
+    expect(screen.queryByText(/Not answered/)).toBeNull()
+  })
+})
+
+describe('ChatPane starters', () => {
+  it('an unedited starter is sent via starter, an edited one via typed', async () => {
+    vi.mocked(listMessages).mockResolvedValue([])
+    vi.mocked(sendMessage).mockReturnValue(deferred<SendResult>().promise)
+    const view = render(<ChatPane {...props} projectId="A" chatId={null} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Quiz me on one idea' }))
+    fireEvent.keyDown(box(), { key: 'Enter' })
+    expect(vi.mocked(sendMessage).mock.calls[0][0]).toMatchObject({ text: 'Quiz me on one idea', via: 'starter' })
+
+    view.rerender(<ChatPane {...props} projectId="B" chatId={null} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Quiz me on one idea' }))
+    typeAndSend('Quiz me on one idea about caching')
+    expect(vi.mocked(sendMessage).mock.calls[1][0]).toMatchObject({ via: 'typed' })
   })
 })

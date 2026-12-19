@@ -9,12 +9,12 @@
 -- Parameter names are the REST API's argument names. In a SQL function a column wins over a parameter of the same
 -- name, so parameters are named unlike any column, or written function.parameter where they share one.
 
--- Every run drops and recreates them (and retired ones: search, load_chat), so a changed signature or return type
+-- Every run drops and recreates them (and retired ones: search, load_chat, bump_turns), so a changed signature or return type
 -- just works. All in migrate's transaction: callers see the old set until it commits.
 DO $$ DECLARE f regprocedure; BEGIN
   FOR f IN SELECT oid::regprocedure FROM pg_proc WHERE pronamespace = 'tutor'::regnamespace AND proname = ANY (
     '{catalog,search_candidates,mastery,quiz_material,section_ref,record_attempt,claim_chat,release_chat,
-      append_history,bump_turns,search,load_chat}'::text[]) LOOP
+      append_history,begin_turn,finish_turn,bump_turns,search,load_chat}'::text[]) LOOP
     EXECUTE format('DROP FUNCTION %s', f);
   END LOOP;
 END $$;
@@ -104,7 +104,8 @@ LANGUAGE sql SECURITY DEFINER SET search_path = tutor, extensions, public, pg_te
           record_attempt.feedback)
 $$;
 
--- Claims the user's chat for one turn and returns it: {"claimed": true, "busy_until", "id", ...}; {"claimed": false}
+-- Claims the user's chat for one turn and returns it: {"claimed": true, "busy_until", "id", ..., "turn_state"};
+-- {"claimed": false}
 -- if another turn holds it (refused before any model call); NULL if missing or someone else's. The claim lasts
 -- 150 s, longer than a turn may run, so a crashed server's claim lapses by itself.
 CREATE FUNCTION tutor.claim_chat(chat uuid, uid uuid) RETURNS jsonb
@@ -112,12 +113,13 @@ LANGUAGE sql SECURITY DEFINER SET search_path = tutor, extensions, public, pg_te
   WITH claimed AS (
     UPDATE chats c SET busy_until = now() + interval '150 seconds'
     WHERE c.id = chat AND c.user_id = uid AND (c.busy_until IS NULL OR c.busy_until < now())
-    RETURNING c.id, c.user_id, c.project_id, c.title, c.history, c.busy_until
+    RETURNING c.id, c.user_id, c.project_id, c.title, c.history, c.busy_until, c.turn_state
   )
   SELECT CASE
     WHEN EXISTS (SELECT FROM claimed) THEN
       (SELECT jsonb_build_object('claimed', true, 'busy_until', k.busy_until, 'id', k.id, 'user_id', k.user_id,
-                                 'project_id', k.project_id, 'title', k.title, 'history', k.history) FROM claimed k)
+                                 'project_id', k.project_id, 'title', k.title, 'history', k.history,
+                                 'turn_state', k.turn_state) FROM claimed k)
     WHEN EXISTS (SELECT FROM chats c WHERE c.id = chat AND c.user_id = uid) THEN '{"claimed": false}'::jsonb
   END
 $$;
@@ -128,33 +130,40 @@ LANGUAGE sql SECURITY DEFINER SET search_path = tutor, extensions, public, pg_te
   UPDATE chats c SET busy_until = NULL WHERE c.id = chat AND c.user_id = uid AND c.busy_until = claimed_until
 $$;
 
--- Whether it saved the turn (and let go of the chat). Second guard behind claim_chat: appends only if the history
--- still has expected_len messages (as claimed), so a turn whose claim lapsed can't save over a newer one.
-CREATE FUNCTION tutor.append_history(chat uuid, uid uuid, expected_len int, messages jsonb) RETURNS boolean
+-- Whether it saved the turn (and let go of the chat) with the chat's new turn_state. Second guard behind claim_chat:
+-- appends only if the history still has expected_len messages (as claimed), so a turn whose claim lapsed can't save
+-- over a newer one.
+CREATE FUNCTION tutor.append_history(chat uuid, uid uuid, expected_len int, messages jsonb, state jsonb) RETURNS boolean
 LANGUAGE sql SECURITY DEFINER SET search_path = tutor, extensions, public, pg_temp AS $$
   WITH saved AS (
-    UPDATE chats c SET history = c.history || messages, updated_at = now(), busy_until = NULL
+    UPDATE chats c SET history = c.history || messages, turn_state = state, updated_at = now(), busy_until = NULL
     WHERE c.id = chat AND c.user_id = uid AND jsonb_array_length(c.history) = expected_len
     RETURNING 1
   )
   SELECT count(*) = 1 FROM saved
 $$;
 
--- Today's (UTC) site-wide turn count after adding delta (1 counts a turn, -1 gives it back). Any other step is
--- refused, so a leaked token can't switch the cap off or lock the site out in one call.
--- ponytail: a turn that spans midnight UTC takes its count back from the new day; pass the day if that matters.
-CREATE FUNCTION tutor.bump_turns(delta int) RETURNS int
+-- {"id", "today"}: logs a pending turn and returns today's (UTC) site-wide count of turns that reached or are reaching
+-- the model (pending, ok or failed; end_quiz never does), this one included. The server settles it with finish_turn.
+-- ponytail: concurrent turns can each see the other as uncounted and overshoot the cap by a few; it is a backstop.
+CREATE FUNCTION tutor.begin_turn(uid uuid, chat uuid, turn_meta jsonb) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = tutor, extensions, public, pg_temp AS $$
-DECLARE n int;
+DECLARE new_id bigint; n int;
 BEGIN
-  IF delta IS NULL OR delta NOT IN (1, -1) THEN
-    RAISE EXCEPTION 'bump_turns: delta must be 1 or -1, not %', delta;
-  END IF;
-  INSERT INTO usage AS u (day, turns) VALUES ((now() AT TIME ZONE 'utc')::date, greatest(delta, 0))
-  ON CONFLICT (day) DO UPDATE SET turns = u.turns + delta
-  RETURNING u.turns INTO n;
-  RETURN n;
+  INSERT INTO activity_log (user_id, kind, outcome, chat_id, meta) VALUES (uid, 'turn', 'pending', chat, turn_meta)
+  RETURNING id INTO new_id;
+  SELECT count(*) INTO n FROM activity_log a
+  WHERE a.kind = 'turn' AND a.outcome IN ('pending', 'ok', 'failed')
+    AND a.meta->>'button' IS DISTINCT FROM 'end_quiz' AND a.created_at >= date_trunc('day', now(), 'UTC');
+  RETURN jsonb_build_object('id', new_id, 'today', n);
 END $$;
+
+-- Nothing: settles a pending turn as ok, failed or limit (refused before the model: not counted), merging turn_meta.
+-- Only a pending one, so a leaked token can't relabel today's counted turns and switch the cap off.
+CREATE FUNCTION tutor.finish_turn(turn bigint, result text, turn_meta jsonb) RETURNS void
+LANGUAGE sql SECURITY DEFINER SET search_path = tutor, extensions, public, pg_temp AS $$
+  UPDATE activity_log a SET outcome = result, meta = a.meta || turn_meta WHERE a.id = turn AND a.outcome = 'pending'
+$$;
 
 -- Least privilege: Postgres grants EXECUTE to PUBLIC by default, and the browser's roles (anon, authenticated) can
 -- reach schema tutor; a SECURITY DEFINER function they could call would read anyone's chats. Only tutor_agent (the
@@ -176,4 +185,4 @@ END $$;
 REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA tutor FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION tutor.catalog, tutor.search_candidates, tutor.mastery, tutor.quiz_material,
   tutor.section_ref, tutor.record_attempt, tutor.claim_chat, tutor.release_chat, tutor.append_history,
-  tutor.bump_turns TO tutor_agent;
+  tutor.begin_turn, tutor.finish_turn TO tutor_agent;

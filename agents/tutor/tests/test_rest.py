@@ -40,7 +40,7 @@ def test_void_function_with_empty_body_is_fine():
                                       httpx.Response(200, text="not json")])
 def test_any_failure_is_a_one_line_data_error(response):
     with pytest.raises(DataError) as e:
-        store(lambda _r: response).bump_turns(1)
+        store(lambda _r: response).begin_turn(uuid.UUID(int=1), None, {})
     assert "\n" not in str(e.value) and "JWT" not in str(e.value)
 
 
@@ -49,7 +49,7 @@ def test_network_errors_and_timeouts_are_data_errors():
         raise httpx.ReadTimeout("timed out", request=request)
 
     with pytest.raises(DataError):
-        store(handler).bump_turns(1)
+        store(handler).begin_turn(uuid.UUID(int=1), None, {})
 
 
 def test_every_call_has_a_timeout():

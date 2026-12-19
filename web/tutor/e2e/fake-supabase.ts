@@ -9,8 +9,14 @@ export const PDF_CITE = 'Interview Handbook › Caching › Write policies, p. 1
 export const CITED_REPLY = `Put a queue in front of the agents [${WEB_CITE}](https://example.com/a). `
   + `Pick write-through when reads must be fresh [${PDF_CITE}].`
 export const GRADED_REPLY = '**1/2 — Partial.** You named write-through but not its cost.'
+export const SUGGESTIONS = ['Quiz me on this', 'Compare write-through with write-back', 'Go deeper: cache stampedes']
+export const QUIZ_SECTION = 'Interview Handbook › Caching › Write policies and their failure modes'
+export const QUIZ_QUESTION = 'What does a write-through cache cost you on every write, and when is that worth paying?'
+export const HINT_REPLY = 'Hint: think about how many places a single write has to reach before it returns.'
+export const END_QUIZ_REPLY = 'Quiz ended. Ask anything, or start another quiz.'
 
-type Chat = { id: string; project_id: string; title: string; updated_at: string }
+type TurnState = { mode?: string; suggestions?: string[]; quiz_section?: string | null; hint_used?: boolean }
+type Chat = { id: string; project_id: string; title: string; updated_at: string; turn_state: TurnState }
 type Msg = { chat_id: string; ord: number; role: 'user' | 'assistant'; text: string }
 type FnReply = { status: number; json: unknown }
 
@@ -20,6 +26,29 @@ export type Options = {
   turn?: (n: number) => FnReply | undefined
   reply?: string
   woke?: boolean
+  /** A typed or chip message containing "quiz me" opens a quiz question; the quiz buttons work as on the server. */
+  quiz?: boolean
+}
+
+const BUTTON_TEXT: Record<string, string> = { idk: "I don't know.", hint: 'Give me a hint.', end_quiz: 'End quiz.' }
+
+/** The fake turn: the reply and the chat's next turn state, or a 409 line for a refused quiz button. */
+function fakeTurn(opts: Options, state: TurnState, body: { text?: string; button?: string }): { reply: string; state: TurnState } | string {
+  const open = state.mode === 'quiz_question'
+  if (body.button) {
+    if (!open) return 'no quiz question is open'
+    if (body.button === 'hint') {
+      if (state.hint_used) return 'hint already used for this question'
+      return { reply: HINT_REPLY, state: { ...state, hint_used: true } }
+    }
+    if (body.button === 'end_quiz') return { reply: END_QUIZ_REPLY, state: { mode: 'answer', suggestions: [] } }
+    return { reply: GRADED_REPLY, state: { mode: 'quiz_grade', suggestions: ['Next question', 'Explain what I missed'] } }
+  }
+  if (opts.quiz && /quiz me/i.test(body.text ?? '')) {
+    return { reply: QUIZ_QUESTION, state: { mode: 'quiz_question', suggestions: [], quiz_section: QUIZ_SECTION, hint_used: false } }
+  }
+  if (open) return { reply: opts.reply ?? CITED_REPLY, state }  // a follow-up mid-quiz keeps the question open
+  return { reply: opts.reply ?? CITED_REPLY, state: { mode: 'answer', suggestions: SUGGESTIONS, quiz_section: null } }
 }
 
 const CORS = {
@@ -44,10 +73,10 @@ export async function fakeSupabase(page: Page, opts: Options = {}) {
   const chats: Chat[] = []
   const messages: Msg[] = []
   for (const c of opts.chats ?? []) {
-    chats.push({ id: c.id, project_id: PROJECT.id, title: c.title, updated_at: now() })
+    chats.push({ id: c.id, project_id: PROJECT.id, title: c.title, updated_at: now(), turn_state: {} })
     c.messages?.forEach(([role, text], ord) => messages.push({ chat_id: c.id, ord, role, text }))
   }
-  const store = { chats, messages, turns: 0, wakes: 0 }
+  const store = { chats, messages, turns: 0, wakes: 0, bodies: [] as Record<string, unknown>[] }
 
   await page.route(`${SUPABASE_URL}/**`, async (route: Route) => {
     const req = route.request()
@@ -70,10 +99,14 @@ export async function fakeSupabase(page: Page, opts: Options = {}) {
       case 'GET /rest/v1/projects':
         return send(200, [PROJECT])
       case 'GET /rest/v1/chats':
+        if (eq(url, 'id')) {  // getTurnState: one chat's turn_state
+          const chat = chats.find((c) => c.id === eq(url, 'id'))
+          return chat ? send(200, { turn_state: chat.turn_state }) : send(406, { message: 'no rows' })
+        }
         return send(200, chats.filter((c) => c.project_id === eq(url, 'project_id'))
           .toSorted((a, b) => b.updated_at.localeCompare(a.updated_at)))
       case 'POST /rest/v1/chats': {
-        const chat = { id: `chat-${chats.length + 1}`, project_id: body.project_id, title: body.title, updated_at: now() }
+        const chat = { id: `chat-${chats.length + 1}`, project_id: body.project_id, title: body.title, updated_at: now(), turn_state: {} }
         chats.push(chat)
         const single = req.headers().accept?.includes('vnd.pgrst.object')
         return send(201, single ? chat : [chat])
@@ -96,13 +129,16 @@ export async function fakeSupabase(page: Page, opts: Options = {}) {
       case 'POST /functions/v1/tutor-turn': {
         const forced = opts.turn?.(++store.turns)
         if (forced) return send(forced.status, forced.json)
-        const reply = opts.reply ?? CITED_REPLY
-        const ord = messages.filter((m) => m.chat_id === body.chat_id).length
-        messages.push({ chat_id: body.chat_id, ord, role: 'user', text: body.text },
-          { chat_id: body.chat_id, ord: ord + 1, role: 'assistant', text: reply })
+        store.bodies.push(body)
         const chat = chats.find((c) => c.id === body.chat_id)
-        if (chat) chat.updated_at = now()
-        return send(200, { reply })
+        const out = fakeTurn(opts, chat?.turn_state ?? {}, body)
+        if (typeof out === 'string') return send(409, { error: out })
+        const ord = messages.filter((m) => m.chat_id === body.chat_id).length
+        messages.push({ chat_id: body.chat_id, ord, role: 'user', text: body.button ? BUTTON_TEXT[body.button] : body.text },
+          { chat_id: body.chat_id, ord: ord + 1, role: 'assistant', text: out.reply })
+        if (chat) Object.assign(chat, { updated_at: now(), turn_state: out.state })
+        const { mode = 'answer', suggestions = [], quiz_section = null } = out.state
+        return send(200, { reply: out.reply, chat_id: body.chat_id, mode, suggestions, quiz_section })
       }
     }
     return send(404, { message: `fake-supabase: no route for ${method} ${url.pathname}` })

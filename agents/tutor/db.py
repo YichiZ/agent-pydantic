@@ -43,15 +43,23 @@ CREATE TABLE IF NOT EXISTS chats (id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   project_id uuid NOT NULL REFERENCES projects ON DELETE CASCADE, title text NOT NULL,
   history jsonb NOT NULL DEFAULT '[]', created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now(),
-  busy_until timestamptz);  -- a turn is answering until then (claim_chat); NULL or past: free
+  busy_until timestamptz,  -- a turn is answering until then (claim_chat); NULL or past: free
+  turn_state jsonb NOT NULL DEFAULT '{}');  -- {mode, suggestions, quiz_section, hint_used}, saved with each turn
 CREATE TABLE IF NOT EXISTS attempts (id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id uuid NOT NULL REFERENCES auth.users ON DELETE CASCADE,
   chat_id uuid REFERENCES chats ON DELETE SET NULL,  -- null for CLI attempts
   source_id uuid NOT NULL REFERENCES sources ON DELETE CASCADE, section_key text NOT NULL, section_path text NOT NULL,
   asked_at timestamptz NOT NULL DEFAULT clock_timestamp(), question text NOT NULL, user_answer text NOT NULL,
   score smallint NOT NULL CHECK (score BETWEEN 0 AND 2), feedback text NOT NULL);
--- Answered web turns per UTC day, for the whole site (the server's daily limit). Browser has no access.
-CREATE TABLE IF NOT EXISTS usage (day date PRIMARY KEY, turns int NOT NULL DEFAULT 0);
+-- One row per turn (later also project creation, visit, seeding or deletion request): the site-wide daily cap counts
+-- today's 'turn' rows. user_id has no foreign key, so rows survive account deletion; they hold no content. Browser has
+-- no access.
+CREATE TABLE IF NOT EXISTS activity_log (id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, user_id uuid NOT NULL,
+  kind text NOT NULL CHECK (kind IN ('turn', 'project', 'visit', 'seed', 'delete_request')),
+  counted boolean NOT NULL DEFAULT false,  -- uses a monthly allowance
+  outcome text NOT NULL DEFAULT 'ok' CHECK (outcome IN ('pending', 'ok', 'failed', 'limit')),
+  chat_id uuid, created_at timestamptz NOT NULL DEFAULT now(),
+  meta jsonb NOT NULL DEFAULT '{}');  -- turns: {via, button, mode, latency_ms, input_tokens, output_tokens}
 """
 
 # DDL that locks tables (ACCESS EXCLUSIVE): run only by `tutor migrate`, never on every CLI start or by the server.
@@ -60,6 +68,8 @@ MIGRATION = """
 ALTER TABLE attempts ADD COLUMN IF NOT EXISTS user_id uuid NOT NULL REFERENCES auth.users ON DELETE CASCADE;
 ALTER TABLE attempts ADD COLUMN IF NOT EXISTS chat_id uuid;
 ALTER TABLE chats ADD COLUMN IF NOT EXISTS busy_until timestamptz;
+ALTER TABLE chats ADD COLUMN IF NOT EXISTS turn_state jsonb NOT NULL DEFAULT '{}';
+DROP TABLE IF EXISTS usage;  -- the daily cap now counts today's activity_log 'turn' rows
 DO $$ BEGIN
   IF NOT EXISTS (SELECT FROM pg_constraint WHERE conname = 'attempts_chat_id_fkey'
                  AND conrelid = 'attempts'::regclass) THEN
@@ -88,7 +98,7 @@ ALTER TABLE sources ENABLE ROW LEVEL SECURITY;
 ALTER TABLE chunks ENABLE ROW LEVEL SECURITY;
 ALTER TABLE chats ENABLE ROW LEVEL SECURITY;
 ALTER TABLE attempts ENABLE ROW LEVEL SECURITY;
-ALTER TABLE usage ENABLE ROW LEVEL SECURITY;
+ALTER TABLE activity_log ENABLE ROW LEVEL SECURITY;
 GRANT SELECT ON projects, chat_messages TO authenticated;
 GRANT SELECT, INSERT, DELETE, UPDATE (title) ON chats TO authenticated;
 GRANT SELECT ON attempts TO authenticated;
@@ -98,7 +108,7 @@ DROP POLICY IF EXISTS chats_select ON chats;
 CREATE POLICY chats_select ON chats FOR SELECT TO authenticated USING (user_id = auth.uid());
 DROP POLICY IF EXISTS chats_insert ON chats;
 CREATE POLICY chats_insert ON chats FOR INSERT TO authenticated
-  WITH CHECK (user_id = auth.uid() AND history = '[]');
+  WITH CHECK (user_id = auth.uid() AND history = '[]' AND turn_state = '{}');
 DROP POLICY IF EXISTS chats_update ON chats;
 CREATE POLICY chats_update ON chats FOR UPDATE TO authenticated
   USING (user_id = auth.uid()) WITH CHECK (user_id = auth.uid());
