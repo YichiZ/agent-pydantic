@@ -1,7 +1,15 @@
 import asyncio
 import contextvars
+import os
+import shutil
+import socket
+import subprocess
 import threading
+import time
 import uuid
+from pathlib import Path
+
+import httpx
 
 import psycopg
 import pytest
@@ -14,10 +22,11 @@ from pydantic_ai.models.function import FunctionModel
 from agents.tutor import db
 from agents.tutor.agent import study_agent
 from agents.tutor.server import app
-from agents.tutor.tests.conftest import TEST_URL, user
+from agents.tutor.tests.conftest import TEST_URL, source_id, user
 from agents.tutor.tests.test_agent import add
 from agents.tutor.tests.test_chats import new_chat
 
+FUNCTIONS = Path(__file__).parents[3] / "supabase" / "functions"
 SECRET = "s3cret"
 OK = {"X-Tutor-Secret": SECRET}
 
@@ -31,10 +40,50 @@ async def echo(messages, _info):
     return ModelResponse(parts=[TextPart(f"re: {last_prompt(messages)}")])
 
 
+@pytest.fixture(scope="module")
+def tutor_data():
+    """The tutor-data Edge Function under Deno, on the local test database; skips without Deno."""
+    if not shutil.which("deno"):
+        pytest.skip("needs deno for the tutor-data function")
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    env = {**os.environ, "SUPABASE_DB_URL": TEST_URL, "TUTOR_SECRET": SECRET,
+           "DENO_SERVE_ADDRESS": f"tcp:127.0.0.1:{port}"}
+    proc = subprocess.Popen(["deno", "run", "--allow-net", "--allow-env", "--allow-read", "--allow-sys",
+                             "tutor-data/index.ts"], cwd=FUNCTIONS, env=env)
+    url = f"http://127.0.0.1:{port}/tutor-data"
+    try:
+        deadline = time.monotonic() + 60  # first run may fetch npm:postgres
+        while time.monotonic() < deadline:
+            try:
+                httpx.get(url, timeout=1)
+                break
+            except httpx.TransportError:
+                assert proc.poll() is None, "tutor-data exited"
+                time.sleep(0.2)
+        else:
+            pytest.fail("tutor-data did not start")
+        yield url
+    finally:
+        proc.terminate()
+        proc.wait()
+
+
+@pytest.fixture(params=["local", "remote"])
+def store_kind(request):
+    return request.param
+
+
 @pytest.fixture
-def client(conn, monkeypatch):
+def client(conn, monkeypatch, store_kind, request):
     monkeypatch.setenv("TUTOR_SECRET", SECRET)
     monkeypatch.setattr(db, "DATABASE_URL", TEST_URL)
+    if store_kind == "remote":  # the deployed path: every read and write goes over HTTP to tutor-data
+        monkeypatch.setenv("TUTOR_DATA_URL", request.getfixturevalue("tutor_data"))
+        monkeypatch.setattr(db, "DATABASE_URL", None)  # any direct connection would fail
+    else:
+        monkeypatch.delenv("TUTOR_DATA_URL", raising=False)
     monkeypatch.setattr(models, "ALLOW_MODEL_REQUESTS", False)  # a missed override fails, never calls out
     with TestClient(app) as c:
         yield c
@@ -145,8 +194,17 @@ def test_quiz_attempt_gets_user_and_chat(client, conn):
     assert conn.execute("SELECT user_id, chat_id FROM attempts").fetchall() == [(uid, chat)]
 
 
-def test_db_unreachable_hides_connection_details(client, conn, monkeypatch):
+def test_db_unreachable_hides_connection_details(client, conn, monkeypatch, store_kind):
     chat = new_chat(conn, uid := user(conn))
+    if store_kind == "remote":
+        real = os.environ["TUTOR_DATA_URL"]
+        monkeypatch.setenv("TUTOR_DATA_URL", "http://127.0.0.1:1/tutor-data")
+        assert turn(client, uid, chat, "Q1").json() == {"error": "the tutor can't reach its database; try again"}
+        monkeypatch.setenv("TUTOR_DATA_URL", real)
+        monkeypatch.setenv("TUTOR_SECRET", "not-what-tutor-data-expects")  # data says 401; server still says NO_DB
+        r = turn(client, uid, chat, "Q1", {"X-Tutor-Secret": "not-what-tutor-data-expects"})
+        assert r.status_code == 502 and r.json() == {"error": "the tutor can't reach its database; try again"}
+        return
     monkeypatch.setattr(db, "DATABASE_URL", "postgresql://secretuser:pw@127.0.0.1:1/nope")
     r = turn(client, uid, chat, "Q1")
     assert r.status_code == 502 and r.json() == {"error": "the tutor can't reach its database; try again"}
@@ -265,3 +323,28 @@ def test_unanswered_turns_dont_count(client, conn, monkeypatch):
     with study_agent().override(model=saved_elsewhere(conn, chat, uid)):
         assert turn(client, uid, chat, "Q1").status_code == 409
     assert turns_today(conn) == 0
+
+
+def test_tools_read_through_the_store(client, conn, monkeypatch):
+    from agents.tutor import ingest
+    from agents.tutor.tests.test_agent import fake_embed
+
+    monkeypatch.setattr(ingest, "embed_query", fake_embed)
+    add(conn, "1. Intro › Gears", "Invented gears passage.", 1)
+    add(conn, "10. Later › Cogs", "Invented cogs passage.", 9)
+    chat = new_chat(conn, uid := user(conn))
+    db.record_attempt(conn, uid, None, source_id(conn), "1. Intro › Gears", "1. Intro › Gears", "Old q?", "a", 1, "f")
+
+    def model(messages, _info):
+        returns = [str(p.content) for m in messages for p in m.parts if isinstance(p, ToolReturnPart)]
+        if returns:
+            return ModelResponse(parts=[TextPart("\n---\n".join(returns))])
+        return ModelResponse(parts=[ToolCallPart("search_sources", {"query": "gears", "source": "book", "chapter": "1"}),
+                                    ToolCallPart("start_quiz", {"scope": "1"})])
+
+    with study_agent().override(model=FunctionModel(model)):
+        reply = turn(client, uid, chat, "Q1").json()["reply"]
+    searched, quiz = reply.split("\n---\n")
+    assert searched == "[Book › 1. Intro › Gears, p. 1]\nInvented gears passage."
+    assert quiz.startswith("Source: Book\nSection: 1. Intro › Gears\n\n[Book › 1. Intro › Gears, p. 1]")
+    assert quiz.endswith("Recently asked (don't repeat):\n- Old q?")

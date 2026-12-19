@@ -30,11 +30,13 @@ function vector(v: unknown): string {
   return JSON.stringify(v); // pgvector's text form: [1,2,3]
 }
 
+// `$n::text::vector` and `::text::jsonb`: typed as text, postgres.js sends the string as is; typed jsonb, it would
+// JSON-encode the string into a jsonb string. Checked by agents/tutor/tests/test_server.py's remote runs.
 // db.py's _FILTER with $1 = project, $2 = source or null, $3 = LIKE-escaped section prefix or null.
 const FILTER = "source_id IN (SELECT id FROM sources WHERE project_id = $1) " +
   "AND ($2::uuid IS NULL OR source_id = $2) " +
   "AND ($3::text IS NULL OR section_path LIKE $3 || '%')";
-const VECTOR_SQL = `SELECT id FROM chunks WHERE ${FILTER} ORDER BY embedding <=> $4::vector LIMIT $5`;
+const VECTOR_SQL = `SELECT id FROM chunks WHERE ${FILTER} ORDER BY embedding <=> $4::text::vector LIMIT $5`;
 const TEXT_SQL = `SELECT id FROM chunks, websearch_to_tsquery('english', $4) q WHERE tsv @@ q AND ${FILTER} ` +
   "ORDER BY ts_rank(tsv, q) DESC LIMIT $5";
 
@@ -169,7 +171,7 @@ export const OPS: Readonly<Record<string, Op>> = {
     args: ["chat_id", "user_id", "expected_len", "messages"],
     run: async (q, a) =>
       (await q(
-        "UPDATE chats SET history = history || $1::jsonb, updated_at = now() " +
+        "UPDATE chats SET history = history || $1::text::jsonb, updated_at = now() " +
           "WHERE id = $2 AND user_id = $3 AND jsonb_array_length(history) = $4 RETURNING 1",
         [a.messages, a.chat_id, a.user_id, a.expected_len],
       )).length === 1,

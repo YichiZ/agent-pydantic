@@ -1,7 +1,7 @@
 """The study agent over HTTP: the tutor-turn Edge Function forwards each chat message here with a shared secret.
 
-Run with `python -m agents tutor serve`. Env: DATABASE_URL, TUTOR_SECRET, TUTOR_CHAT_MODEL and the model's key;
-optional TUTOR_DAILY_LIMIT (answered turns per UTC day for the whole site, default 1000).
+Run with `python -m agents tutor serve`. Env: TUTOR_SECRET, TUTOR_CHAT_MODEL and the model's key, plus either
+TUTOR_DATA_URL (the tutor-data Edge Function; what the Daytona sandbox uses) or DATABASE_URL; optional TUTOR_DAILY_LIMIT (answered turns per UTC day for the whole site, default 1000).
 """
 
 import asyncio
@@ -22,7 +22,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from pydantic_ai.exceptions import ModelAPIError, UserError
 
-from agents.tutor import db
+from agents.tutor import db, remote
 from agents.tutor.agent import Deps, study_agent
 
 NO_SECRET = "TUTOR_SECRET is not set: the server needs the secret the Edge Function sends as X-Tutor-Secret"
@@ -34,7 +34,7 @@ BUSY = "this chat is still answering; try again in a moment"
 LIMIT_REACHED = "the tutor has reached today's limit for everyone; it resets at midnight UTC"
 DAILY_LIMIT = int(os.environ.get("TUTOR_DAILY_LIMIT", "1000"))  # every turn bills the owner's model key
 TURN_TIMEOUT_S = 120  # under the Edge Function's ~150 s wall clock, so the browser gets our error, not the platform's
-DATA_ERRORS = (db.MissingDatabaseURL, psycopg.Error)
+DATA_ERRORS = (db.MissingDatabaseURL, psycopg.Error, remote.DataError)
 MODEL_ERRORS = (ModelAPIError, UserError, openai.OpenAIError, httpx.HTTPError)
 log = logging.getLogger(__name__)
 
@@ -105,7 +105,10 @@ async def turn(body: TurnIn, x_tutor_secret: str = Header("")):
 
 
 def open_store():
-    """The direct-connection store (db.Local). Raises MissingDatabaseURL or a psycopg error."""
+    """tutor-data over HTTPS when TUTOR_DATA_URL is set (the Daytona sandbox reaches only port 443), else a direct
+    connection (db.Local). The direct one raises MissingDatabaseURL or a psycopg error."""
+    if url := os.environ.get("TUTOR_DATA_URL"):
+        return remote.Remote(url, os.environ["TUTOR_SECRET"])
     return db.Local(db.connect())
 
 
