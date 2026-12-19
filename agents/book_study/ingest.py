@@ -16,7 +16,6 @@ import pypdf
 import tiktoken
 from pydantic_ai import Embedder
 
-from agents.book_study import db
 from agents.book_study.db import EMBED_MODEL
 
 log = logging.getLogger(__name__)
@@ -53,6 +52,8 @@ class Node:
     page_start: int
     page_end: int
     text: str
+    url: str | None = None
+    section_key: str = ""  # empty: use section_path
 
 
 def _title_pattern(title: str, line_start: bool) -> re.Pattern:
@@ -221,14 +222,18 @@ def read_pdf(path: Path) -> tuple[list[str], list[OutlineEntry]]:
     return pages, entries
 
 
-async def ingest(conn: psycopg.Connection, pdf: Path, embed: EmbedFn = embed_documents, batch: int = 100) -> int:
-    """Replace this book's chunks; attempts are kept. Returns the chunk count."""
+async def ingest(conn: psycopg.Connection, source_id: int, path: Path, embed: EmbedFn = embed_documents,
+                 batch: int = 100) -> int:
+    """Replace one source's chunks; other sources and all attempts are kept. Returns the chunk count."""
+    if path.suffix.lower() != ".pdf":  # folders (web captures) arrive in Task 3
+        raise ValueError("not a PDF")
     rows = [
-        (node.path, node.section_path, node.chapter, node.page_start, node.page_end, text)
-        for node in build_nodes(*read_pdf(pdf))
+        (node.section_key or node.section_path, node.url, node.path, node.section_path, node.chapter,
+         node.page_start, node.page_end, text)
+        for node in build_nodes(*read_pdf(path))
         for text in chunk_text(node.text)
     ]
-    if not rows:  # e.g. a scanned PDF: keep the current book rather than wipe it
+    if not rows:  # e.g. a scanned PDF: keep the current chunks rather than wipe them
         raise ValueError("no text extracted from PDF")
     texts = [row[-1] for row in rows]
     vectors = [v for i in range(0, len(texts), batch) for v in await embed(texts[i:i + batch])]
@@ -236,14 +241,10 @@ async def ingest(conn: psycopg.Connection, pdf: Path, embed: EmbedFn = embed_doc
         raise ValueError(f"embedder returned {len(vectors)} vectors for {len(rows)} chunks")
 
     with conn.transaction(), conn.cursor() as cur:
-        # interim: replaced in Task 2 — one source named after the PDF in the only project.
-        if conn.execute("SELECT 1 FROM projects LIMIT 1").fetchone() is None:
-            db.create_project(conn, db.MIGRATED_PROJECT)
-        source_id = db.upsert_source(conn, db.project_id(conn, None), pdf.stem, "pdf", str(pdf))
         cur.execute("DELETE FROM chunks WHERE source_id = %s", (source_id,))
         cur.executemany(
-            "INSERT INTO chunks (source_id, section_key, node_path, section_path, chapter, page_start, page_end, "
-            "text, embedding) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)",
-            [(source_id, row[1], *row, vec) for row, vec in zip(rows, vectors)],
+            "INSERT INTO chunks (source_id, section_key, url, node_path, section_path, chapter, page_start, page_end, "
+            "text, embedding) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+            [(source_id, *row, vec) for row, vec in zip(rows, vectors)],
         )
     return len(rows)

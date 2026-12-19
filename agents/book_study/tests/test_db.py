@@ -95,6 +95,8 @@ def test_migrates_single_book_schema(conn):
     db.init_db(conn)  # idempotent
     assert db.list_projects(conn) == [("AI engineering", 1)]
     assert mastery(conn) == {"Ch1 › Basics": 1.0, "Ch2 › Tuning": None}
+    db.remove_source(conn, pid, "AI Engineering")  # the added foreign keys cascade
+    assert conn.execute("SELECT (SELECT count(*) FROM chunks) + (SELECT count(*) FROM attempts)").fetchone()[0] == 0
 
 
 # --- search ---

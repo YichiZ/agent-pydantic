@@ -8,6 +8,7 @@ import tiktoken
 
 from agents.book_study import db, ingest
 from agents.book_study.ingest import OutlineEntry, build_nodes, chunk_text
+from agents.book_study.tests.conftest import source_id
 
 PAGES = [
     "Alpha\nThe first chapter opens here.",
@@ -26,20 +27,40 @@ def fake_pdf(monkeypatch):
     monkeypatch.setattr(ingest, "read_pdf", lambda path: (PAGES, ENTRIES))
 
 
-def run(conn) -> int:
-    return asyncio.run(ingest.ingest(conn, Path("book.pdf"), embed=fake_embed, batch=2))
+def run(conn, sid: int | None = None) -> int:
+    sid = source_id(conn) if sid is None else sid
+    return asyncio.run(ingest.ingest(conn, sid, Path("book.pdf"), embed=fake_embed, batch=2))
 
 
 def test_ingest_stores_chunks_with_citations(conn):
     n = run(conn)
     rows = conn.execute(
-        "SELECT node_path, section_path, chapter, page_start, page_end FROM chunks ORDER BY id").fetchall()
+        "SELECT node_path, section_path, section_key, url, chapter, page_start, page_end FROM chunks ORDER BY id"
+    ).fetchall()
     assert n == len(rows) == 3
     assert rows == [
-        ("Alpha", "Alpha › Introduction", "Alpha", 1, 1),
-        ("Alpha › Alpha Part", "Alpha › Alpha Part", "Alpha", 2, 2),
-        ("Beta", "Beta › Introduction", "Beta", 3, 3),
+        ("Alpha", "Alpha › Introduction", "Alpha › Introduction", None, "Alpha", 1, 1),
+        ("Alpha › Alpha Part", "Alpha › Alpha Part", "Alpha › Alpha Part", None, "Alpha", 2, 2),
+        ("Beta", "Beta › Introduction", "Beta › Introduction", None, "Beta", 3, 3),
     ]
+    assert conn.execute("SELECT DISTINCT source_id FROM chunks").fetchall() == [(source_id(conn),)]
+
+
+def test_reingest_one_source_keeps_other_sources(conn):
+    pid = db.create_project(conn, "P")
+    a, b = db.upsert_source(conn, pid, "A", "pdf", ""), db.upsert_source(conn, pid, "B", "pdf", "")
+    run(conn, a)
+    run(conn, b)
+    conn.execute("INSERT INTO attempts (source_id, section_key, section_path, question, user_answer, score, feedback) "
+                 "VALUES (%s, 'Alpha', 'Alpha', 'q', 'x', 1, 'f')", (a,))
+    run(conn, a)
+    assert conn.execute("SELECT count(*) FROM chunks WHERE source_id = %s", (b,)).fetchone()[0] > 0
+    assert conn.execute("SELECT count(*) FROM attempts").fetchone()[0] == 1
+
+
+def test_ingest_rejects_non_pdf(conn):
+    with pytest.raises(ValueError, match="not a PDF"):
+        asyncio.run(ingest.ingest(conn, source_id(conn), Path("notes"), embed=fake_embed))
 
 
 def test_reingest_replaces_chunks(conn):
@@ -52,7 +73,7 @@ def test_reingest_keeps_attempts(conn):
     sid = db.upsert_source(conn, db.create_project(conn, "P"), "book", "pdf", "book.pdf")
     conn.execute("INSERT INTO attempts (source_id, section_key, section_path, question, user_answer, score, feedback) "
                  "VALUES (%s, 'Alpha › Introduction', 'Alpha › Introduction', 'q', 'a', 1, 'f')", (sid,))
-    run(conn)
+    run(conn, sid)
     assert conn.execute("SELECT count(*) FROM attempts").fetchone()[0] == 1
 
 

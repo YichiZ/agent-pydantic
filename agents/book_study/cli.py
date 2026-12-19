@@ -41,8 +41,18 @@ def ingest(args) -> int:
     if not pdf.is_file():
         return _error(f"could not read PDF: {pdf}")
     conn = _connect()
+    # interim: replaced in Task 7 — the only project; the migrated book is replaced rather than duplicated.
+    if conn.execute("SELECT 1 FROM projects LIMIT 1").fetchone() is None:
+        db.create_project(conn, db.MIGRATED_PROJECT)
     try:
-        count = asyncio.run(run_ingest(conn, pdf))
+        pid = db.project_id(conn, None)
+    except ValueError as e:
+        return _error(str(e))
+    migrated = conn.execute("SELECT 1 FROM sources WHERE project_id = %s AND name = %s",
+                            (pid, db.MIGRATED_SOURCE)).fetchone()
+    sid = db.upsert_source(conn, pid, db.MIGRATED_SOURCE if migrated else pdf.stem, "pdf", str(pdf))
+    try:
+        count = asyncio.run(run_ingest(conn, sid, pdf))
     except (pypdf.errors.PdfReadError, FileNotFoundError):
         return _error(f"could not read PDF: {pdf}")
     except ModelAuthenticationError:
