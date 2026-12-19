@@ -135,12 +135,14 @@ export async function turn(env: Env, fetch: Fetch, userId: string, body: unknown
   return relay(res.status, await res.json().catch(() => undefined));
 }
 
-// What the browser gets for the agent's reply. The agent's own replies are JSON; the rest came from the Daytona proxy.
-//   JSON with a string `error`, 401  → 500 misconfigured (our TUTOR_SECRET is wrong; "sign in again" can't fix it)
-//   JSON with a string `error`       → as is (the agent's errors, 400 bad body included)
-//   JSON, 2xx                        → as is (the reply)
-//   not JSON, 500 / 502 / 504        → as is, NO_ANSWER (the turn reached the agent and may still save)
-//   not JSON, anything else          → 503 asleep (e.g. Daytona's 400 SANDBOX_NOT_RUNNING); the browser wakes it
+// What the browser gets for the agent's reply. The agent's replies are JSON and its errors carry a string `error`;
+// anything else came from the Daytona proxy (whose own errors, JSON or not, have no string `error`).
+//   string `error`, 401          → 500 misconfigured (our TUTOR_SECRET is wrong; "sign in again" can't fix it)
+//   string `error`, any status   → as is (the agent's errors, 400 bad body included)
+//   2xx with a JSON body         → as is (the reply)
+//   500 / 502 / 504, no `error`  → as is, NO_ANSWER (a crash or gateway timeout: the turn may still save)
+//   anything else                → 503 asleep (e.g. Daytona's JSON 400 SANDBOX_NOT_RUNNING); the browser wakes it,
+//                                  and resends only if it really was asleep
 function relay(status: number, data: unknown): Response {
   const error = (data as { error?: unknown } | undefined)?.error;
   if (status === 401 && typeof error === "string") return jsonResponse(500, { error: "the tutor is misconfigured" });

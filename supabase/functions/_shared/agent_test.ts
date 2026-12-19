@@ -159,6 +159,14 @@ Deno.test("turn: Daytona proxy non-JSON error → 503 asleep", async () => {
   assertEquals(await res.json(), { error: "asleep" });
 });
 
+Deno.test("turn: Daytona's JSON 400 SANDBOX_NOT_RUNNING (no string error) → 503 asleep", async () => {
+  const body = { statusCode: 400, message: "Sandbox is not running", code: "SANDBOX_NOT_RUNNING" };
+  const { fetch } = fakeFetch({ "/ports/8000/preview-url": [PREVIEW], "/turn": [json(400, body)] });
+  const res = await turn(DAYTONA, fetch, "u1", BODY);
+  assertEquals(res.status, 503);
+  assertEquals(await res.json(), { error: "asleep" });
+});
+
 Deno.test("turn: Daytona can't give a preview URL → 503 asleep", async () => {
   const { fetch } = fakeFetch({ "/ports/8000/preview-url": [json(500, {})] });
   const res = await turn(DAYTONA, fetch, "u1", BODY);

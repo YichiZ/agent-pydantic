@@ -111,7 +111,7 @@ the browser's roles (`anon`, `authenticated`) may not execute them. A turn claim
 second message to a busy chat gets "this chat is still answering" at once, before any model call, and isn't counted.
 The Edge Functions do only what the sandbox can't: check the user's JWT, wake the sandbox, and forward the browser's
 body with `user_id` set from the JWT; the server validates the body (400) and every other error is its own.
-The server gives the model 100 s per turn; with its data calls (10 s each at most) it answers within the Edge
+The server gives the model 100 s per turn; with its data calls (a 10 s timeout per connect, read or write) it answers within the Edge
 Function's ~150 s wall clock, so the browser gets the tutor's own error rather than the platform's.
 
 1. Once, and after upgrades: `uv run --env-file <main checkout>/.env python -m agents tutor migrate` (prints
@@ -153,6 +153,12 @@ signing keys alone doesn't revoke it); re-run the data-path check below after an
 token leaks, `REVOKE tutor_agent FROM authenticator;` in the SQL editor disables it at once; then rotate the legacy
 secret, re-grant (`tutor migrate`), mint a new token and recreate the sandbox. Run `tutor migrate` before deploying,
 so the functions and the role exist.
+
+**When a release changes the functions' names or arguments** (as the move to `search_candidates` and short argument
+names did), `tutor migrate` replaces them at once, so the running sandbox's calls fail: every turn gets 502 "the
+tutor can't reach its database" until the new sandbox from step 1 is up and `DAYTONA_SANDBOX_ID` (step 4) points at
+it. Run `migrate`, `create` and the secret update back to back; the image build takes a few minutes of that window.
+A CLI on an older checkout breaks the same way.
 
 1. **Agent server on Daytona.**
    `uv run --group deploy --env-file <main checkout>/.env --env-file <prod.env> python -m agents.tutor.deploy.daytona create`
