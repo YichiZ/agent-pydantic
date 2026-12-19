@@ -18,8 +18,13 @@ codex login                                                    # chat and gradin
 The data lives in Supabase Postgres. Put `DATABASE_URL=...` (the session pooler or direct connection string, port
 5432) and `OPENAI_API_KEY=...` (used for embeddings) in the main checkout's `.env`. All agents share that one
 database, each in its own schema; this one's tables are in schema `tutor`, created on the first command along with
-the `vector` extension if it is missing. Docker Postgres is only for tests:
-`docker compose -f agents/tutor/docker-compose.yml up -d` (pgvector on localhost:5434).
+the `vector` extension if it is missing. Without `DATABASE_URL` every command but `capture-web` stops with a
+one-line error. Docker Postgres is only for tests, which use their own URL (`DATABASE_URL_TEST`, default
+localhost:5434) and never `DATABASE_URL`: `docker compose -f agents/tutor/docker-compose.yml up -d`.
+
+Other agents in this repo (`intake`, `chat_topic_clustering`) also read `DATABASE_URL` and are not yet in their own
+schemas, so their resets and evals would act on the shared Supabase database too. Check before running them with
+this `.env`.
 
 In a worktree, either symlink `.env` (`ln -s <main checkout>/.env .env`; it is gitignored) and drop `--env-file`, or
 pass it as below.
@@ -136,7 +141,8 @@ part.
 uv run python -m agents.tutor.evals [--kind retrieval|answer|all] [--project NAME]   # default all, "AI engineering"
 ```
 
-Cases are in `agents/tutor/data/evals.json` (gitignored: they are tailored to the book). Each run prints a
+Evals need `agents/tutor/data/evals.json` (gitignored: the cases are tailored to the book); without it they stop
+with a one-line error. Each run prints a
 summary and the failing case ids, and writes per-case detail to `agents/tutor/data/eval-runs/<timestamp>.json`.
 
 - **Retrieval** (20 cases): does `db.search` (hybrid, k=6) return a chunk from the expected section? Reports hit@1,
@@ -149,7 +155,8 @@ summary and the failing case ids, and writes per-case detail to `agents/tutor/da
   on chapter 6" makes `start_quiz` find a section, ends with a question and writes no attempt (any attempts a run
   creates are deleted). Chat runs on the Codex subscription ($0; tokens reported); cost is query embeddings.
 
-Baseline:
+Baseline (measured on local Docker Postgres; Supabase adds network round trips, so record a new row there before
+comparing times):
 
 | Date | Kind | n | Accuracy | Mean / p95 time | Cost | Fails |
 |------|------|---|----------|-----------------|------|-------|
@@ -165,8 +172,10 @@ Baseline:
 
 a06 fails because the model passes the scope as "chapter 6", which `start_quiz` matches to no section.
 
-## Your data stays local
+## Where your data lives
 
-The Postgres volume (`book-study_pgdata`) holds your sources' text and your quiz history. Nothing derived from them
-goes in git: tests use invented text, and `agents/tutor/data/` (captured pages, the browser profile with your
-login, eval cases and eval runs) is gitignored.
+Chunks of your sources' text, the source list and your quiz history live in the `tutor` schema of the Supabase
+database named by `DATABASE_URL`. Captured pages, the browser profile with your login, your PDFs, eval cases and
+eval runs stay on this machine in the gitignored `agents/tutor/data/` of the checkout you run from. A worktree's
+`data/` is deleted with the worktree: run live commands from the main checkout, or move `data/` there before
+removing the worktree. Nothing derived from your sources goes in git: tests use invented text.
