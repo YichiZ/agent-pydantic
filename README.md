@@ -26,20 +26,34 @@ the misses along with the wins.
 
 ## Scoreboard
 
-Headline results, copied from each agent's run log (links in the last column).
+Every row gives the sample size, a 95% interval, and something to compare against. Intervals are a bootstrap over
+tasks for mean scores and Wilson intervals for pass rates. With 4 trials or fewer, the row gives the range of the
+trials instead. Each result links to its run log, which has the caveats in full.
 
-| Agent | Benchmark | Result | Cost | Run log |
-|---|---|---|---|---|
-| **browser** | [BU Bench V2.1](https://github.com/browser-use/benchmark), all 200 tasks | mean **0.38** · 56 s per task | $0.036 per task | [full-benchmark.md](agents/browser/evals/runs/full-benchmark.md) |
-| **browser** | BU Bench task `bu2-052`, 4 trials | mean **0.90** on gpt-6.1-terra vs 0.72 on Sonnet 5.5 | about 22× cheaper than Sonnet | [runs/README.md](agents/browser/evals/runs/README.md) |
-| **revenuebench** | [RevBench](https://github.com/snorkel-ai/RevBench), all 36 sales tasks | mean reward **0.69** (published leaderboard entry for the same model: 0.75) | $0.08 per task, leaderboard $0.38 | [runs/README.md](agents/revenuebench/evals/runs/README.md) |
-| **intake** | 82 realistic calls and emails, 600 look-alike clients | **100%** routed to the right tenant · 4.5 s each | $0.013 per event | [realistic/README.md](agents/intake/evals/realistic/README.md) |
-| **chat_topic_clustering** | 100 adversarially hardened search queries over 10k WildChat chats | **82%** top-10 · p50 237 ms | $0.00003 per run | [runs/README.md](agents/chat_topic_clustering/evals/runs/README.md) |
-| **tutor** | 20 retrieval and 6 answer cases on a real textbook | hit@6 **0.95** · answers 5/6 | under $0.0001 per run | [README.md](agents/tutor/README.md#evals) |
+### Public benchmarks
 
-On RevBench the agent uses far fewer tokens than the leaderboard harness (tens to a few hundred thousand per task
-against 1.4M), and it beats the leaderboard on 6 of the 36 tasks. The run log explains the gap task by task, and its
-caveats are honest: one trial per task against a mean of three, at medium effort against max.
+| Agent | Benchmark | n | Result (95% interval) | Compared with | Cost | Run log |
+|---|---|---|---|---|---|---|
+| **revenuebench** | [RevBench](https://github.com/snorkel-ai/RevBench), all 36 sales tasks | 36 tasks × 1 trial | mean reward **0.69** (0.58–0.79) | Leaderboard entry for the same model: 0.75 (mean of 3 runs, max effort). Gap per task: −0.06 (−0.14 to +0.03), so **not distinguishable** at this n | $0.08 per task, notional* (leaderboard $0.38) | [runs/README.md](agents/revenuebench/evals/runs/README.md) |
+| **browser** | [BU Bench V2.1](https://github.com/browser-use/benchmark), all 200 tasks | 200 tasks × 1 trial | mean **0.38** (0.35–0.42) | No reference agent run yet. Sites blocked the browser in about half the tasks (a rough keyword match flags 109 of 200) | $0.036 per task, notional*, plus $0.022 judge | [full-benchmark.md](agents/browser/evals/runs/full-benchmark.md) |
+| **browser** | BU Bench, one task (`bu2-052`) | 4 trials per model | gpt-6.1-terra mean **0.90** (range 0.82–1.00) | Sonnet 5.5: mean 0.71 (range 0.60–0.86). Not like-for-like: 3 of the Sonnet trials ran under a lower request limit | Sonnet about 22× terra | [runs/README.md](agents/browser/evals/runs/README.md) |
+
+\* Notional: the API price of the tokens used. These runs used a Codex (ChatGPT) subscription, so this is not money
+that was spent. Judge costs were spent.
+
+Two caveats for RevBench: the 4 held-out tasks were run in this round, so later prompt changes have no unseen test
+set; and our trial used medium reasoning effort, the leaderboard's max.
+
+### Our own eval sets
+
+These eval sets were written in this repo. They catch regressions; they are not comparable to anyone else's
+numbers.
+
+| Agent | Eval | n | Result (95% interval) | Compared with | Run log |
+|---|---|---|---|---|---|
+| **chat_topic_clustering** | Search queries, rewritten over 4 rounds to be harder | 100 queries | **82%** found in top 10 (73–88%) | Keyword search 15% (9–23%), hybrid 67% (57–75%) on the same queries | [runs/README.md](agents/chat_topic_clustering/evals/runs/README.md) |
+| **intake** | Synthetic calls and emails, 600 look-alike clients | 82 events × 1 trial | 82/82 right tenant (96–100%) | None. **Saturated:** the run log says the set has no headroom, so it shows no regression, not that the agent is reliable | [realistic/README.md](agents/intake/evals/realistic/README.md) |
+| **tutor** | Retrieval and answers on one textbook | 20 retrieval, 6 answer cases | right section in top 6: 19/20 (76–99%); answers 5/6 (44–97%) | None. A smoke test at this size | [README.md](agents/tutor/README.md#evals) |
 
 ## The agents
 
