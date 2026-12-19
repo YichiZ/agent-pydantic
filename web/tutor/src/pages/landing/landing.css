@@ -1,0 +1,73 @@
+/* Landing motion. Every element's resting style is its final state; keyframes only describe where it starts, with
+   `both` fill holding that start through the delay. So with motion reduced (animation: none) the page shows the end. */
+
+@keyframes ld-in {
+  from { opacity: 0; transform: translateY(6px); }
+}
+@keyframes ld-word {
+  from { opacity: 0; }
+}
+@keyframes ld-sweep {
+  from { background-size: 0% 100%; }
+}
+@keyframes ld-blip {
+  0%, 100% { opacity: 0; }
+  12%, 88% { opacity: 1; }
+}
+@keyframes ld-dot {
+  0%, 60%, 100% { transform: translateY(0); opacity: 0.35; }
+  30% { transform: translateY(-2px); opacity: 0.9; }
+}
+@keyframes ld-draw {
+  from { stroke-dashoffset: 1; }
+}
+
+.ld-in { animation: ld-in 420ms cubic-bezier(0.2, 0.7, 0.2, 1) var(--d, 0ms) both; }
+.ld-word { animation: ld-word 260ms ease-out var(--d, 0ms) both; }
+
+/* The typing indicator rests hidden and only shows while it plays. */
+.ld-typing { opacity: 0; animation: ld-blip 900ms linear var(--d, 0ms) both; }
+/* The dots bounce twice inside that window, then stop. */
+.ld-typing span { animation: ld-dot 380ms ease-in-out var(--d, 0ms) 2; }
+.ld-typing span:nth-child(2) { animation-delay: calc(var(--d, 0ms) + 60ms); }
+.ld-typing span:nth-child(3) { animation-delay: calc(var(--d, 0ms) + 120ms); }
+
+/* A highlighter stroke: a flat band slightly shorter than the line, with soft uneven ends. */
+.ld-mark {
+  color: inherit;
+  background-color: transparent;
+  background-image: linear-gradient(transparent 8%, color-mix(in oklch, var(--highlighter) 82%, transparent) 8% 92%, transparent 92%);
+  background-repeat: no-repeat;
+  background-size: 100% 100%;
+  border-radius: 0.35em 0.15em 0.4em 0.2em;
+  padding: 0 0.12em;
+  margin: 0 -0.12em;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+.ld-mark-play { animation: ld-sweep 900ms cubic-bezier(0.55, 0.1, 0.3, 1) var(--d, 0ms) both; }
+
+/* Red-pencil strokes, drawn when their tab opens. Paths use pathLength="1". */
+.ld-stroke { stroke-dasharray: 1; stroke-dashoffset: 0; animation: ld-draw 650ms cubic-bezier(0.6, 0.1, 0.3, 1) var(--d, 0ms) both; }
+
+/* FAQ: native <details> with a +/− and a height transition where the browser supports it. */
+.ld-faq { interpolate-size: allow-keywords; }
+.ld-faq::details-content {
+  block-size: 0;
+  overflow: hidden;
+  transition: block-size 260ms cubic-bezier(0.2, 0.7, 0.2, 1), content-visibility 260ms allow-discrete;
+}
+.ld-faq[open]::details-content { block-size: auto; }
+.ld-faq > summary { list-style: none; }
+.ld-faq > summary::-webkit-details-marker { display: none; }
+.ld-plus { position: relative; width: 12px; height: 12px; flex: none; }
+.ld-plus::before, .ld-plus::after {
+  content: ''; position: absolute; left: 0; top: 5.25px; width: 12px; height: 1.5px; border-radius: 1px;
+  background: currentColor; transition: transform 220ms ease;
+}
+.ld-plus::after { transform: rotate(90deg); }
+.ld-faq[open] .ld-plus::after { transform: rotate(0deg); }
+
+@media (prefers-reduced-motion: reduce) {
+  .ld-in, .ld-word, .ld-typing, .ld-typing span, .ld-mark-play, .ld-stroke { animation: none !important; }
+}

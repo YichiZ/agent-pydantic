@@ -3,6 +3,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { AuthHeader } from '@/components/auth-shell'
 import { oneLine } from '@/lib/chats'
 
 export function UpdatePasswordForm({ sb, onDone }: { sb: SupabaseClient; onDone: () => void }) {
@@ -21,17 +22,15 @@ export function UpdatePasswordForm({ sb, onDone }: { sb: SupabaseClient; onDone:
   }
 
   return (
-    <main className="flex min-h-svh items-center justify-center p-4">
-      <form onSubmit={submit} className="flex w-full max-w-sm flex-col gap-4">
-        <h1 className="text-xl font-semibold">Choose a new password</h1>
-        <div className="flex flex-col gap-2">
-          <Label htmlFor="new-password">New password</Label>
-          <Input id="new-password" type="password" autoComplete="new-password" required value={password}
-            onChange={(e) => setPassword(e.target.value)} />
-        </div>
-        {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-        <Button type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save new password'}</Button>
-      </form>
-    </main>
+    <form onSubmit={submit} className="flex flex-col gap-6">
+      <AuthHeader title="Choose a new password" subtitle="At least 6 characters." />
+      <div className="flex flex-col gap-2">
+        <Label htmlFor="new-password">New password</Label>
+        <Input id="new-password" type="password" autoComplete="new-password" required value={password}
+          className="h-11 bg-white" onChange={(e) => setPassword(e.target.value)} />
+      </div>
+      {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+      <Button type="submit" disabled={busy} className="h-11 w-full">{busy ? 'Saving…' : 'Save new password'}</Button>
+    </form>
   )
 }

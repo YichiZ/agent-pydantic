@@ -3,10 +3,12 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { AuthHeader, authLinkClass } from '@/components/auth-shell'
 import { oneLine } from '@/lib/chats'
-import { LinkButton } from '@/components/link-button'
+import { Link } from '@/components/link'
+import { PATHS } from '@/lib/route'
 
-export function SignUpForm({ sb, onSignIn }: { sb: SupabaseClient; onSignIn: () => void }) {
+export function SignUpForm({ sb }: { sb: SupabaseClient }) {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [repeatPassword, setRepeatPassword] = useState('')
@@ -34,33 +36,37 @@ export function SignUpForm({ sb, onSignIn }: { sb: SupabaseClient; onSignIn: () 
   }
 
   return (
-    <form onSubmit={submit} className="flex w-full max-w-sm flex-col gap-4">
-      <h1 className="text-xl font-semibold">Sign up for Tutor</h1>
+    <form onSubmit={submit} className="flex flex-col gap-6">
+      <AuthHeader title="Create your account" subtitle="Takes a minute: just an email and a password." />
       {sent ? (
-        <p role="status" className="text-sm">Check your email to confirm your account.</p>
+        <p role="status" className="rounded-lg border bg-white p-4 text-sm">Check your email to confirm your account.</p>
       ) : (
         <>
-          <div className="flex flex-col gap-2">
-            <Label htmlFor="email">Email</Label>
-            <Input id="email" type="email" autoComplete="email" required value={email}
-              onChange={(e) => setEmail(e.target.value)} />
-          </div>
-          <div className="flex flex-col gap-2">
-            <Label htmlFor="password">Password</Label>
-            <Input id="password" type="password" autoComplete="new-password" required value={password}
-              onChange={(e) => setPassword(e.target.value)} />
-          </div>
-          <div className="flex flex-col gap-2">
-            <Label htmlFor="repeat-password">Repeat password</Label>
-            <Input id="repeat-password" type="password" autoComplete="new-password" required value={repeatPassword}
-              onChange={(e) => setRepeatPassword(e.target.value)} />
+          <div className="flex flex-col gap-4">
+            <div className="flex flex-col gap-2">
+              <Label htmlFor="email">Email</Label>
+              <Input id="email" type="email" autoComplete="email" required value={email} className="h-11 bg-white"
+                onChange={(e) => setEmail(e.target.value)} />
+            </div>
+            <div className="flex flex-col gap-2">
+              <Label htmlFor="password">Password</Label>
+              <Input id="password" type="password" autoComplete="new-password" required value={password}
+                className="h-11 bg-white" onChange={(e) => setPassword(e.target.value)} />
+            </div>
+            <div className="flex flex-col gap-2">
+              <Label htmlFor="repeat-password">Repeat password</Label>
+              <Input id="repeat-password" type="password" autoComplete="new-password" required value={repeatPassword}
+                className="h-11 bg-white" onChange={(e) => setRepeatPassword(e.target.value)} />
+            </div>
           </div>
           {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-          <Button type="submit" disabled={busy}>{busy ? 'Creating an account…' : 'Sign up'}</Button>
+          <Button type="submit" disabled={busy} className="h-11 w-full">
+            {busy ? 'Creating account…' : 'Create account'}
+          </Button>
         </>
       )}
-      <p className="text-center text-sm">
-        Already have an account? <LinkButton onClick={onSignIn}>Sign in</LinkButton>
+      <p className="text-center text-sm text-graphite">
+        Already have an account? <Link to={PATHS.login} className={authLinkClass}>Log in</Link>
       </p>
     </form>
   )
