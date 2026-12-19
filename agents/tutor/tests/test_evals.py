@@ -164,6 +164,13 @@ def test_main_missing_cases_file(tmp_path, monkeypatch, capsys):
     assert "nope.json" in capsys.readouterr().err
 
 
+def test_main_missing_default_names_old_file(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(evals, "DATA", tmp_path)
+    (tmp_path / "evals.json").write_text("[]")
+    assert asyncio.run(evals.main("judged", None, evals.DEFAULT_CASES, calibrate=True)) == 1
+    assert f"rename evals.json to {evals.DEFAULT_CASES}" in capsys.readouterr().err
+
+
 def test_run_judged_records_retrieval_answer_and_verdict(conn, monkeypatch):
     sid = source_id(conn)
     conn.execute(

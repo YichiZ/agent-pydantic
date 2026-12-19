@@ -279,12 +279,13 @@ part.
 ```sh
 uv run python -m agents.tutor.evals [--kind retrieval|answer|all] [--project NAME]   # default all, "AI engineering"
 # answer and judged runs also need --user EMAIL (or env TUTOR_EVAL_USER); attempts they make are deleted again
-uv run python -m agents.tutor.evals --kind judged --cases evals-agentic.json [--calibrate]
+uv run python -m agents.tutor.evals --kind judged --cases evals-agentic-judged.json [--calibrate]
+uv run python -m agents.tutor.evals --kind judged --cases evals-ai-engineering-judged.json [--calibrate]   # the book
 ```
 
-Evals need `agents/tutor/data/evals.json` (gitignored: the cases are tailored to the book); without it they stop
-with a one-line error. Each run prints a
-summary and the failing case ids, and writes per-case detail to `agents/tutor/data/eval-runs/<timestamp>.json`.
+Evals need `agents/tutor/data/evals-ai-engineering-retrieval.json` (gitignored: the cases are tailored to the book);
+without it they stop with a one-line error. Each run prints a summary and the failing case ids, and writes per-case
+detail to `agents/tutor/data/eval-runs/<timestamp>.json`.
 
 - **Retrieval** (20 cases): does `db.search` (hybrid, k=6) return a chunk from the expected section? Reports hit@1,
   hit@6 and MRR@6, overall and per style: `term` (names the book's term; tests the keyword leg), `paraphrase` (avoids
@@ -322,12 +323,12 @@ a06 fails because the model passes the scope as "chapter 6", which `start_quiz` 
 
 ### Judged eval (Agentic system design)
 
-`--kind judged` runs the cases in `--cases` (here `agents/tutor/data/evals-agentic.json`, gitignored: the questions
-and reference answers paraphrase the paid course). 35 cases: 5 candidate questions were written per lesson for all 11
-lessons, the top 3 per lesson kept (33), plus 2 the course doesn't cover. Each asks for something a model could only
-know from the lesson. Styles: `fact` (a number or design choice specific to the course), `deep` (late section, table
-or list), `paraphrase` (none of the passage's key words), `disambiguate` (the topic is on several pages; asks for this
-page's take), `cross` (two places), `not_covered`.
+`--kind judged` runs the cases in `--cases` (here `agents/tutor/data/evals-agentic-judged.json`, gitignored: the
+questions and reference answers paraphrase the paid course). 35 cases: 5 candidate questions were written per lesson for
+all 11 lessons, the top 3 per lesson kept (33), plus 2 the course doesn't cover. Each asks for something a model could
+only know from the lesson. Styles: `fact` (a number or design choice specific to the course), `deep` (late section,
+table or list), `paraphrase` (none of the passage's key words), `disambiguate` (the topic is on several pages; asks for
+this page's take), `cross` (two places), `not_covered`.
 
 Per case: retrieval ranks of the expected sections (hit@6, MRR), one fresh tutor answer, citation hit (a citation
 points into an expected section), and a verdict from a judge agent (`judge.py`, same Codex model, $0) that sees the
