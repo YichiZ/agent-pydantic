@@ -1325,9 +1325,20 @@ CREATE TABLE chats (
 );
 -- Browser: own rows: SELECT, INSERT (user_id, project_id, title) into an own project, UPDATE (title), DELETE.
 
-CREATE TABLE attempts (…unchanged…);
+CREATE TABLE attempts (                                                           -- unchanged
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES auth.users ON DELETE CASCADE,
+  chat_id uuid REFERENCES chats ON DELETE SET NULL,
+  source_id uuid NOT NULL REFERENCES sources ON DELETE CASCADE,
+  section_key text NOT NULL, section_path text NOT NULL,
+  asked_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  question text NOT NULL, user_answer text NOT NULL,
+  score smallint NOT NULL CHECK (score BETWEEN 0 AND 2), feedback text NOT NULL
+);
+-- Browser: SELECT own rows.
 
-CREATE TABLE usage (…unchanged…);
+CREATE TABLE usage (day date PRIMARY KEY, turns int NOT NULL DEFAULT 0);        -- unchanged; site-wide daily cap
+-- Browser: none.
 
 CREATE TABLE users (                                                              -- new
   user_id uuid PRIMARY KEY REFERENCES auth.users ON DELETE CASCADE,
@@ -1364,7 +1375,23 @@ CREATE TABLE activity_log (                                                     
 -- Browser: none (my_usage()).
 
 -- View chat_messages: unchanged, unless the step 1 spike picks structured output (§5.8).
+
+-- Sign-up trigger (new): only creates the users row, so it can never fail a sign-up.
+CREATE FUNCTION tutor.on_auth_user_created() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
+  SET search_path = tutor, pg_temp AS $$
+BEGIN
+  INSERT INTO users (user_id) VALUES (NEW.id) ON CONFLICT DO NOTHING;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER tutor_user_created AFTER INSERT ON auth.users
+  FOR EACH ROW EXECUTE FUNCTION tutor.on_auth_user_created();
 ```
+
+Storage (new): private bucket `kb-files`, 25 MB file limit, PDF and Markdown only; files at
+`{user_id}/{source_id}.pdf` or `.md`; policies in §4.4.
+
+Removed from today's schema: the global `UNIQUE` on `projects.name` and the `chunks (source_id, ord)` index (replaced
+by `chunks_source_ver_ord`). Indexes deliberately left out of v1, and when to add them, are listed in §4.2.
 
 ### A.3 Totals
 
