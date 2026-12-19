@@ -1,23 +1,14 @@
 import { useEffect, useState } from 'react'
 import type { Session, SupabaseClient } from '@supabase/supabase-js'
-import { ChatList } from '@/components/ChatList'
-import { ChatPane } from '@/components/ChatPane'
-import { Button } from '@/components/ui/button'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { listProjects, type Project } from '@/lib/chats'
-import { supabase } from '@/lib/supabase'
+import { AuthShell } from '@/components/auth-shell'
 import { UpdatePasswordForm } from '@/components/update-password-form'
+import { navigate, PATHS, usePath } from '@/lib/route'
+import { supabase } from '@/lib/supabase'
 import { Auth } from '@/pages/Auth'
+import { Dashboard } from '@/pages/Dashboard'
+import { Landing } from '@/pages/Landing'
 
-const PROJECT_KEY = 'tutor.projectId'
-
-function savedProjectId(): string | null {
-  try { return localStorage.getItem(PROJECT_KEY) } catch { return null }
-}
-
-function saveProjectId(id: string) {
-  try { localStorage.setItem(PROJECT_KEY, id) } catch { /* storage blocked: the choice just isn't remembered */ }
-}
+const KNOWN_PATHS: readonly string[] = Object.values(PATHS)
 
 // supabase-js turns the reset link into a session, emits PASSWORD_RECOVERY once and strips the link from the URL
 // (implicit `#...&type=recovery` and PKCE `?code=` alike), so a reload can't see it: this tab remembers it instead.
@@ -57,64 +48,22 @@ function Authed({ sb }: { sb: SupabaseClient }) {
     return () => data.subscription.unsubscribe()
   }, [sb])
 
-  if (session === undefined) return null
-  if (!session) return <Auth sb={sb} />
-  if (recovering) return <UpdatePasswordForm sb={sb} onDone={() => markRecovering(false)} />
-  // Keyed by user: another account signing in (say from a second tab) must not inherit this one's state.
-  return <Home key={session.user.id} sb={sb} session={session} />
-}
-
-function Home({ sb, session }: { sb: SupabaseClient; session: Session }) {
-  const [projects, setProjects] = useState<Project[]>([])
-  const [projectId, setProjectId] = useState<string | null>(null)
-  const [chatId, setChatId] = useState<string | null>(null)
-  const [listKey, setListKey] = useState(0)
-  const [error, setError] = useState('')
-
-  useEffect(() => {
-    listProjects(sb)
-      .then((rows) => {
-        setProjects(rows)
-        const saved = savedProjectId()
-        setProjectId(rows.some((p) => p.id === saved) ? saved : (rows[0]?.id ?? null))
-      })
-      .catch((e: Error) => setError(e.message))
-  }, [sb])
-
-  function chooseProject(id: string) {
-    saveProjectId(id)
-    setProjectId(id)
-    setChatId(null)
+  const path = usePath()
+  // Where this path should go instead, if anywhere. Recovery outranks every route while it lasts.
+  let redirect: string | null = null
+  if (session !== undefined && !(session && recovering)) {
+    if (!KNOWN_PATHS.includes(path)) redirect = PATHS.home
+    else if (session && path !== PATHS.app) redirect = PATHS.app
+    else if (!session && path === PATHS.app) redirect = PATHS.login
   }
+  useEffect(() => { if (redirect) navigate(redirect, { replace: true }) }, [redirect])
 
-  return (
-    <div className="flex h-svh flex-col">
-      <header className="flex items-center gap-3 border-b px-4 py-2">
-        <h1 className="mr-auto font-semibold">Tutor</h1>
-        {projects.length > 0 && projectId && (
-          <Select value={projectId} onValueChange={chooseProject}>
-            <SelectTrigger aria-label="Project" className="w-64"><SelectValue /></SelectTrigger>
-            <SelectContent>
-              {projects.map((p) => <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>)}
-            </SelectContent>
-          </Select>
-        )}
-        <span className="text-sm text-muted-foreground">{session.user.email}</span>
-        <Button variant="outline" onClick={() => sb.auth.signOut()}>Sign out</Button>
-      </header>
-      {error && <p role="alert" className="p-4 text-sm text-destructive">{error}</p>}
-      {!error && projects.length > 0 && !projectId && <p className="p-4">Loading…</p>}
-      {!error && projectId && (
-        <div className="flex min-h-0 flex-1">
-          <aside className="w-72 shrink-0 overflow-y-auto border-r p-3">
-            <ChatList key={projectId} sb={sb} projectId={projectId} selectedId={chatId} onSelect={setChatId} refreshKey={listKey} />
-          </aside>
-          <main className="flex min-w-0 flex-1 flex-col">
-            <ChatPane key={projectId} sb={sb} projectId={projectId} userId={session.user.id} chatId={chatId}
-              onChatCreated={setChatId} onTurnDone={() => setListKey((k) => k + 1)} />
-          </main>
-        </div>
-      )}
-    </div>
-  )
+  if (session === undefined || redirect) return null
+  if (session && recovering) {
+    return <AuthShell><UpdatePasswordForm sb={sb} onDone={() => markRecovering(false)} /></AuthShell>
+  }
+  if (path === PATHS.home) return <Landing />
+  // Keyed by user: another account signing in (say from a second tab) must not inherit this one's state.
+  if (session) return <Dashboard key={session.user.id} sb={sb} session={session} />
+  return <Auth sb={sb} />
 }
