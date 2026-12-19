@@ -135,13 +135,13 @@ LANGUAGE sql SECURITY DEFINER SET search_path = tutor, extensions, public, pg_te
     UPDATE chats c SET busy_until = now() + interval '150 seconds'
     WHERE c.id = chat AND c.user_id = uid AND (c.busy_until IS NULL OR c.busy_until < now())
       AND EXISTS (SELECT FROM projects p WHERE p.id = c.project_id AND p.user_id = uid)
-    RETURNING c.id, c.user_id, c.project_id, c.title, c.history, c.busy_until, c.turn_state
+    RETURNING c.id, c.user_id, c.project_id, c.title, c.history, c.busy_until, c.turn_state, c.kind
   )
   SELECT CASE
     WHEN EXISTS (SELECT FROM claimed) THEN
       (SELECT jsonb_build_object('claimed', true, 'busy_until', k.busy_until, 'id', k.id, 'user_id', k.user_id,
                                  'project_id', k.project_id, 'title', k.title, 'history', k.history,
-                                 'turn_state', k.turn_state) FROM claimed k)
+                                 'turn_state', k.turn_state, 'kind', k.kind) FROM claimed k)
     WHEN EXISTS (SELECT FROM chats c JOIN projects p ON p.id = c.project_id AND p.user_id = uid
                  WHERE c.id = chat AND c.user_id = uid) THEN '{"claimed": false}'::jsonb
   END
@@ -167,7 +167,7 @@ LANGUAGE sql SECURITY DEFINER SET search_path = tutor, extensions, public, pg_te
 $$;
 
 -- {"id", "today"}: logs a pending turn and returns today's (UTC) site-wide count of turns that reached or are reaching
--- the model (pending, ok or failed; end_quiz never does), this one included. The server settles it with finish_turn.
+-- the model (pending, ok or failed; end_quiz and Learn's start_over never do), this one included. The server settles it with finish_turn.
 -- `counts`: the turn uses the user's monthly message allowance (everything but the free buttons); at the limit it
 -- returns use_allowance's {"error": "limit", ...} instead and nothing reaches the model.
 -- ponytail: concurrent turns can each see the other as uncounted and overshoot the cap by a few; it is a backstop.
@@ -185,7 +185,8 @@ BEGIN
   END IF;
   SELECT count(*) INTO n FROM activity_log a
   WHERE a.kind = 'turn' AND a.outcome IN ('pending', 'ok', 'failed')
-    AND a.meta->>'button' IS DISTINCT FROM 'end_quiz' AND a.created_at >= date_trunc('day', now(), 'UTC');
+    AND coalesce(a.meta->>'button', '') NOT IN ('end_quiz', 'start_over')
+    AND a.created_at >= date_trunc('day', now(), 'UTC');
   RETURN jsonb_build_object('id', new_id, 'today', n);
 END $$;
 
@@ -708,6 +709,119 @@ CREATE FUNCTION tutor.set_starter_prompts(project uuid, prompts jsonb) RETURNS v
 LANGUAGE sql SECURITY DEFINER SET search_path = tutor, extensions, public, pg_temp AS $$
   UPDATE projects p SET starter_prompts = prompts
   WHERE p.id = project AND p.user_id IS NOT NULL AND jsonb_typeof(prompts) = 'array'
+
+-- --- Learn mode (§5.9): the server's side ---
+
+-- {"source_id", "source", "source_kind", "chapter", "learn", "outline": [section_path in reading order], "words"} of
+-- the user's Learn chat: its chapter's sections (current version) and length, for set_subskills; NULL if it isn't one.
+CREATE FUNCTION tutor.learn_context(chat uuid, uid uuid) RETURNS jsonb
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = tutor, extensions, public, pg_temp AS $$
+  SELECT jsonb_build_object('source_id', s.id, 'source', s.name, 'source_kind', s.kind,
+    'chapter', c.learn->'chapter', 'learn', c.learn,
+    'outline', (SELECT coalesce(jsonb_agg(o.section_path ORDER BY o.first), '[]')
+                FROM (SELECT k.section_path, min(k.ord) AS first FROM chunks k
+                      WHERE k.source_id = s.id AND k.version = s.version
+                        AND (c.learn->>'chapter' IS NULL OR k.chapter = c.learn->>'chapter')
+                      GROUP BY k.section_path) o),
+    'words', (SELECT coalesce(sum(array_length(regexp_split_to_array(trim(k.text), '\s+'), 1)), 0)
+              FROM chunks k WHERE k.source_id = s.id AND k.version = s.version
+                AND (c.learn->>'chapter' IS NULL OR k.chapter = c.learn->>'chapter')))
+  FROM chats c JOIN sources s ON s.id = c.learn_source_id
+  WHERE c.id = chat AND c.user_id = uid AND c.kind = 'learn'
+    AND EXISTS (SELECT FROM projects p WHERE p.id = c.project_id AND p.user_id = uid)
+$$;
+
+-- Whether it saved a Learn turn: append_history plus the session's new learn state, in one statement.
+CREATE FUNCTION tutor.save_learn_turn(chat uuid, uid uuid, expected_len int, messages jsonb, state jsonb,
+                                      learn_state jsonb) RETURNS boolean
+LANGUAGE sql SECURITY DEFINER SET search_path = tutor, extensions, public, pg_temp AS $$
+  WITH saved AS (
+    UPDATE chats c SET history = c.history || messages, turn_state = state, learn = learn_state, updated_at = now(),
+                       busy_until = NULL
+    WHERE c.id = chat AND c.user_id = uid AND c.kind = 'learn' AND jsonb_array_length(c.history) = expected_len
+    RETURNING 1
+  )
+  SELECT count(*) = 1 FROM saved
+$$;
+
+-- Whether it started the user's Learn session over (Start over): empty conversation, the given fresh state, let go.
+CREATE FUNCTION tutor.restart_learn(chat uuid, uid uuid, learn_state jsonb) RETURNS boolean
+LANGUAGE sql SECURITY DEFINER SET search_path = tutor, extensions, public, pg_temp AS $$
+  WITH saved AS (
+    UPDATE chats c SET history = '[]', turn_state = '{}', learn = learn_state, updated_at = now(), busy_until = NULL
+    WHERE c.id = chat AND c.user_id = uid AND c.kind = 'learn'
+    RETURNING 1
+  )
+  SELECT count(*) = 1 FROM saved
+$$;
+
+-- --- Learn mode: the browser's side (the caller is auth.uid()) ---
+
+-- The Learn chat for one chapter of one of the caller's sources (own or starter, ready, not hidden): the existing
+-- session for that chapter (any phase; goal_level then unchanged), else a new one in the diagnostic. `chapter` is a
+-- PDF's top-level chapter and must be NULL for a web source (the lesson is the chapter). Under the per-user lock, so two
+-- clicks can't create two. The starting state is learn.initial() in learn.py.
+CREATE FUNCTION tutor.start_learn_session(source uuid, chapter text DEFAULT NULL, goal_level int DEFAULT 4)
+RETURNS uuid
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = tutor, extensions, public, pg_temp AS $$
+DECLARE uid uuid := auth.uid(); ch text := start_learn_session.chapter; src record; existing uuid; created uuid;
+BEGIN
+  IF uid IS NULL THEN RAISE EXCEPTION 'unauthenticated'; END IF;
+  IF goal_level IS NULL OR goal_level NOT IN (4, 5) THEN
+    RAISE EXCEPTION 'goal_level must be 4 or 5' USING ERRCODE = 'invalid_parameter_value';
+  END IF;
+  SELECT s.id, s.project_id, s.name, s.kind, s.version INTO src FROM sources s JOIN projects p ON p.id = s.project_id
+  WHERE s.id = start_learn_session.source AND p.user_id = uid AND s.status = 'ready' AND s.hidden_at IS NULL;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'not one of your sources' USING ERRCODE = 'insufficient_privilege';
+  END IF;
+  IF (src.kind = 'web') <> (ch IS NULL) OR (ch IS NOT NULL AND NOT EXISTS (
+       SELECT FROM chunks k WHERE k.source_id = src.id AND k.version = src.version AND k.chapter = ch)) THEN
+    RAISE EXCEPTION 'no such chapter' USING ERRCODE = 'invalid_parameter_value';
+  END IF;
+  PERFORM pg_advisory_xact_lock(hashtextextended(uid::text, 0));
+  SELECT c.id INTO existing FROM chats c
+  WHERE c.user_id = uid AND c.kind = 'learn' AND c.learn_source_id = src.id
+    AND c.learn->>'chapter' IS NOT DISTINCT FROM ch
+  ORDER BY c.updated_at DESC LIMIT 1;
+  IF existing IS NOT NULL THEN RETURN existing; END IF;
+  INSERT INTO chats (user_id, project_id, title, kind, learn_source_id, learn)
+  VALUES (uid, src.project_id, coalesce(ch, src.name), 'learn', src.id,
+          jsonb_build_object('chapter', ch, 'goal_level', goal_level, 'phase', 'diagnostic', 'turn', 0,
+                             'subskills', '[]'::jsonb, 'checks', '[]'::jsonb, 'events', '[]'::jsonb,
+                             'question_open', false, 'hint_used', false, 'mastered_at', NULL, 'review', false,
+                             'final_from', NULL, 'last_turn_at', NULL))
+  RETURNING id INTO created;
+  RETURN created;
+END $$;
+
+-- The Learn page's list for one of the caller's projects ([] for anyone else's): one row per chapter of each ready,
+-- shown source (a web source is one chapter, NULL; a PDF has one per top-level chapter, in reading order), with the
+-- caller's session for it if any: [{"source_id", "source", "kind", "collection", "sort_order", "chapter", "words",
+-- "session": null | {"chat_id", "phase", "goal_level", "subskills": [{name, level, placed}], "updated_at"}}].
+CREATE FUNCTION tutor.learn_chapters(project uuid) RETURNS jsonb
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = tutor, extensions, public, pg_temp AS $$
+  SELECT coalesce(jsonb_agg(jsonb_build_object(
+    'source_id', x.id, 'source', x.name, 'kind', x.kind, 'collection', x.collection, 'sort_order', x.sort_order,
+    'chapter', x.chapter, 'words', x.words,
+    'session', (SELECT jsonb_build_object('chat_id', c.id, 'phase', c.learn->'phase', 'goal_level', c.learn->'goal_level',
+                  'updated_at', c.updated_at,
+                  'subskills', (SELECT coalesce(jsonb_agg(jsonb_build_object('name', e->'name',
+                                  'level', coalesce(e->'level', '0'), 'placed', coalesce(e->'placed', 'false'))), '[]')
+                                FROM jsonb_array_elements(c.learn->'subskills') e))
+                FROM chats c
+                WHERE c.user_id = auth.uid() AND c.kind = 'learn' AND c.learn_source_id = x.id
+                  AND c.learn->>'chapter' IS NOT DISTINCT FROM x.chapter
+                ORDER BY c.updated_at DESC LIMIT 1))
+    ORDER BY x.collection NULLS LAST, x.sort_order NULLS LAST, x.name, x.first), '[]')
+  FROM (SELECT s.id, s.name, s.kind, s.meta->>'collection' AS collection, (s.meta->>'sort_order')::int AS sort_order,
+               CASE WHEN s.kind = 'pdf' THEN k.chapter END AS chapter, min(k.ord) AS first,
+               sum(array_length(regexp_split_to_array(trim(k.text), '\s+'), 1)) AS words
+        FROM sources s JOIN projects p ON p.id = s.project_id
+        JOIN chunks k ON k.source_id = s.id AND k.version = s.version
+        WHERE s.project_id = learn_chapters.project AND p.user_id = auth.uid() AND s.status = 'ready'
+          AND s.hidden_at IS NULL
+        GROUP BY s.id, CASE WHEN s.kind = 'pdf' THEN k.chapter END) x
 $$;
 
 -- Least privilege: Postgres grants EXECUTE to PUBLIC by default, and the browser's roles (anon, authenticated) can
@@ -764,3 +878,9 @@ GRANT EXECUTE ON FUNCTION tutor.commit_source_index TO tutor_agent;
 GRANT EXECUTE ON FUNCTION tutor.fail_source TO tutor_agent;
 GRANT EXECUTE ON FUNCTION tutor.set_starter_prompts TO tutor_agent;
 GRANT EXECUTE ON FUNCTION tutor.record_snapshot TO tutor_agent;
+-- Learn mode (step 4): the server's three, the browser's two.
+GRANT EXECUTE ON FUNCTION tutor.learn_context TO tutor_agent;
+GRANT EXECUTE ON FUNCTION tutor.save_learn_turn TO tutor_agent;
+GRANT EXECUTE ON FUNCTION tutor.restart_learn TO tutor_agent;
+GRANT EXECUTE ON FUNCTION tutor.start_learn_session TO authenticated;
+GRANT EXECUTE ON FUNCTION tutor.learn_chapters TO authenticated;
