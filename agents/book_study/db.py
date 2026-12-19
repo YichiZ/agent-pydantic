@@ -6,6 +6,7 @@ Search fuses vector and full-text legs with reciprocal rank fusion. Mastery is t
 import os
 import random
 from dataclasses import dataclass
+from typing import Literal
 
 import numpy as np
 import psycopg
@@ -19,14 +20,40 @@ EMBED_MODEL = "openai:text-embedding-3-small"
 CHAT_MODEL = "openai-codex:gpt-6.1-terra"
 
 SCHEMA = """
-CREATE TABLE IF NOT EXISTS chunks (id serial PRIMARY KEY, node_path text NOT NULL, section_path text NOT NULL,
-  chapter text NOT NULL, page_start int NOT NULL, page_end int NOT NULL, text text NOT NULL,
-  embedding vector(1536) NOT NULL, tsv tsvector GENERATED ALWAYS AS (to_tsvector('english', text)) STORED);
+CREATE TABLE IF NOT EXISTS projects (id serial PRIMARY KEY, name text NOT NULL UNIQUE,
+  created_at timestamptz NOT NULL DEFAULT now());
+CREATE TABLE IF NOT EXISTS sources (id serial PRIMARY KEY,
+  project_id int NOT NULL REFERENCES projects ON DELETE CASCADE, name text NOT NULL,
+  kind text NOT NULL CHECK (kind IN ('pdf', 'web')), origin text NOT NULL,
+  ingested_at timestamptz NOT NULL DEFAULT now(), UNIQUE (project_id, name));
+CREATE TABLE IF NOT EXISTS chunks (id serial PRIMARY KEY,
+  source_id int NOT NULL REFERENCES sources ON DELETE CASCADE, section_key text NOT NULL, url text,
+  node_path text NOT NULL, section_path text NOT NULL, chapter text NOT NULL, page_start int, page_end int,
+  text text NOT NULL, embedding vector(1536) NOT NULL,
+  tsv tsvector GENERATED ALWAYS AS (to_tsvector('english', text)) STORED);
 CREATE INDEX IF NOT EXISTS chunks_tsv ON chunks USING gin (tsv);
-CREATE TABLE IF NOT EXISTS attempts (id serial PRIMARY KEY, section_path text NOT NULL,
+CREATE TABLE IF NOT EXISTS attempts (id serial PRIMARY KEY,
+  source_id int NOT NULL REFERENCES sources ON DELETE CASCADE, section_key text NOT NULL, section_path text NOT NULL,
   asked_at timestamptz NOT NULL DEFAULT now(), question text NOT NULL, user_answer text NOT NULL,
   score smallint NOT NULL CHECK (score BETWEEN 0 AND 2), feedback text NOT NULL);
 -- No vector index: ~1,500 rows, an exact scan is fast.
+"""
+
+# The single book of the pre-projects schema moves here on migration.
+MIGRATED_PROJECT = "AI engineering"
+MIGRATED_SOURCE = "AI Engineering"
+
+# Runs after SCHEMA has created projects and sources; {sid} is the migrated source's id.
+_MIGRATE_SQL = """
+ALTER TABLE chunks ADD COLUMN source_id int, ADD COLUMN section_key text, ADD COLUMN url text,
+  ALTER COLUMN page_start DROP NOT NULL, ALTER COLUMN page_end DROP NOT NULL;
+ALTER TABLE attempts ADD COLUMN source_id int, ADD COLUMN section_key text;
+UPDATE chunks SET source_id = {sid}, section_key = section_path;
+UPDATE attempts SET source_id = {sid}, section_key = section_path;
+ALTER TABLE chunks ALTER COLUMN source_id SET NOT NULL, ALTER COLUMN section_key SET NOT NULL,
+  ADD FOREIGN KEY (source_id) REFERENCES sources ON DELETE CASCADE;
+ALTER TABLE attempts ALTER COLUMN source_id SET NOT NULL, ALTER COLUMN section_key SET NOT NULL,
+  ADD FOREIGN KEY (source_id) REFERENCES sources ON DELETE CASCADE;
 """
 
 
@@ -38,14 +65,79 @@ def connect(url: str | None = None) -> psycopg.Connection:
     return conn
 
 
+def _is_single_book_schema(conn: psycopg.Connection) -> bool:
+    """chunks exists but predates projects (no source_id column)."""
+    tables = {r[0] for r in conn.execute(
+        "SELECT table_name FROM information_schema.tables WHERE table_schema = current_schema()")}
+    if "chunks" not in tables:
+        return False
+    return conn.execute(
+        "SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() "
+        "AND table_name = 'chunks' AND column_name = 'source_id'").fetchone() is None
+
+
 def init_db(conn: psycopg.Connection) -> None:
-    """Create missing tables; existing data is kept."""
+    """Create missing tables; existing data is kept. Moves a single-book database into one project."""
+    if _is_single_book_schema(conn):
+        with conn.transaction():
+            conn.execute(SCHEMA)  # creates projects and sources; chunks and attempts already exist
+            pid = conn.execute("INSERT INTO projects (name) VALUES (%s) RETURNING id",
+                               (MIGRATED_PROJECT,)).fetchone()[0]
+            sid = upsert_source(conn, pid, MIGRATED_SOURCE, "pdf", "")
+            conn.execute(_MIGRATE_SQL.format(sid=int(sid)))
     conn.execute(SCHEMA)
 
 
 def reset_schema(conn: psycopg.Connection) -> None:
-    conn.execute("DROP TABLE IF EXISTS chunks, attempts")
+    conn.execute("DROP TABLE IF EXISTS chunks, attempts, sources, projects")
     init_db(conn)
+
+
+# --- projects and sources ---
+
+
+def create_project(conn: psycopg.Connection, name: str) -> int:
+    try:
+        return conn.execute("INSERT INTO projects (name) VALUES (%s) RETURNING id", (name,)).fetchone()[0]
+    except psycopg.errors.UniqueViolation:
+        raise ValueError(f"project {name!r} already exists") from None
+
+
+def list_projects(conn: psycopg.Connection) -> list[tuple[str, int]]:
+    """(name, source count) for every project, by name."""
+    return conn.execute(
+        "SELECT p.name, count(s.id)::int FROM projects p LEFT JOIN sources s ON s.project_id = p.id "
+        "GROUP BY p.id ORDER BY p.name").fetchall()
+
+
+def project_id(conn: psycopg.Connection, name: str | None) -> int:
+    """The named project's id; None means the only project. Errors list the projects to choose from."""
+    rows = conn.execute("SELECT id, name FROM projects ORDER BY name").fetchall()
+    names = ", ".join(n for _, n in rows) or "none yet"
+    if name is None:
+        if len(rows) == 1:
+            return rows[0][0]
+        raise ValueError(f"pick a project with --project; projects: {names}")
+    for id_, n in rows:
+        if n == name:
+            return id_
+    raise ValueError(f"no project named {name!r}; projects: {names}")
+
+
+def upsert_source(conn: psycopg.Connection, project_id: int, name: str, kind: Literal["pdf", "web"],
+                  origin: str) -> int:
+    """Create the source, or refresh origin and ingested_at of an existing one, keeping its id."""
+    return conn.execute(
+        "INSERT INTO sources (project_id, name, kind, origin) VALUES (%s, %s, %s, %s) "
+        "ON CONFLICT (project_id, name) DO UPDATE SET origin = EXCLUDED.origin, ingested_at = now() RETURNING id",
+        (project_id, name, kind, origin),
+    ).fetchone()[0]
+
+
+def remove_source(conn: psycopg.Connection, project_id: int, name: str) -> None:
+    """Delete the source with its chunks and attempts (cascade)."""
+    if conn.execute("DELETE FROM sources WHERE project_id = %s AND name = %s", (project_id, name)).rowcount == 0:
+        raise ValueError(f"no source named {name!r} in this project")
 
 
 # --- search ---
@@ -123,10 +215,14 @@ GROUP BY s.section_path
 def record_attempt(
     conn: psycopg.Connection, section_path: str, question: str, user_answer: str, score: int, feedback: str
 ) -> None:
-    conn.execute(
-        "INSERT INTO attempts (section_path, question, user_answer, score, feedback) VALUES (%s, %s, %s, %s, %s)",
-        (section_path, question, user_answer, score, feedback),
-    )
+    # interim: replaced in Task 4 — source and key come from the section's chunks.
+    row = conn.execute(
+        "INSERT INTO attempts (source_id, section_key, section_path, question, user_answer, score, feedback) "
+        "SELECT source_id, section_key, %s, %s, %s, %s, %s FROM chunks WHERE section_path = %s LIMIT 1 RETURNING id",
+        (section_path, question, user_answer, score, feedback, section_path),
+    ).fetchone()
+    if row is None:
+        raise ValueError(f"no section {section_path!r}")
 
 
 def mastery(conn: psycopg.Connection) -> dict[str, float | None]:

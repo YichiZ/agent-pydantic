@@ -17,3 +17,9 @@ def conn():
     db.reset_schema(c)
     yield c
     c.close()
+
+
+def source_id(conn) -> int:
+    """Project "Test" with source "Book", created on first use; test helpers file their chunks under it."""
+    conn.execute("INSERT INTO projects (name) VALUES ('Test') ON CONFLICT DO NOTHING")
+    return db.upsert_source(conn, db.project_id(conn, "Test"), "Book", "pdf", "book.pdf")

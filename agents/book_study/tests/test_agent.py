@@ -7,6 +7,7 @@ from pydantic_ai.models.function import FunctionModel
 from agents.book_study import ingest
 from agents.book_study.agent import KEEP_MESSAGES, Deps, keep_recent, start_quiz, study_agent
 from agents.book_study.db import record_attempt
+from agents.book_study.tests.conftest import source_id
 
 VEC = [0.0] * 1535 + [1.0]
 
@@ -14,9 +15,9 @@ VEC = [0.0] * 1535 + [1.0]
 def add(conn, node_path: str, text: str, page: int, page_end: int | None = None) -> None:
     section_path = " › ".join(node_path.split(" › ")[:2])
     conn.execute(
-        "INSERT INTO chunks (node_path, section_path, chapter, page_start, page_end, text, embedding) "
-        "VALUES (%s, %s, %s, %s, %s, %s, %s::vector)",
-        (node_path, section_path, node_path.split(" › ")[0], page, page_end or page, text, VEC),
+        "INSERT INTO chunks (source_id, section_key, node_path, section_path, chapter, page_start, page_end, text, embedding) "
+        "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s::vector)",
+        (source_id(conn), section_path, node_path, section_path, node_path.split(" › ")[0], page, page_end or page, text, VEC),
     )
 
 

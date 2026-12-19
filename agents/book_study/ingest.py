@@ -16,6 +16,7 @@ import pypdf
 import tiktoken
 from pydantic_ai import Embedder
 
+from agents.book_study import db
 from agents.book_study.db import EMBED_MODEL
 
 log = logging.getLogger(__name__)
@@ -221,7 +222,7 @@ def read_pdf(path: Path) -> tuple[list[str], list[OutlineEntry]]:
 
 
 async def ingest(conn: psycopg.Connection, pdf: Path, embed: EmbedFn = embed_documents, batch: int = 100) -> int:
-    """Replace all chunks with the book's; attempts are kept. Returns the chunk count."""
+    """Replace this book's chunks; attempts are kept. Returns the chunk count."""
     rows = [
         (node.path, node.section_path, node.chapter, node.page_start, node.page_end, text)
         for node in build_nodes(*read_pdf(pdf))
@@ -235,10 +236,14 @@ async def ingest(conn: psycopg.Connection, pdf: Path, embed: EmbedFn = embed_doc
         raise ValueError(f"embedder returned {len(vectors)} vectors for {len(rows)} chunks")
 
     with conn.transaction(), conn.cursor() as cur:
-        cur.execute("DELETE FROM chunks")
+        # interim: replaced in Task 2 — one source named after the PDF in the only project.
+        if conn.execute("SELECT 1 FROM projects LIMIT 1").fetchone() is None:
+            db.create_project(conn, db.MIGRATED_PROJECT)
+        source_id = db.upsert_source(conn, db.project_id(conn, None), pdf.stem, "pdf", str(pdf))
+        cur.execute("DELETE FROM chunks WHERE source_id = %s", (source_id,))
         cur.executemany(
-            "INSERT INTO chunks (node_path, section_path, chapter, page_start, page_end, text, embedding) "
-            "VALUES (%s, %s, %s, %s, %s, %s, %s)",
-            [(*row, vec) for row, vec in zip(rows, vectors)],
+            "INSERT INTO chunks (source_id, section_key, node_path, section_path, chapter, page_start, page_end, "
+            "text, embedding) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)",
+            [(source_id, row[1], *row, vec) for row, vec in zip(rows, vectors)],
         )
     return len(rows)

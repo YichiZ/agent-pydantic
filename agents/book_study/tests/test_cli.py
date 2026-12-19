@@ -3,7 +3,7 @@ import pytest
 
 from agents.book_study import cli, db
 from agents.book_study.db import record_attempt
-from agents.book_study.tests.conftest import TEST_URL
+from agents.book_study.tests.conftest import TEST_URL, source_id
 
 VEC = [0.0] * 1535 + [1.0]
 
@@ -16,9 +16,9 @@ def test_db(conn, monkeypatch):
 
 def add_section(conn, section_path: str) -> None:
     conn.execute(
-        "INSERT INTO chunks (node_path, section_path, chapter, page_start, page_end, text, embedding) "
-        "VALUES (%s, %s, %s, 1, 1, 'Invented filler.', %s::vector)",
-        (section_path, section_path, section_path.split(" › ")[0], VEC),
+        "INSERT INTO chunks (source_id, section_key, node_path, section_path, chapter, page_start, page_end, text, embedding) "
+        "VALUES (%s, %s, %s, %s, %s, 1, 1, 'Invented filler.', %s::vector)",
+        (source_id(conn), section_path, section_path, section_path, section_path.split(" › ")[0], VEC),
     )
 
 

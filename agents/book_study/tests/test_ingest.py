@@ -6,7 +6,7 @@ import pypdf
 import pytest
 import tiktoken
 
-from agents.book_study import ingest
+from agents.book_study import db, ingest
 from agents.book_study.ingest import OutlineEntry, build_nodes, chunk_text
 
 PAGES = [
@@ -49,8 +49,9 @@ def test_reingest_replaces_chunks(conn):
 
 
 def test_reingest_keeps_attempts(conn):
-    conn.execute("INSERT INTO attempts (section_path, question, user_answer, score, feedback) "
-                 "VALUES ('Alpha › Introduction', 'q', 'a', 1, 'f')")
+    sid = db.upsert_source(conn, db.create_project(conn, "P"), "book", "pdf", "book.pdf")
+    conn.execute("INSERT INTO attempts (source_id, section_key, section_path, question, user_answer, score, feedback) "
+                 "VALUES (%s, 'Alpha › Introduction', 'Alpha › Introduction', 'q', 'a', 1, 'f')", (sid,))
     run(conn)
     assert conn.execute("SELECT count(*) FROM attempts").fetchone()[0] == 1
 
