@@ -35,6 +35,7 @@ K = 6
 CITATION = re.compile(r"\[([^\[\]]+?)(?:,\s*pp?\.\s*\d+|\]\(https?://)")
 
 DEFAULT_CASES = "evals-ai-engineering-retrieval.json"
+OLD_DEFAULT_CASES = "evals.json"  # the name before 2026-12-19
 
 
 def hit_rank(paths: list[str], expected: list[str]) -> int | None:
@@ -266,7 +267,9 @@ def report_calibration(rows: list[dict]) -> None:
 def _load_cases(cases_file: str) -> list[dict] | None:
     path = DATA / cases_file
     if not path.exists():
-        print(f"no eval cases: write {path}", file=sys.stderr)
+        hint = (f" (rename {OLD_DEFAULT_CASES} to {DEFAULT_CASES})"
+                if cases_file == DEFAULT_CASES and (DATA / OLD_DEFAULT_CASES).exists() else "")
+        print(f"no eval cases: write {path}{hint}", file=sys.stderr)
         return None
     return json.loads(path.read_text())
 
