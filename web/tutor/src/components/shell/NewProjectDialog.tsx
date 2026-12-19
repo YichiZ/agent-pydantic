@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { BookOpen } from 'lucide-react'
-import { LinkInput, useLinks } from '@/components/kb/LinkInput'
+import { LinkInput, linksEnabled, useLinks } from '@/components/kb/LinkInput'
 import { PdfDrop, UploadList, usePdfUploads } from '@/components/kb/PdfUploads'
 import { Button } from '@/components/ui/button'
 import { DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -62,7 +62,7 @@ export function NewProject({ sb, usage, templates, onDone, onCancel }: {
         <DialogTitle className="font-serif text-xl">New project</DialogTitle>
         <DialogDescription>
           {created ? 'Project created. Fix or remove the sources that failed, or open it now.'
-            : 'A project keeps its own sources and chats. Add PDFs and links now or later.'}
+            : `A project keeps its own sources and chats. Add ${linksEnabled ? 'PDFs and links' : 'PDFs'} now or later.`}
         </DialogDescription>
       </DialogHeader>
       <div className="flex flex-col gap-2">
