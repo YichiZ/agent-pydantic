@@ -16,8 +16,10 @@ from urllib.parse import urlsplit
 
 import yaml
 from playwright.sync_api import Page, sync_playwright
+from playwright.sync_api import TimeoutError as PlaywrightTimeout
 
 PAUSE_S = 1.0  # between pages, to stay polite
+NAV_TIMEOUT_MS = 30_000  # per load step; a page slower than this is skipped as "timeout"
 _SIGNIN = re.compile(r"login|signin|sign-in|(^|/)(auth|oauth|authorize)($|/|[-_.])")
 
 EXTRACT_JS = r"""() => {
@@ -86,7 +88,8 @@ _LINKS_JS = "() => [...document.querySelectorAll('a[href]')].map(a => a.href)"
 @dataclass(frozen=True)
 class CaptureResult:
     saved: list[Path]  # written files, in crawl order
-    skipped: list[tuple[str, str]]  # (url, reason): "sign-in", "redirected", "HTTP <status>", "empty", "duplicate slug"
+    # (url, reason): "sign-in", "redirected", "HTTP <status>", "empty", "duplicate slug", "timeout"
+    skipped: list[tuple[str, str]]
 
 
 def _normalize(url: str) -> str:
@@ -122,8 +125,8 @@ def _ask_login() -> None:
 
 
 def _open(page: Page, url: str) -> int:
-    response = page.goto(url)
-    page.wait_for_load_state("networkidle")
+    response = page.goto(url, timeout=NAV_TIMEOUT_MS)
+    page.wait_for_load_state("networkidle", timeout=NAV_TIMEOUT_MS)
     return response.status if response else 200  # None only for same-document navigation
 
 
@@ -149,7 +152,7 @@ def capture(start_url: str, out_dir: Path, prefix: str | None, exclude: set[str]
     queue, seen = deque([start]), {start}
     with sync_playwright() as pw:
         context = pw.chromium.launch_persistent_context(
-            str(profile_dir), headless=os.environ.get("BOOK_STUDY_HEADLESS") == "1")
+            str(profile_dir), headless=os.environ.get("TUTOR_HEADLESS") == "1")
         try:
             page = context.pages[0] if context.pages else context.new_page()
             opened = 0
@@ -157,10 +160,15 @@ def capture(start_url: str, out_dir: Path, prefix: str | None, exclude: set[str]
                 url = queue.popleft()
                 if opened:
                     time.sleep(PAUSE_S)
-                status = _open(page, url)
-                if not opened and is_signin_url(page.url):
-                    wait_for_login()
+                try:
                     status = _open(page, url)
+                    if not opened and is_signin_url(page.url):
+                        wait_for_login()
+                        status = _open(page, url)
+                except PlaywrightTimeout:
+                    opened += 1
+                    skipped.append((url, "timeout"))
+                    continue
                 opened += 1
                 if is_signin_url(page.url):
                     skipped.append((url, "sign-in"))

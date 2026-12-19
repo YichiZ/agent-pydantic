@@ -1,6 +1,7 @@
 import functools
 import http.server
 import threading
+import time
 
 import pytest
 
@@ -45,6 +46,9 @@ class _Handler(http.server.SimpleHTTPRequestHandler):
             self.send_header("Location", "/elsewhere/")
             self.end_headers()
             return
+        if self.path == "/learn/widgets/slow.html":  # answers after the test's navigation timeout
+            time.sleep(4)
+            return  # the browser has given up; writing would only raise BrokenPipeError
         super().do_GET()
 
     def log_message(self, *args):
@@ -68,6 +72,7 @@ def site(tmp_path):
     (widgets / "b" / "index.html").write_text(_page("<main><p>dir b</p></main>"))
     (tmp_path / "site" / "elsewhere").mkdir()
     (tmp_path / "site" / "elsewhere" / "index.html").write_text(_page("<main><p>elsewhere</p></main>"))
+    (widgets / "s.html").write_text(_page('<main><p>s words</p><a href="slow.html">slow</a><a href="b.html">b</a></main>'))
     (widgets / "login.html").write_text(_page("<main><p>sign in</p></main>"))
     (tmp_path / "site" / "other.html").write_text(_page("<main><p>other</p></main>"))
     handler = functools.partial(_Handler, directory=str(tmp_path / "site"))
@@ -80,7 +85,7 @@ def site(tmp_path):
 
 @pytest.mark.browser
 def test_capture_local_site(site, tmp_path, monkeypatch):
-    monkeypatch.setenv("BOOK_STUDY_HEADLESS", "1")
+    monkeypatch.setenv("TUTOR_HEADLESS", "1")
     monkeypatch.setattr("agents.tutor.capture.PAUSE_S", 0)
     out = tmp_path / "out"
     result = capture(f"{site}/learn/widgets/a.html", out, None, set(), False, 50, tmp_path / "profile",
@@ -99,14 +104,14 @@ def test_capture_local_site(site, tmp_path, monkeypatch):
 
 @pytest.mark.browser
 def test_capture_single_page(site, tmp_path, monkeypatch):
-    monkeypatch.setenv("BOOK_STUDY_HEADLESS", "1")
+    monkeypatch.setenv("TUTOR_HEADLESS", "1")
     result = capture(f"{site}/learn/widgets/a.html", tmp_path / "out", None, set(), True, 50, tmp_path / "profile")
     assert len(result.saved) == 1 and result.skipped == []
 
 
 @pytest.mark.browser
 def test_capture_waits_for_login_then_skips_sign_in_page(site, tmp_path, monkeypatch):
-    monkeypatch.setenv("BOOK_STUDY_HEADLESS", "1")
+    monkeypatch.setenv("TUTOR_HEADLESS", "1")
     calls = []
     result = capture(f"{site}/learn/widgets/login.html", tmp_path / "out", None, set(), True, 50,
                      tmp_path / "profile", wait_for_login=lambda: calls.append(1))
@@ -116,7 +121,7 @@ def test_capture_waits_for_login_then_skips_sign_in_page(site, tmp_path, monkeyp
 
 @pytest.mark.browser
 def test_capture_skips_redirect_out_of_scope(site, tmp_path, monkeypatch):
-    monkeypatch.setenv("BOOK_STUDY_HEADLESS", "1")
+    monkeypatch.setenv("TUTOR_HEADLESS", "1")
     out = tmp_path / "out"
     result = capture(f"{site}/learn/widgets/r.html", out, None, set(), True, 50, tmp_path / "profile")
     assert result.saved == [] and result.skipped == [(f"{site}/learn/widgets/r.html", "redirected")]
@@ -125,7 +130,7 @@ def test_capture_skips_redirect_out_of_scope(site, tmp_path, monkeypatch):
 
 @pytest.mark.browser
 def test_capture_keeps_article_header_and_skips_duplicate_slug(site, tmp_path, monkeypatch):
-    monkeypatch.setenv("BOOK_STUDY_HEADLESS", "1")
+    monkeypatch.setenv("TUTOR_HEADLESS", "1")
     monkeypatch.setattr("agents.tutor.capture.PAUSE_S", 0)
     result = capture(f"{site}/learn/widgets/c.html", tmp_path / "out", None, set(), False, 50, tmp_path / "profile")
     assert [p.name for p in result.saved] == ["c.md", "b.md"]
@@ -133,3 +138,13 @@ def test_capture_keeps_article_header_and_skips_duplicate_slug(site, tmp_path, m
     c = result.saved[0].read_text()
     assert "title: C head\n" in c and "c words" in c and "site chrome" not in c
     assert "dir b" not in result.saved[1].read_text()
+
+
+@pytest.mark.browser
+def test_capture_skips_page_that_times_out(site, tmp_path, monkeypatch):
+    monkeypatch.setenv("TUTOR_HEADLESS", "1")
+    monkeypatch.setattr("agents.tutor.capture.PAUSE_S", 0)
+    monkeypatch.setattr("agents.tutor.capture.NAV_TIMEOUT_MS", 2000)  # networkidle alone needs 500 ms
+    result = capture(f"{site}/learn/widgets/s.html", tmp_path / "out", None, set(), False, 50, tmp_path / "profile")
+    assert [p.name for p in result.saved] == ["s.md", "b.md"]
+    assert result.skipped == [(f"{site}/learn/widgets/slow.html", "timeout")]
