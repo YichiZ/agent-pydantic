@@ -19,7 +19,8 @@ from playwright.sync_api import Page, sync_playwright
 from playwright.sync_api import TimeoutError as PlaywrightTimeout
 
 PAUSE_S = 1.0  # between pages, to stay polite
-NAV_TIMEOUT_MS = 30_000  # per load step; a page slower than this is skipped as "timeout"
+NAV_TIMEOUT_MS = 30_000  # a page whose load event takes longer is skipped as "timeout"
+IDLE_WAIT_MS = 5_000  # then wait this long, at most, for client-rendered content to settle
 _SIGNIN = re.compile(r"login|signin|sign-in|(^|/)(auth|oauth|authorize)($|/|[-_.])")
 
 EXTRACT_JS = r"""() => {
@@ -125,8 +126,11 @@ def _ask_login() -> None:
 
 
 def _open(page: Page, url: str) -> int:
-    response = page.goto(url, timeout=NAV_TIMEOUT_MS)
-    page.wait_for_load_state("networkidle", timeout=NAV_TIMEOUT_MS)
+    response = page.goto(url, timeout=NAV_TIMEOUT_MS)  # waits for the load event
+    try:  # best effort: pages with analytics or live connections never go idle
+        page.wait_for_load_state("networkidle", timeout=IDLE_WAIT_MS)
+    except PlaywrightTimeout:
+        pass
     return response.status if response else 200  # None only for same-document navigation
 
 

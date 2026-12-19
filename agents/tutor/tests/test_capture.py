@@ -74,6 +74,9 @@ def site(tmp_path):
     (tmp_path / "site" / "elsewhere" / "index.html").write_text(_page("<main><p>elsewhere</p></main>"))
     (widgets / "s.html").write_text(_page('<main><p>s words</p><a href="slow.html">slow</a><a href="b.html">b</a></main>'))
     (widgets / "login.html").write_text(_page("<main><p>sign in</p></main>"))
+    (widgets / "busy.html").write_text(_page(  # polls forever, so the network never goes idle
+        "<main><h1>Busy</h1><p>busy words</p></main><script>setInterval(() => fetch('/poll.txt'), 100)</script>"))
+    (tmp_path / "site" / "poll.txt").write_text("ok")
     (tmp_path / "site" / "other.html").write_text(_page("<main><p>other</p></main>"))
     handler = functools.partial(_Handler, directory=str(tmp_path / "site"))
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
@@ -148,3 +151,13 @@ def test_capture_skips_page_that_times_out(site, tmp_path, monkeypatch):
     result = capture(f"{site}/learn/widgets/s.html", tmp_path / "out", None, set(), False, 50, tmp_path / "profile")
     assert [p.name for p in result.saved] == ["s.md", "b.md"]
     assert result.skipped == [(f"{site}/learn/widgets/slow.html", "timeout")]
+
+
+@pytest.mark.browser
+def test_capture_saves_page_whose_network_never_goes_idle(site, tmp_path, monkeypatch):
+    monkeypatch.setenv("TUTOR_HEADLESS", "1")
+    monkeypatch.setattr("agents.tutor.capture.PAUSE_S", 0)
+    monkeypatch.setattr("agents.tutor.capture.NAV_TIMEOUT_MS", 2000)
+    result = capture(f"{site}/learn/widgets/busy.html", tmp_path / "out", None, set(), True, 50, tmp_path / "profile")
+    assert [p.name for p in result.saved] == ["busy.md"] and result.skipped == []
+    assert "busy words" in result.saved[0].read_text()
