@@ -19,6 +19,21 @@ function saveProjectId(id: string) {
   try { localStorage.setItem(PROJECT_KEY, id) } catch { /* storage blocked: the choice just isn't remembered */ }
 }
 
+// supabase-js turns the reset link into a session, emits PASSWORD_RECOVERY once and strips the link from the URL
+// (implicit `#...&type=recovery` and PKCE `?code=` alike), so a reload can't see it: this tab remembers it instead.
+const RECOVERY_KEY = 'tutor.recovering'
+
+function savedRecovering(): boolean {
+  try { return sessionStorage.getItem(RECOVERY_KEY) === '1' } catch { return false }
+}
+
+function saveRecovering(on: boolean) {
+  try {
+    if (on) sessionStorage.setItem(RECOVERY_KEY, '1')
+    else sessionStorage.removeItem(RECOVERY_KEY)
+  } catch { /* storage blocked: a reload mid-recovery lands in the app */ }
+}
+
 export default function App() {
   if (!supabase) {
     return <p className="p-4">Missing VITE_SUPABASE_URL or VITE_SUPABASE_ANON_KEY; copy .env.example to .env.local.</p>
@@ -29,12 +44,14 @@ export default function App() {
 function Authed({ sb }: { sb: SupabaseClient }) {
   const [session, setSession] = useState<Session | null | undefined>(undefined)
   // Set when the user lands from a reset email: they choose a new password before the app.
-  const [recovering, setRecovering] = useState(false)
+  const [recovering, setRecovering] = useState(savedRecovering)
+  const markRecovering = (on: boolean) => { saveRecovering(on); setRecovering(on) }
 
   useEffect(() => {
     sb.auth.getSession().then(({ data }) => setSession(data.session))
     const { data } = sb.auth.onAuthStateChange((event, s) => {
-      if (event === 'PASSWORD_RECOVERY') setRecovering(true)
+      if (event === 'PASSWORD_RECOVERY') markRecovering(true)
+      if (event === 'SIGNED_OUT') markRecovering(false)
       setSession(s)
     })
     return () => data.subscription.unsubscribe()
@@ -42,8 +59,9 @@ function Authed({ sb }: { sb: SupabaseClient }) {
 
   if (session === undefined) return null
   if (!session) return <Auth sb={sb} />
-  if (recovering) return <UpdatePasswordForm sb={sb} onDone={() => setRecovering(false)} />
-  return <Home sb={sb} session={session} />
+  if (recovering) return <UpdatePasswordForm sb={sb} onDone={() => markRecovering(false)} />
+  // Keyed by user: another account signing in (say from a second tab) must not inherit this one's state.
+  return <Home key={session.user.id} sb={sb} session={session} />
 }
 
 function Home({ sb, session }: { sb: SupabaseClient; session: Session }) {
@@ -89,10 +107,10 @@ function Home({ sb, session }: { sb: SupabaseClient; session: Session }) {
       {!error && projectId && (
         <div className="flex min-h-0 flex-1">
           <aside className="w-72 shrink-0 overflow-y-auto border-r p-3">
-            <ChatList sb={sb} projectId={projectId} selectedId={chatId} onSelect={setChatId} refreshKey={listKey} />
+            <ChatList key={projectId} sb={sb} projectId={projectId} selectedId={chatId} onSelect={setChatId} refreshKey={listKey} />
           </aside>
           <main className="flex min-w-0 flex-1 flex-col">
-            <ChatPane sb={sb} projectId={projectId} userId={session.user.id} chatId={chatId}
+            <ChatPane key={projectId} sb={sb} projectId={projectId} userId={session.user.id} chatId={chatId}
               onChatCreated={setChatId} onTurnDone={() => setListKey((k) => k + 1)} />
           </main>
         </div>

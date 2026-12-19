@@ -32,8 +32,8 @@ const markdownComponents = {
   a: (props: ComponentProps<'a'>) => <a {...props} target="_blank" rel="noreferrer" />,
 }
 
-// Drafts and in-flight sends are kept per chat, so switching chats mid-send neither shows nor loses another chat's.
-const NEW = 'new'
+// Drafts and in-flight sends are kept per chat (a new chat per project), so switching chats mid-send neither shows
+// nor loses another chat's.
 type Pending = { text: string; waking: boolean }
 const without = <T,>(rec: Record<string, T>, key: string) =>
   Object.fromEntries(Object.entries(rec).filter(([k]) => k !== key))
@@ -43,7 +43,7 @@ export function ChatPane({ sb, projectId, userId, chatId, onChatCreated, onTurnD
   const [drafts, setDrafts] = useState<Record<string, string>>({})
   const [pendings, setPendings] = useState<Record<string, Pending>>({})
   const [error, setError] = useState('')
-  const current = useRef(chatId)
+  const current = useRef<string | null | undefined>(chatId)  // undefined once unmounted: no late send lands here
   const handoff = useRef<string | null>(null)  // a new chat this pane just created: its send's error carries over
 
   useEffect(() => {
@@ -59,7 +59,9 @@ export function ChatPane({ sb, projectId, userId, chatId, onChatCreated, onTurnD
     return () => { live = false }
   }, [sb, chatId])
 
-  const key = chatId ?? NEW
+  useEffect(() => () => { current.current = undefined }, [])
+
+  const key = chatId ?? `new:${projectId}`
   const text = drafts[key] ?? ''
   const pending = pendings[key]
   const sending = pending !== undefined

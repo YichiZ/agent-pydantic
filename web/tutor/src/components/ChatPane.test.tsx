@@ -108,3 +108,32 @@ describe('ChatPane first send of a new chat', () => {
     expect(box().value).toBe('first question')
   })
 })
+
+describe('ChatPane switching projects', () => {
+  it("a new-chat draft stays with its project", async () => {
+    const view = render(<ChatPane {...props} projectId="A" chatId={null} />)
+    fireEvent.change(box(), { target: { value: 'draft for A' } })
+    view.rerender(<ChatPane {...props} projectId="B" chatId={null} />)
+    expect(box().value).toBe('')
+    view.rerender(<ChatPane {...props} projectId="A" chatId={null} />)
+    expect(box().value).toBe('draft for A')
+  })
+
+  it("a new-chat send from A that lands after the switch doesn't select A's chat in B", async () => {
+    vi.mocked(listMessages).mockResolvedValue([])
+    const send = deferred<{ chatId: string; reply: string }>()
+    vi.mocked(sendMessage).mockReturnValue(send.promise)
+    const onChatCreated = vi.fn()
+
+    const view = render(<ChatPane key="A" {...props} projectId="A" chatId={null} onChatCreated={onChatCreated} />)
+    typeAndSend('question for A')
+    expect(screen.getByText('Thinking…')).toBeTruthy()
+    view.rerender(<ChatPane key="B" {...props} projectId="B" chatId={null} onChatCreated={onChatCreated} />)
+    expect(screen.queryByText('Thinking…')).toBeNull()
+    expect(box().disabled).toBe(false)
+
+    await act(async () => send.resolve({ chatId: 'chatInA', reply: 'r' }))
+    expect(onChatCreated).not.toHaveBeenCalled()
+  })
+})
+
