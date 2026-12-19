@@ -85,9 +85,9 @@ async def search_sources(ctx: RunContext[Deps], query: str, source: str | None =
     sid = None
     if source:
         sources = _sources(conn, pid)
-        if source not in sources:
+        sid = next((i for name, i in sources.items() if name.lower() == source.lower()), None)
+        if sid is None:
             return f"No source named {source!r}. Choose one of:\n" + "\n".join(sources)
-        sid = sources[source]
     prefix = None
     if chapter:
         chapters = _chapters(conn, pid, sid)
@@ -102,23 +102,24 @@ async def search_sources(ctx: RunContext[Deps], query: str, source: str | None =
     return "\n\n".join(_format(h) for h in hits)
 
 
-def _quiz_scope(conn: psycopg.Connection, project_id: int, scope: str | None) -> str | None:
-    """pick_section's scope: a source name as "source ›", a single chapter as " › chapter ›" (matched as a
-    substring of "source › section path", so "1. X" can't match "11. X"), else the scope as given."""
+def _quiz_scope(conn: psycopg.Connection, project_id: int, scope: str | None) -> tuple[str | None, str | None]:
+    """pick_section's (scope, chapter): a source name becomes scope "source ›"; a scope naming exactly one chapter
+    becomes that chapter, matched as a whole path segment so "1. X" can't match "11. X"; else the scope as given."""
     if not scope:
-        return None
+        return None, None
     if scope.lower() in {s.lower() for s in _sources(conn, project_id)}:
-        return f"{scope}{SEP.rstrip()}"
+        return f"{scope}{SEP.rstrip()}", None
     if len(matches := _resolve_chapter(_chapters(conn, project_id), scope)) == 1:
-        return f"{SEP}{matches[0]}{SEP.rstrip()}"
-    return scope
+        return None, matches[0]
+    return scope, None
 
 
 def start_quiz(ctx: RunContext[Deps], scope: str | None = None) -> str:
     """Pick the next section to quiz (weak and unseen first), within `scope` (a source, chapter or section) if given,
     and return its passages."""
     conn, pid = ctx.deps.conn, ctx.deps.project_id
-    section = pick_section(conn, pid, _quiz_scope(conn, pid, scope), ctx.deps.rng)
+    section_scope, chapter = _quiz_scope(conn, pid, scope)
+    section = pick_section(conn, pid, section_scope, ctx.deps.rng, chapter=chapter)
     if section is None:
         return f"no section matches {scope}"
     key = (section.source_id, section.section_key)
@@ -149,7 +150,7 @@ def record_grade(ctx: RunContext[Deps], source: str, section: str, question: str
     # ponytail: two pages with the same title in one source share a section path; LIMIT 1 picks one of them.
     row = conn.execute(
         "SELECT c.source_id, c.section_key FROM chunks c JOIN sources s ON s.id = c.source_id "
-        "WHERE s.project_id = %s AND s.name = %s AND c.section_path = %s ORDER BY c.id LIMIT 1",
+        "WHERE s.project_id = %s AND lower(s.name) = lower(%s) AND c.section_path = %s ORDER BY c.id LIMIT 1",
         (ctx.deps.project_id, source, section),
     ).fetchone()
     if row is None:

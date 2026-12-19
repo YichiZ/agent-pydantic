@@ -127,6 +127,26 @@ def test_start_quiz_chapter_scope_across_sources_skips_longer_numbers(conn):
         assert "later" not in start_quiz(ctx(conn, seed), "1. Alpha")
 
 
+def test_start_quiz_chapter_scope_finds_single_level_web_page(conn):
+    add(conn, "RAG", "Invented web passage on retrieval.", None, source="Web", url="https://ex.test/rag")
+    add(conn, "11. RAG Systems › Intro", "Invented book passage on retrieval.", 4)
+    for seed in range(30):
+        out = start_quiz(ctx(conn, seed), "RAG")
+        assert out.startswith("Source: Web\nSection: RAG\n"), out
+        assert "[Web › RAG](https://ex.test/rag)" in out
+
+
+def test_source_names_match_case_insensitively(conn, monkeypatch):
+    monkeypatch.setattr(ingest, "embed_query", fake_embed)
+    add(conn, "Alpha", "Invented book gear text.", 3)
+    add(conn, "Widget Basics › Gears", "Invented web gear text.", None, source="Web", url="https://ex.test/learn/w/basics")
+    out = call_tool(conn, "search_sources", {"query": "gear", "source": "web"})
+    assert "Invented web gear text." in out and "book gear" not in out
+    out = call_tool(conn, "record_grade", {"source": "web", "section": "Widget Basics › Gears", "question": "Why?",
+                                           "user_answer": "Because.", "score": 2, "feedback": "Right."})
+    assert out == "Recorded."
+
+
 def test_search_labels_web_and_pdf(conn, monkeypatch):
     monkeypatch.setattr(ingest, "embed_query", fake_embed)
     add(conn, "Alpha", "Invented book gear text.", 3)

@@ -258,12 +258,16 @@ def _label(s: Section) -> str:
 
 
 def pick_section(conn: psycopg.Connection, project_id: int, scope: str | None,
-                 rng: random.Random) -> Section | None:
+                 rng: random.Random, chapter: str | None = None) -> Section | None:
     """Weighted pick favouring weak or unseen sections; scope matches "source › section path" by prefix, else
-    substring, case-insensitive."""
+    substring, case-insensitive. `chapter` instead keeps the sections whose path is that chapter or lies under it."""
     scores = mastery(conn, project_id)
     candidates = sorted(scores, key=lambda s: (s.source, s.section_path, s.section_key))
-    if scope:
+    if chapter:
+        ch = chapter.lower()
+        candidates = [c for c in candidates
+                      if c.section_path.lower() == ch or c.section_path.lower().startswith(f"{ch} ›")]
+    elif scope:
         s = scope.lower()
         candidates = ([c for c in candidates if _label(c).startswith(s)]
                       or [c for c in candidates if s in _label(c)])
