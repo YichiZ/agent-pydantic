@@ -74,6 +74,10 @@ def site(tmp_path):
     (tmp_path / "site" / "elsewhere" / "index.html").write_text(_page("<main><p>elsewhere</p></main>"))
     (widgets / "s.html").write_text(_page('<main><p>s words</p><a href="slow.html">slow</a><a href="b.html">b</a></main>'))
     (widgets / "login.html").write_text(_page("<main><p>sign in</p></main>"))
+    (widgets / "hi.html").write_text(_page(  # Hello Interview's layout: the lesson is div#markdown inside main
+        '<main><div>Get Premium</div><div><div id="markdown"><h1>Lesson</h1><p>lesson words</p>'
+        '<div id="quiz-lesson"><h6>Test Your Knowledge</h6><p>Question 1 of 15</p></div></div>'
+        "<div>Mark as read</div><div>Posting as Someone</div><p>a comment</p></div><footer>FAQ</footer></main>"))
     (widgets / "busy.html").write_text(_page(  # polls forever, so the network never goes idle
         "<main><h1>Busy</h1><p>busy words</p></main><script>setInterval(() => fetch('/poll.txt'), 100)</script>"))
     (tmp_path / "site" / "poll.txt").write_text("ok")
@@ -161,3 +165,14 @@ def test_capture_saves_page_whose_network_never_goes_idle(site, tmp_path, monkey
     result = capture(f"{site}/learn/widgets/busy.html", tmp_path / "out", None, set(), True, 50, tmp_path / "profile")
     assert [p.name for p in result.saved] == ["busy.md"] and result.skipped == []
     assert "busy words" in result.saved[0].read_text()
+
+
+@pytest.mark.browser
+def test_capture_keeps_only_the_lesson_body(site, tmp_path, monkeypatch):
+    monkeypatch.setenv("TUTOR_HEADLESS", "1")
+    monkeypatch.setattr("agents.tutor.capture.PAUSE_S", 0)
+    result = capture(f"{site}/learn/widgets/hi.html", tmp_path / "out", None, set(), True, 50, tmp_path / "profile")
+    text = result.saved[0].read_text()
+    assert "lesson words" in text and "# Lesson" in text
+    for noise in ("Get Premium", "Test Your Knowledge", "Question 1 of 15", "Mark as read", "Posting as", "a comment", "FAQ"):
+        assert noise not in text, noise

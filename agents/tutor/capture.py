@@ -24,9 +24,13 @@ IDLE_WAIT_MS = 5_000  # then wait this long, at most, for client-rendered conten
 _SIGNIN = re.compile(r"login|signin|sign-in|(^|/)(auth|oauth|authorize)($|/|[-_.])")
 
 EXTRACT_JS = r"""() => {
-  const root = document.querySelector("main") || document.querySelector("article") || document.body;
-  // header/footer inside main or article often hold the lesson's own h1; on body they are site chrome
-  const DROP = "nav, aside, script, style, button, noscript, svg" + (root === document.body ? ", header, footer" : "");
+  // #markdown: Hello Interview's lesson body, without its banner, comments and footer
+  const root = document.querySelector("#markdown") || document.querySelector("main") || document.querySelector("article")
+    || document.body;
+  // header/footer inside main or article often hold the lesson's own h1; on body they are site chrome.
+  // [id^="quiz-"]: Hello Interview's in-lesson quiz widget, which shows only its first question
+  const DROP = 'nav, aside, script, style, button, noscript, svg, [id^="quiz-"]'
+    + (root === document.body ? ", header, footer" : "");
   const out = [];
   const squash = s => s.replace(/\s+/g, " ").trim();
   const inline = el => {
