@@ -2,10 +2,9 @@
 
 # agent-pydantic
 
-**Real agents, real benchmarks, real receipts.**
+**Agents graded like production systems: accuracy, time and cost on every trial, with 95% intervals.**
 
-Seven AI agents built with [Pydantic AI](https://ai.pydantic.dev/). Each one is graded on accuracy, time and cost, on a public benchmark
-where one exists, and every run is written down.
+Built with [Pydantic AI](https://ai.pydantic.dev/) by [Yichi Zhang](https://github.com/YichiZ): ex-CTO FlashCut, ex-Google.
 
 [![CI](https://github.com/YichiZ/agent-pydantic/actions/workflows/ci.yml/badge.svg)](https://github.com/YichiZ/agent-pydantic/actions/workflows/ci.yml)
 ![Python 3.13](https://img.shields.io/badge/python-3.13-3776AB?logo=python&logoColor=white)
@@ -14,37 +13,73 @@ where one exists, and every run is written down.
 [![uv](https://img.shields.io/badge/packaged%20with-uv-DE5FE9)](https://docs.astral.sh/uv/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-[Agents](#the-agents) · [Scoreboard](#scoreboard) · [Quickstart](#quickstart) · [How it works](#how-every-agent-is-built) · [Add an agent](#add-an-agent)
+[Showcase](#showcase) · [Benchmarks](#benchmarks) · [Scoreboard](#scoreboard) · [Quickstart](#quickstart) · [How it works](#how-every-agent-is-built) · [Add an agent](#add-an-agent)
 
 </div>
 
 ---
 
-Most agent demos stop at "it worked once." Every agent here comes with an eval that reports three numbers for each
-trial: **accuracy**, **time** and **cost**. A change counts only if it holds up on all three, and the logs record
-the misses along with the wins.
+Two agents built to the bar of a shipped product, and the benchmark work that sets that bar. Every agent comes with an
+eval that reports three numbers for each trial: **accuracy**, **time** and **cost**, and the logs record the misses
+along with the wins.
 
-## Scoreboard
+## Showcase
+
+### 📚 Tutor: a study partner for your own books, live on the web
+
+[Live app](https://main.d1bdtuu1pmh5v9.amplifyapp.com) · [README](agents/tutor/README.md)
+
+<img src="agents/tutor/docs/chat.png" alt="A tutor answer with citation chips" width="720">
+
+- Answers only from your own PDFs and saved web pages, citing the section and page, and quizzes you on the sections
+  you know least.
+- Shipped as a product: a React app with Supabase Auth, Edge Functions, and the agent server in a Daytona sandbox.
+  The agent's database role may run a fixed set of Postgres functions and nothing else.
+- Evals: the right section in the top 6 for 19 of 20 questions (76–99%) in 0.25 s; answers right in 5 of 6 cases
+  (44–97%). These sets are small: they catch regressions, they do not prove reliability. Playwright tests cover the
+  web app.
+
+### 📥 Intake: client events in, the right client out
+
+[README](agents/intake/README.md) · [Design](agents/intake/docs/implementation-plan.md)
+
+<img src="agents/intake/docs/status-page.jpg" alt="The intake status page listing events and their tenants" width="720">
+
+- Signed phone webhooks and emails come in, every raw event is stored, and Celery workers on Redis run an agent that
+  matches each event to one of 600 look-alike clients. If two clients fit, it says so instead of guessing.
+- One job row per attempt of every task, so a stuck event shows where it got stuck.
+- Evidence: 7 service tests on real Redis, Postgres, HTTP and a Celery worker; 10 of 10 hand-checked events right
+  with the real model at 3 to 5 s each; 82/82 on a synthetic set that is now saturated.
+- Next: retries with backoff, a sweep for stuck events, and auth on the status page
+  ([status](agents/intake/README.md#status)).
+
+## Benchmarks
+
+The tutor and intake are built on one harness: typed tools, validated output, and an eval that records every trial.
+The other agents in the repo run that harness against public benchmarks and leaderboards, so its numbers can be checked against
+someone else's.
+
+### Scoreboard
 
 Every row gives the sample size, a 95% interval, and something to compare against. Intervals are a bootstrap over
 tasks for mean scores and Wilson intervals for pass rates. With 4 trials or fewer, the row gives the range of the
 trials instead. Each result links to its run log, which has the caveats in full.
 
-### Public benchmarks
+#### Public benchmarks
 
 | Agent | Benchmark | n | Result (95% interval) | Compared with | Cost | Run log |
 |---|---|---|---|---|---|---|
 | **revenuebench** | [RevBench](https://github.com/snorkel-ai/RevBench), all 36 sales tasks | 36 tasks × 1 trial | mean reward **0.69** (0.58–0.79) | Leaderboard entry for the same model: 0.75 (mean of 3 runs, max effort). Gap per task: −0.06 (−0.14 to +0.03), so **not distinguishable** at this n | $0.08 per task, notional* (leaderboard $0.38) | [runs/README.md](agents/revenuebench/evals/runs/README.md) |
-| **browser** | [BU Bench V2.1](https://github.com/browser-use/benchmark), all 200 tasks | 200 tasks × 1 trial | mean **0.38** (0.35–0.42) | No reference agent run yet. Sites blocked the browser in about half the tasks (a rough keyword match flags 109 of 200) | $0.036 per task, notional*, plus $0.022 judge | [full-benchmark.md](agents/browser/evals/runs/full-benchmark.md) |
+| **browser** | [BU Bench V2.1](https://github.com/browser-use/benchmark), all 200 tasks | 200 tasks × 1 trial | mean **0.38** (0.35–0.42) | No reference agent on these tasks yet. Bot-blocking explains little: 0.36 on the 109 tasks a keyword match flags as blocked vs. 0.41 on the rest | $0.036 per task, notional*, plus $0.022 judge | [full-benchmark.md](agents/browser/evals/runs/full-benchmark.md) |
 | **browser** | BU Bench, one task (`bu2-052`) | 4 trials per model | gpt-6.1-terra mean **0.90** (range 0.82–1.00) | Sonnet 5.5: mean 0.71 (range 0.60–0.86). Not like-for-like: 3 of the Sonnet trials ran under a lower request limit | Sonnet about 22× terra | [runs/README.md](agents/browser/evals/runs/README.md) |
 
-\* Notional: the API price of the tokens used. These runs used a Codex (ChatGPT) subscription, so this is not money
-that was spent. Judge costs were spent.
+\* Cost is the API list price of the tokens used; these runs were billed to a ChatGPT subscription. Judge costs were
+paid.
 
 Two caveats for RevBench: the 4 held-out tasks were run in this round, so later prompt changes have no unseen test
 set; and our trial used medium reasoning effort, the leaderboard's max.
 
-### Our own eval sets
+#### Our own eval sets
 
 These eval sets were written in this repo. They catch regressions; they are not comparable to anyone else's
 numbers.
@@ -52,20 +87,21 @@ numbers.
 | Agent | Eval | n | Result (95% interval) | Compared with | Run log |
 |---|---|---|---|---|---|
 | **chat_topic_clustering** | Search queries, rewritten over 4 rounds to be harder | 100 queries | **82%** found in top 10 (73–88%) | Keyword search 15% (9–23%), hybrid 67% (57–75%) on the same queries | [runs/README.md](agents/chat_topic_clustering/evals/runs/README.md) |
-| **intake** | Synthetic calls and emails, 600 look-alike clients | 82 events × 1 trial | 82/82 right tenant (96–100%) | None. **Saturated:** the run log says the set has no headroom, so it shows no regression, not that the agent is reliable | [realistic/README.md](agents/intake/evals/realistic/README.md) |
-| **tutor** | Retrieval and answers on one textbook | 20 retrieval, 6 answer cases | right section in top 6: 19/20 (76–99%); answers 5/6 (44–97%) | None. A smoke test at this size | [README.md](agents/tutor/README.md#evals) |
 
-## The agents
+<details>
+<summary>All agents in this repo</summary>
 
 | | Agent | What it does | Stack |
 |---|---|---|---|
-| 🌐 | [**browser**](agents/browser/README.md) | Chat in your terminal with an agent that browses the web in a real Chromium. | Playwright, `pydantic-ai-harness` |
-| 💼 | [**revenue**](agents/revenue/README.md) | Answers a salesperson's questions from CRM records, calls and emails. Every claim cites the records it rests on, and the agent cannot cite a record it never read. | SQLite, read-only tools |
+| 📚 | [**tutor**](agents/tutor/README.md) | A study partner for your own PDFs and saved web pages, with page-level citations, quizzes and a web app. | Supabase, React, Daytona |
+| 📥 | [**intake**](agents/intake/README.md) | Ingests phone webhooks and emails and works out which client each belongs to; says so when two fit. | Celery, Redis, Postgres, Vite |
+| 🌐 | [**browser**](agents/browser/README.md) | Browses the web in a real Chromium; run on all 200 BU Bench tasks. | Playwright, `pydantic-ai-harness` |
 | 📈 | [**revenuebench**](agents/revenuebench/README.md) | A one-tool shell agent for RevBench's 36 sales tasks, run by Harbor in Docker. | Harbor, Docker |
-| 📥 | [**intake**](agents/intake/README.md) | Ingests phone webhooks and emails, keeps every raw event, and works out which client each one belongs to. If two clients fit, it says so and does not guess. | Celery, Redis, Postgres, Vite |
-| 🧭 | [**chat_topic_clustering**](agents/chat_topic_clustering/README.md) | Embeds and clusters chat conversations, then has an LLM name each topic. Topics and semantic search are served over HTTP. | pgvector, k-means, FastAPI |
-| 📚 | [**tutor**](agents/tutor/README.md) | A study partner for your own PDFs and saved web pages. It answers with page-level citations, quizzes you on your weakest sections, and has a web app. | Supabase, React, Daytona |
-| 🗄️ | [collections](agents/archive/collections/README.md) *(archived)* | An accounts-receivable agent that sends reminders, applies cash and handles disputes, with an event-driven eval set. | Pydantic Evals |
+| 💼 | [**revenue**](agents/revenue/README.md) | Answers a salesperson's questions from CRM records; every claim cites a record the agent read. | SQLite, read-only tools |
+| 🧭 | [**chat_topic_clustering**](agents/chat_topic_clustering/README.md) | Clusters chat conversations into named topics, with semantic search over HTTP. | pgvector, k-means, FastAPI |
+| 🗄️ | [collections](agents/archive/collections/README.md) *(archived)* | An accounts-receivable agent with an event-driven eval set. | Pydantic Evals |
+
+</details>
 
 ## Quickstart
 
@@ -79,14 +115,16 @@ uv run python -m agents            # list the agents
 uv run python -m agents browser    # chat with the browser agent
 ```
 
-For live runs, either log in with the [Codex CLI](https://github.com/openai/codex) (the default model for most agents
-runs on a ChatGPT subscription) or put an API key in `.env`:
+For live runs, put an API key in `.env`:
 
 ```bash
 cp .env.example .env               # then add ANTHROPIC_API_KEY and/or OPENAI_API_KEY
 uv run python -m agents browser --model sonnet-5.5
 uv run python -m agents revenue chat --as <user>
 ```
+
+Or log in with the [Codex CLI](https://github.com/openai/codex): the default model for most agents runs on a ChatGPT
+subscription.
 
 Each agent's README covers its own data, services and eval commands.
 
@@ -150,4 +188,4 @@ supabase/functions/    # Edge Functions for the tutor web app
 
 ## License
 
-[MIT](LICENSE). If this is useful to you, a ⭐ helps other people find it.
+[MIT](LICENSE).
