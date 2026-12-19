@@ -120,36 +120,49 @@ server.
    `VITE_SUPABASE_ANON_KEY` (see `.env.example`).
 
 Sign-ups are open: anyone who reaches the app can create an account, confirm it by email and reset a forgotten
-password. In Supabase → Authentication → URL Configuration, set the Site URL and add redirect URLs for each origin
-the app runs on (`http://localhost:5173` now, the Amplify origin later) so confirmation and reset links come back to
-the app. Supabase's built-in email sender only sends a few emails an hour; connect your own SMTP provider for real
-use.
+password. The app asks Supabase to send those links back to its own origin, so every origin it runs on must be an
+allowed redirect URL (see Deploy, step 4). Supabase's built-in email sender only sends a few emails an hour; connect
+your own SMTP provider for real use.
 
 ### Deploy
 
-After the branch is merged to `main` (the sandbox clones it from GitHub):
+After the code is merged to `main` (the sandbox clones it from GitHub). Keep the server's deploy-only values
+(`TUTOR_SECRET`, `TUTOR_CHAT_MODEL`, optionally `TUTOR_DAILY_LIMIT`) in their own env file rather than the main
+`.env`, so the CLI keeps chatting on Codex. Make the secret with `openssl rand -hex 32`.
 
-1. **Agent server on Daytona.** With `DAYTONA_API_KEY` plus the four server variables (and optionally
-   `TUTOR_DAILY_LIMIT`) in the main checkout's `.env`:
-   `uv run --group deploy --env-file <main checkout>/.env python -m agents.tutor.deploy.daytona create`.
-   `TUTOR_CHAT_MODEL` must be an `openai:` model such as `openai:gpt-6.1-terra` (the sandbox has no Codex login, so
-   `create` refuses `openai-codex:`); the deployed chat is billed to `OPENAI_API_KEY` (see Cost). It builds an
-   image with the repo at `main`'s current commit (`--branch` picks another), starts a private sandbox that stops
-   after 15 idle minutes, waits for `/health` and prints `DAYTONA_SANDBOX_ID=…`. The server is the image's entrypoint,
-   so it comes back when the sandbox restarts. `status|start|stop|delete [ID]` manage it. New code needs a new
-   `create` (then `delete` the old sandbox and update the secret below).
-2. **Edge Functions.** `supabase secrets set --project-ref <ref> DAYTONA_API_KEY=… DAYTONA_SANDBOX_ID=…
-   TUTOR_SECRET=… ALLOWED_ORIGIN=https://main.<app id>.amplifyapp.com` (`TUTOR_SECRET` the same value as the
-   server's; `ALLOWED_ORIGIN` the Amplify origin, no trailing slash), then
-   `supabase functions deploy tutor-turn tutor-wake --project-ref <ref>`.
+1. **Agent server on Daytona.**
+   `uv run --group deploy --env-file <main checkout>/.env --env-file <prod.env> python -m agents.tutor.deploy.daytona create`
+   (the main `.env` gives `DAYTONA_API_KEY`, `OPENAI_API_KEY` and `DATABASE_URL`). `TUTOR_CHAT_MODEL` must be an
+   `openai:` model such as `openai:gpt-6.1-terra`: the sandbox has no Codex login, so `create` refuses
+   `openai-codex:`, and the deployed chat is billed to `OPENAI_API_KEY` (see Cost). It builds an image with the repo
+   at `main`'s current commit (`--branch` picks another), starts a private sandbox in Daytona's US region that stops
+   after 15 idle minutes, waits for `/health` and prints `DAYTONA_SANDBOX_ID=…`. The first build takes a few minutes.
+   The server is the image's entrypoint, so it comes back on every start: a stopped sandbox answered `/health` 4 s
+   after `start` (measured 2026-12-19). `status|start|stop|delete [ID]` manage it. New code needs a new `create`;
+   then update the `DAYTONA_SANDBOX_ID` secret below and `delete` the old sandbox.
+2. **Edge Functions.** Put `DAYTONA_API_KEY`, `DAYTONA_SANDBOX_ID`, `TUTOR_SECRET` (the server's value) and
+   `ALLOWED_ORIGIN` (the Amplify origin, `https://main.<app id>.amplifyapp.com`, no trailing slash) in a file, then
+   `supabase secrets set --project-ref <ref> --env-file <file>` and
+   `supabase functions deploy tutor-turn tutor-wake --project-ref <ref>`. Passing a file keeps the values out of your
+   shell history. Supabase provides `SUPABASE_URL` and `SUPABASE_ANON_KEY` to functions itself.
 3. **Web app on AWS Amplify Hosting.** Create an app from GitHub `YichiZ/agent-pydantic`, branch `main`, tick "My app
-   is a monorepo" with root `web/tutor`; the build spec is `amplify.yml` at the repo root. Environment variables:
-   `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` (read at build time; redeploy after changing them). Under Rewrites and
-   redirects add the single-page-app rule: source
-   `</^[^.]+$|\.(?!(css|gif|ico|jpg|js|png|txt|svg|woff|woff2|ttf|map|json|webp)$)([^.]+$)/>`, target `/index.html`,
-   type `200 (Rewrite)`.
-4. **Supabase Auth.** In Authentication → URL Configuration, set the Site URL to the Amplify origin and add it to the
-   redirect URLs, so confirmation and reset emails land on the deployed app.
+   is a monorepo" with root `web/tutor`; the build spec is `amplify.yml` at the repo root (it pins Node 22, which Vite
+   needs). Under Advanced settings add `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`; Amplify adds
+   `AMPLIFY_MONOREPO_APP_ROOT` itself. These are read at build time, so redeploy after changing them. Every push to
+   `main` rebuilds the site. No rewrite rule is needed: the app has no page routes, everything is served from `/`.
+4. **Supabase Auth.** In Authentication → URL Configuration, set the Site URL to the Amplify origin and add the redirect
+   URLs `https://main.<app id>.amplifyapp.com/**` and `http://localhost:5173/**` (local dev). Without them,
+   confirmation and reset emails fall back to the default `http://localhost:3000`.
+
+**Checking a deploy.**
+
+- CORS: a preflight must echo only the Amplify origin.
+  `curl -si -X OPTIONS https://<ref>.supabase.co/functions/v1/tutor-turn -H 'Origin: https://main.<app id>.amplifyapp.com' -H 'Access-Control-Request-Method: POST'`
+  shows `access-control-allow-origin: https://main.<app id>.amplifyapp.com`; any other `Origin` gets the same value
+  back, so other sites' browsers refuse the reply.
+- Sleep and wake: run the deploy script's `stop`, then send a message on the site. While stopped, Daytona's proxy answers
+  `400 SANDBOX_NOT_RUNNING`; `tutor-turn` reports that as asleep, the browser calls `tutor-wake` and resends once.
+- The site: open the Amplify origin, sign in, ask a question, and check the reply cites its source.
 
 ## What you can ask
 
@@ -198,7 +211,9 @@ part.
 - Chat and grading, locally: on your Codex subscription, no API charge.
 - Chat and grading in the deployed sandbox: on `OPENAI_API_KEY` (`openai:gpt-6.1-terra`, about $1 per million input
   and $5 per million output tokens). A turn is usually a few thousand input tokens, so well under a cent.
-  The server caps the whole site at `TUTOR_DAILY_LIMIT` answered turns per UTC day (default 1000).
+  The server caps the whole site at `TUTOR_DAILY_LIMIT` answered turns per UTC day (default 1000), which bounds the
+  deployed chat at roughly $5 a day.
+- Daytona: a sandbox costs compute only while it runs (it stops after 15 idle minutes) and disk while stopped.
 
 ## Evals
 
