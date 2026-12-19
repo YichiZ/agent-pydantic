@@ -180,15 +180,10 @@ def test_ten_pending_sources_at_most_and_stuck_ones_expire(conn):
     assert source_row(conn, ids[0])["meta"] == {"error": "stuck"} and source_row(conn, ids[0])["byte_size"] == 0
 
 
-def test_insert_only_into_own_project_and_only_pending_pdfs(conn):
+def test_insert_only_into_own_project_and_only_pending_sources(conn):
     a, b = user(conn, "a@test"), user(conn, "b@test")
     with pytest.raises(psycopg.errors.InsufficientPrivilege):
         add_pdf(conn, b, project(conn, "A's", "a@test"))
-    with pytest.raises(psycopg.errors.InsufficientPrivilege):  # links come in step 6
-        with conn.transaction():
-            as_user(conn, a)
-            conn.execute("INSERT INTO sources (project_id, name, kind, origin) VALUES (%s, 'x', 'web', 'https://x')",
-                         (project(conn, "A's", "a@test"),))
     with pytest.raises(psycopg.errors.InsufficientPrivilege):  # status is the server's
         with conn.transaction():
             as_user(conn, a)

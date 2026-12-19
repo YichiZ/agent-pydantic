@@ -18,7 +18,11 @@ const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 
 /** A fake Supabase + agent: `rows` are what RLS lets the caller read, `files` what Storage has (name → size). */
-function backend(rows: { id: string; kind: string; status: string }[], files: Record<string, number>, agent = 202) {
+function backend(
+  rows: { id: string; kind: string; status: string; origin?: string }[],
+  files: Record<string, number>,
+  agent = 202,
+) {
   const calls: Call[] = [];
   const fetch = (input: string | URL | Request, init?: RequestInit) => {
     const url = String(input);
@@ -29,6 +33,8 @@ function backend(rows: { id: string; kind: string; status: string }[], files: Re
       const hits = Object.entries(files).filter(([name]) => name.includes(body!.search as string));
       return Promise.resolve(json(200, hits.map(([name, size]) => ({ name, metadata: { size } }))));
     }
+    const put = url.match(/\/storage\/v1\/object\/upload\/sign\/kb-files\/(.+)$/);
+    if (put) return Promise.resolve(json(200, { url: `/object/upload/sign/kb-files/${put[1]}?token=u` }));
     const sign = url.match(/\/storage\/v1\/object\/sign\/kb-files\/(.+)$/);
     if (sign) return Promise.resolve(json(200, { signedURL: `/object/sign/kb-files/${sign[1]}?token=t` }));
     if (url.endsWith("/health")) return Promise.resolve(json(200, { ok: true }));
@@ -90,7 +96,34 @@ Deno.test("index: own pending PDFs get signed URLs and real sizes; the agent get
   assertEquals(text.includes("service") || text.includes("user-jwt"), false);
 });
 
-Deno.test("index: someone else's, busy, link and fileless sources are skipped with a reason", async () => {
+Deno.test("index: own links (pending, failed or ready: Refresh) get a signed upload URL for {uid}/{id}.md", async () => {
+  const { deps, calls } = backend([
+    { id: S1, kind: "web", status: "pending", origin: "https://example.com/a" },
+    { id: S2, kind: "web", status: "ready", origin: "https://example.com/b" },
+    { id: S3, kind: "web", status: "indexing", origin: "https://example.com/c" },
+  ], {});
+  const res = await handleIndex(post({ source_ids: [S1, S2, S3] }), deps);
+  assertEquals(await res.json(), { queued: [S1, S2], skipped: [{ id: S3, reason: REASONS.busy }] });
+  assertEquals(calls[0].url.includes("select=id,kind,status,origin"), true);
+  const signs = calls.filter((c) => c.url.includes("/upload/sign/"));
+  assertEquals(signs.map((c) => [c.url, c.headers.get("x-upsert"), c.headers.get("authorization")]), [
+    [`https://ref.supabase.co/storage/v1/object/upload/sign/kb-files/${UID}/${S1}.md`, "true", "Bearer service"],
+    [`https://ref.supabase.co/storage/v1/object/upload/sign/kb-files/${UID}/${S2}.md`, "true", "Bearer service"],
+  ]);
+  const agent = calls.find((c) => c.url === "http://agent:8000/index")!;
+  assertEquals(agent.body, {
+    user_id: UID,
+    sources: [S1, S2].map((id, i) => ({
+      id,
+      kind: "web",
+      origin: `https://example.com/${"ab"[i]}`,
+      put_url: `https://ref.supabase.co/storage/v1/object/upload/sign/kb-files/${UID}/${id}.md?token=u`,
+    })),
+  });
+  assertEquals(JSON.stringify(agent).includes("service"), false);
+});
+
+Deno.test("index: someone else's, busy and fileless sources are skipped with a reason", async () => {
   const { deps, calls } = backend([
     { id: S1, kind: "pdf", status: "ready" },
     { id: S2, kind: "pdf", status: "pending" },

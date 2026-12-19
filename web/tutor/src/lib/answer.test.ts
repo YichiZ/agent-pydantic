@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { CITE_HREF, citeLabel, linkBareCitations, parseGrade } from './answer'
+import { CITE_HREF, citeLabel, isCitation, linkBareCitations, parseGrade } from './answer'
 
 describe('linkBareCitations', () => {
   it('links bare PDF citations', () => {
@@ -12,6 +12,9 @@ describe('linkBareCitations', () => {
   it('leaves web citations, plain brackets and reference links alone', () => {
     const web = '[Site › Page › 2) Actions](https://example.com/a)'
     expect(linkBareCitations(web)).toBe(web)
+    const link = '[Caching Guide › Eviction](https://x.org/a%20%281%29)'  // a user link's passage (step 6)
+    expect(linkBareCitations(link)).toBe(link)
+    expect(isCitation('Caching Guide › Caching Guide')).toBe(true)
     expect(linkBareCitations('an array [0, 1] here')).toBe('an array [0, 1] here')
     expect(linkBareCitations('[A › B, p. 1][C › D, p. 2]')).toBe('[A › B, p. 1](#cite)[C › D, p. 2](#cite)')
     expect(linkBareCitations('`x = [a › b]` and\n```\ny = [c › d]\n```')).toBe('`x = [a › b]` and\n```\ny = [c › d]\n```')

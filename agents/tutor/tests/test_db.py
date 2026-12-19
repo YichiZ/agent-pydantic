@@ -200,6 +200,7 @@ INTERNAL_FUNCTIONS = ("allowance", "allowed_templates", "capacity_paused", "copy
 FUNCTIONS += ("claim_source", "commit_source_index", "fail_source", "reserve_source_bytes", "set_starter_prompts",
               "stage_source_chunks")
 BROWSER_FUNCTIONS += ("create_project",)
+FUNCTIONS += ("record_snapshot",)  # step 6: links
 INTERNAL_FUNCTIONS += ("can_add_source", "expire_pending", "leased_source", "mb_left", "source_from_browser")
 BEGIN = "SELECT tutor.begin_turn(gen_random_uuid(), NULL, '{}')"
 

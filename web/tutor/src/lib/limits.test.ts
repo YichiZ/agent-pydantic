@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  filesLeft, kbLeft, limitMessage, mb, messagesLeft, parseLimit, parseUsage, projectsLeft, resetDate,
+  filesLeft, kbLeft, limitMessage, mb, messagesLeft, parseLimit, parseUsage, projectsLeft, resetDate, size,
 } from './limits'
 
 const MAX = 26_214_400
@@ -23,6 +23,14 @@ describe('left wording', () => {
     expect(mb(0)).toBe('0')
     expect(kbLeft({ used: 12.4 * 1_048_576, max: MAX })).toBe('12.6 of 25 MB left')
   })
+})
+
+it('size shows a small file in KB and a large one in MB', () => {
+  expect(size(2048)).toBe('2 KB')
+  expect(size(10)).toBe('1 KB')
+  expect(size(0)).toBe('0 KB')
+  expect(size(1_048_575)).toBe('1 MB')
+  expect(size(1.44 * 1_048_576)).toBe('1.4 MB')
 })
 
 describe('resetDate', () => {

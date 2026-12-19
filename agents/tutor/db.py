@@ -149,7 +149,10 @@ WHERE ((m.msg->>'kind' = 'request' AND p.part->>'part_kind' = 'user-prompt')
 -- drops every function on each run, and a policy would pin the one it calls. Trigger functions it leaves alone.
 -- For a browser insert: the caller's own project, the limits (can_add_source, which raises the reason), a name made
 -- unique in the project ("paper (2).pdf"), and origin set to the Storage path {uid}/{id}.pdf, so nothing the browser
--- sends picks a path. A rename is trimmed and checked. The agent and the CLI insert as the owner: not checked here.
+-- sends picks a path. A link (step 6) keeps its URL as origin, https only, no user name or password, at most 2,048
+-- characters, and declares no file size (its snapshot's is set when it's fetched). Its snapshot's Storage path is
+-- the rule {uid}/{id}.md, never stored. A rename is trimmed and checked. The agent and the CLI insert as the owner:
+-- not checked here.
 CREATE OR REPLACE FUNCTION source_from_browser() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = tutor, extensions, public, pg_temp AS $$
 DECLARE uid uuid := auth.uid(); base text; n int := 1;
@@ -161,6 +164,13 @@ BEGIN
   IF TG_OP = 'UPDATE' THEN RETURN NEW; END IF;
   IF uid IS NULL OR NOT EXISTS (SELECT FROM projects p WHERE p.id = NEW.project_id AND p.user_id = uid) THEN
     RAISE EXCEPTION 'not one of your projects' USING ERRCODE = 'insufficient_privilege';
+  END IF;
+  IF NEW.kind = 'web' THEN
+    NEW.origin := btrim(NEW.origin);
+    NEW.byte_size := 0;
+    IF char_length(NEW.origin) > 2048 OR NEW.origin !~ '^https://[^/?#@[:space:]]+([/?#][^[:space:]]*)?$' THEN
+      RAISE EXCEPTION 'Only https:// links can be added.' USING ERRCODE = 'check_violation';
+    END IF;
   END IF;
   PERFORM can_add_source(uid, NEW.byte_size);
   base := NEW.name;
@@ -222,13 +232,13 @@ DROP POLICY IF EXISTS chats_delete ON chats;
 CREATE POLICY chats_delete ON chats FOR DELETE TO authenticated USING (user_id = auth.uid());
 DROP POLICY IF EXISTS attempts_select ON attempts;
 CREATE POLICY attempts_select ON attempts FOR SELECT TO authenticated USING (user_id = auth.uid());
--- Step 5: the user's own PDFs in their own projects. Insert names five columns (status, path, sizes in the database
+-- Step 5: the user's own PDFs (and links, step 6) in their own projects. Insert names five columns (status, path, sizes in the database
 -- and the lease are the server's); the trigger above checks limits and sets the path. Starter rows are hidden with
 -- hide_source, never renamed or deleted.
 GRANT INSERT (project_id, name, kind, origin, byte_size), UPDATE (name), DELETE ON sources TO authenticated;
 DROP POLICY IF EXISTS sources_insert ON sources;
 CREATE POLICY sources_insert ON sources FOR INSERT TO authenticated
-  WITH CHECK (kind = 'pdf' AND status = 'pending' AND template_source_id IS NULL
+  WITH CHECK (kind IN ('pdf', 'web') AND status = 'pending' AND template_source_id IS NULL
               AND EXISTS (SELECT FROM projects p WHERE p.id = sources.project_id AND p.user_id = auth.uid()));
 DROP POLICY IF EXISTS sources_update ON sources;
 CREATE POLICY sources_update ON sources FOR UPDATE TO authenticated

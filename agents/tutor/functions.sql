@@ -6,7 +6,9 @@
 -- SECURITY DEFINER: they run as their owner (the migrating role), so tutor_agent has no table grants at all. Each
 -- chat or attempt function takes the user's id (`uid`) and filters on it. The browser's functions (bottom) take the
 -- user from the JWT (auth.uid()), never an argument.
--- Searchable sources: status 'ready' and not hidden, and only their current version of chunks (§4.3).
+-- Searchable sources: status 'ready' and not hidden, and only their current version of chunks (§4.3). A link that
+-- has been indexed before (meta.indexed_at) stays searchable at its current version while a Refresh runs or after
+-- one fails: the new version only replaces it at commit (§5.5).
 -- search_path ends in pg_temp so a session's temp tables can't shadow ours (Postgres docs, SECURITY DEFINER).
 -- Parameter names are the REST API's argument names. In a SQL function a column wins over a parameter of the same
 -- name, so parameters are named unlike any column, or written function.parameter where they share one.
@@ -29,11 +31,13 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = tutor, extensions, public
   SELECT jsonb_build_object(
     'sources', (SELECT coalesce(jsonb_agg(jsonb_build_array(s.name, s.id, s.meta->>'collection') ORDER BY s.name),
                                 '[]')
-                FROM sources s WHERE s.project_id = project AND s.status = 'ready' AND s.hidden_at IS NULL),
+                FROM sources s WHERE s.project_id = project AND (s.status = 'ready' OR s.meta ? 'indexed_at')
+                  AND s.hidden_at IS NULL),
     'chapters', (SELECT coalesce(jsonb_agg(jsonb_build_array(x.source_id, x.chapter) ORDER BY x.chapter), '[]')
                  FROM (SELECT DISTINCT c.source_id, c.chapter
                        FROM chunks c JOIN sources s ON s.id = c.source_id AND c.version = s.version
-                       WHERE s.project_id = project AND s.status = 'ready' AND s.hidden_at IS NULL) x))
+                       WHERE s.project_id = project AND (s.status = 'ready' OR s.meta ? 'indexed_at')
+                         AND s.hidden_at IS NULL) x))
 $$;
 
 -- The project's searchable chunks (optionally of some sources, optionally under a section path prefix) ranked two
@@ -48,7 +52,7 @@ RETURNS TABLE (leg int, rnk int, id uuid, node_path text, section_path text, pag
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = tutor, extensions, public, pg_temp AS $$
   WITH pool AS (
     SELECT c.id, c.embedding, c.tsv FROM chunks c JOIN sources s ON s.id = c.source_id AND c.version = s.version
-    WHERE s.project_id = project AND s.status = 'ready' AND s.hidden_at IS NULL
+    WHERE s.project_id = project AND (s.status = 'ready' OR s.meta ? 'indexed_at') AND s.hidden_at IS NULL
       AND (srcs IS NULL OR c.source_id = ANY (srcs))
       AND (prefix IS NULL OR starts_with(c.section_path, prefix))
   ), by_vector AS (
@@ -79,7 +83,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = tutor, extensions, public
   FROM (SELECT DISTINCT c.source_id, s.name AS source, c.section_key, c.section_path
         FROM chunks c JOIN sources s ON s.id = c.source_id AND c.version = s.version
                       JOIN projects p ON p.id = s.project_id AND p.user_id = uid
-        WHERE s.project_id = project AND s.status = 'ready' AND s.hidden_at IS NULL) x
+        WHERE s.project_id = project AND (s.status = 'ready' OR s.meta ? 'indexed_at') AND s.hidden_at IS NULL) x
 $$;
 
 -- {"chunks": [[node_path, section_path, page_start, page_end, text, url]] in reading order, "recent": the user's last
@@ -91,7 +95,8 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = tutor, extensions, public
                                                            c.text, c.url) ORDER BY c.ord), '[]')
                FROM chunks c JOIN sources s ON s.id = c.source_id AND c.version = s.version
                              JOIN projects p ON p.id = s.project_id AND p.user_id = uid
-               WHERE c.source_id = src AND c.section_key = section AND s.status = 'ready' AND s.hidden_at IS NULL),
+               WHERE c.source_id = src AND c.section_key = section AND (s.status = 'ready' OR s.meta ? 'indexed_at')
+                 AND s.hidden_at IS NULL),
     'recent', (SELECT coalesce(jsonb_agg(r.question ORDER BY r.asked_at DESC), '[]')
                FROM (SELECT a.question, a.asked_at FROM attempts a
                      WHERE a.user_id = uid AND a.source_id = src AND a.section_key = section
@@ -104,7 +109,7 @@ CREATE FUNCTION tutor.section_ref(project uuid, source_name text, path text)
 RETURNS TABLE (source_id uuid, section_key text)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = tutor, extensions, public, pg_temp AS $$
   SELECT c.source_id, c.section_key FROM chunks c JOIN sources s ON s.id = c.source_id AND c.version = s.version
-  WHERE s.project_id = project AND s.status = 'ready' AND s.hidden_at IS NULL
+  WHERE s.project_id = project AND (s.status = 'ready' OR s.meta ? 'indexed_at') AND s.hidden_at IS NULL
     AND lower(s.name) = lower(source_name) AND c.section_path = path
   ORDER BY c.ord LIMIT 1
 $$;
@@ -552,8 +557,8 @@ BEGIN
 END $$;
 
 -- The indexing job's claim on one of the user's own sources (§5.4): {"claimed": true, "lease", "project_id", "name",
--- "kind"} when it is pending, failed (Retry) or stale (indexing for over 5 minutes); {"claimed": false} when another
--- job holds it or it is ready; {"claimed": false, "error": "no_storage"} (and the source failed) when its real file
+-- "kind"} when it is pending, failed (Retry), a ready link (Refresh, step 6) or stale (indexing for over 5 minutes);
+-- {"claimed": false} when another job holds it or it is a ready PDF; {"claimed": false, "error": "no_storage"} (and the source failed) when its real file
 -- size, which replaces the declared one, no longer fits; NULL if missing or someone else's. An abandoned job's partial
 -- passages go. `lease` must be presented by every later call, so a job that was taken over can't write.
 CREATE FUNCTION tutor.claim_source(source uuid, uid uuid, real_size bigint DEFAULT NULL) RETURNS jsonb
@@ -565,7 +570,7 @@ BEGIN
   SELECT s.* INTO src FROM sources s JOIN projects p ON p.id = s.project_id
   WHERE s.id = source AND p.user_id = uid AND s.template_source_id IS NULL FOR UPDATE OF s;
   IF NOT FOUND THEN RETURN NULL; END IF;
-  IF NOT (src.status IN ('pending', 'failed')
+  IF NOT (src.status IN ('pending', 'failed') OR (src.status = 'ready' AND src.kind = 'web')
           OR (src.status = 'indexing' AND src.job_started_at < now() - interval '5 minutes')) THEN
     RETURN '{"claimed": false}'::jsonb;
   END IF;
@@ -665,6 +670,39 @@ BEGIN
   WHERE s.id = source;
 END $$;
 
+-- --- Links (step 6, §5.3) ---
+
+-- Whether the link's snapshot fits the user's file storage (§4.5.1 rule 3: checked after fetching, before upload),
+-- under the per-user lock. Fits: byte_size becomes the snapshot's size and, on the link's first index, the source is
+-- named after the page title (trimmed to 200 characters, de-duplicated in the project like a browser insert); a
+-- Refresh keeps the name. Doesn't fit: the source fails as no_storage (false).
+CREATE FUNCTION tutor.record_snapshot(source uuid, lease timestamptz, size bigint, page_title text) RETURNS boolean
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = tutor, extensions, public, pg_temp AS $$
+DECLARE uid uuid; src sources; files bigint; base text := left(btrim(coalesce(page_title, '')), 200);
+  new_name text; n int := 1;
+BEGIN
+  SELECT p.user_id INTO uid FROM sources s JOIN projects p ON p.id = s.project_id WHERE s.id = source;
+  PERFORM pg_advisory_xact_lock(hashtextextended(uid::text, 0));
+  src := leased_source(source, lease);
+  SELECT coalesce(sum(s.byte_size), 0) INTO files FROM sources s JOIN projects p ON p.id = s.project_id
+  WHERE p.user_id = uid AND s.template_source_id IS NULL AND s.id <> source;
+  IF size < 0 OR files + size > limit_value('free', 'file_bytes') THEN
+    PERFORM fail_source(source, lease, 'no_storage');
+    RETURN false;
+  END IF;
+  new_name := src.name;
+  IF base <> '' AND NOT src.meta ? 'indexed_at' THEN
+    new_name := base;
+    WHILE EXISTS (SELECT FROM sources s WHERE s.project_id = src.project_id AND lower(s.name) = lower(new_name)
+                    AND s.id <> source) LOOP
+      n := n + 1;
+      new_name := left(base, 190) || ' (' || n || ')';
+    END LOOP;
+  END IF;
+  UPDATE sources s SET byte_size = size, name = new_name WHERE s.id = source;
+  RETURN true;
+END $$;
+
 -- Nothing: replaces a user project's two starter prompts (§5.6); the agent validates them first.
 CREATE FUNCTION tutor.set_starter_prompts(project uuid, prompts jsonb) RETURNS void
 LANGUAGE sql SECURITY DEFINER SET search_path = tutor, extensions, public, pg_temp AS $$
@@ -725,3 +763,4 @@ GRANT EXECUTE ON FUNCTION tutor.stage_source_chunks TO tutor_agent;
 GRANT EXECUTE ON FUNCTION tutor.commit_source_index TO tutor_agent;
 GRANT EXECUTE ON FUNCTION tutor.fail_source TO tutor_agent;
 GRANT EXECUTE ON FUNCTION tutor.set_starter_prompts TO tutor_agent;
+GRANT EXECUTE ON FUNCTION tutor.record_snapshot TO tutor_agent;

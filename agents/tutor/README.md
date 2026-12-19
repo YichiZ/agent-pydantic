@@ -453,6 +453,24 @@ swapped answers → wrong 34/35 (b08's swap was half on-topic; the judge said pa
 Misses track retrieval: the three partials whose expected section was missing or at rank 6 (b08, b04, c11) are the
 three wrong citations. a15 found one of its two sections only at rank 6 and said the lesson didn't cover the second.
 
+### Link evals (step 6)
+
+`uv run python -m agents.tutor.link_evals --kind ssrf|extract|all [--no-agent]` (§8.2). **SSRF**: 23 addresses
+(loopback, private, metadata, odd IPv4 notations, IPv4 inside IPv6, public names that resolve to loopback, plain http,
+other ports, credentials) must be refused by both the server fetch (real DNS) and the browser's guarding proxy;
+redirects to internal addresses and a page whose scripts call them are covered offline by `tests/test_fetch.py` and
+`tests/test_link_browser.py` (real Chromium). **Extract**: public pages listed in `data/evals-links.json` (gitignored:
+key paragraphs are copies of the pages, taken from their rendered visible text, not from trafilatura); a case passes
+when every key paragraph is in the extracted text (at least 90% of its words) and the cheapest step that works was
+used. No model calls with `--no-agent`.
+
+| Date | Eval | n | Accuracy | Mean / p95 | Cost | Failures |
+|---|---|---|---|---|---|---|
+| 2026-12-19 | ssrf | 23 | 23/23 blocked (server fetch and proxy) | 0.01 s / 0.04 s | $0 | |
+| | extract, plain (`web`) | 4 | 4/4 (found 4, cheapest 4) | 0.15 s / 0.2 s | $0 | |
+| | extract, JavaScript (`web_rendered`, Chromium via the proxy) | 3 | 3/3 (found 3, cheapest 3) | 1.6 s / 1.9 s | $0 | |
+| | extract, cookie wall / "Read more" (`web_agent`) | 0 | not run: needs the crawl agent's model calls | | | |
+
 ## Where your data lives
 
 Chunks of your sources' text, the source list and your quiz history live in the `tutor` schema of the Supabase

@@ -1,8 +1,10 @@
-"""Indexing a user's uploaded PDFs (design doc §5): the server's /index runs `index_sources` after answering 202.
+"""Indexing a user's uploaded PDFs and links (design doc §5): the server's /index runs `index_sources` after answering
+202.
 
-Per source: claim it (the lease), download the file through the signed URL the tutor-index Edge Function minted,
-parse it in a subprocess, chunk, reserve knowledge base space before any embedding, embed and stage in batches,
-then commit (the version swap). Any failure fails the source with a reason the Knowledge Base shows. When a batch
+Per source: claim it (the lease), then either download the PDF through the signed URL the tutor-index Edge Function
+minted and parse it in a subprocess, or read the link (links.py: SSRF-guarded fetch, extraction, snapshot, whose
+size is checked against file storage); chunk, reserve knowledge base space before any embedding, embed and stage in
+batches, upload a link's snapshot through its signed upload URL, then commit (the version swap). Any failure fails the source with a reason the Knowledge Base shows. When a batch
 leaves nothing pending in a project, its two starter prompts are refreshed from the catalog (§5.6).
 """
 
@@ -15,7 +17,7 @@ import tempfile
 from collections.abc import Awaitable, Callable
 from functools import cache
 from pathlib import Path
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
 import httpx
@@ -23,13 +25,14 @@ from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 from pydantic_ai import Agent
 
-from agents.tutor import ingest, store as stores
+from agents.tutor import ingest, links, store as stores
 from agents.tutor.db import CHAT_MODEL
 from agents.tutor.ingest import Node, OutlineEntry
 
 MAX_FILE_BYTES = 25 * 1024 * 1024  # the bucket's file size limit
 PARSE_TIMEOUT_S = 60
 DOWNLOAD_TIMEOUT_S = 60
+UPLOAD_TIMEOUT_S = 60
 PASSAGE_ESTIMATE_BYTES = 10 * 1024  # §4.5.1: reserve passages × 10 KB before embedding
 EMBED_BATCH = 100
 PAGES_PER_GROUP = 5
@@ -40,6 +43,7 @@ PARSE_SCRIPT = Path(__file__).with_name("pdf_parse.py")
 HEADING = re.compile(r"^\s{0,3}#{1,3}\s+(\S.*?)\s*#*\s*$")
 
 Embed = Callable[[list[str]], Awaitable[list[list[float]]]]
+ReadLink = Callable[..., Awaitable[tuple[links.Extracted, str]]]
 log = logging.getLogger(__name__)
 
 
@@ -50,9 +54,17 @@ class IndexSource(BaseModel):
     byte_size: int = Field(ge=0, le=MAX_FILE_BYTES)  # the object's real size in Storage
 
 
+class LinkSource(BaseModel):
+    """A user's link (step 6): its URL, and a signed upload URL for the snapshot at {uid}/{id}.md."""
+    id: UUID
+    kind: Literal["web"]
+    origin: str = Field(pattern=r"^https://", max_length=2048)
+    put_url: str = Field(pattern=r"^https?://")
+
+
 class IndexIn(BaseModel):
     user_id: UUID
-    sources: list[IndexSource] = Field(min_length=1, max_length=20)
+    sources: list[Annotated[IndexSource | LinkSource, Field(discriminator="kind")]] = Field(min_length=1, max_length=20)
 
 
 class Failed(Exception):
@@ -148,18 +160,58 @@ async def download(url: str) -> bytes:
             return bytes(data)
 
 
-async def index_one(store: stores.Store, user_id: UUID, source: IndexSource, embed: Embed,
-                    fetch: Callable[[str], Awaitable[bytes]] = download) -> dict[str, Any] | None:
+async def put_snapshot(url: str, data: bytes) -> None:
+    """Uploads a link's snapshot through its signed upload URL (upsert, so a Refresh replaces it)."""
+    async with httpx.AsyncClient(timeout=UPLOAD_TIMEOUT_S, follow_redirects=False) as http:
+        r = await http.put(url, content=data, headers={"content-type": "text/markdown; charset=utf-8",
+                                                        "x-upsert": "true"})
+        r.raise_for_status()
+
+
+async def pdf_job(source: IndexSource, fetch: Callable[[str], Awaitable[bytes]]) -> tuple[str, list[Node]]:
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "file.pdf"
+        path.write_bytes(await fetch(source.get_url))
+        return pdf_nodes(*await parse_pdf(path))
+
+
+def crawl_allowed(store: stores.Store, user_id: UUID, source_id: UUID) -> links.CrawlAllowed:
+    """Logs the crawl agent's run as a site-wide turn (never the user's messages, §5.3); False past the daily cap."""
+    async def allowed() -> bool:
+        turn = await run_in_threadpool(store.begin_turn, user_id, None, {"via": "link_crawl",
+                                                                         "source_id": str(source_id)})
+        turn_id, today = turn  # counts=False: never the limit body
+        ok = today <= links.DAILY_LIMIT
+        await run_in_threadpool(store.finish_turn, turn_id, "ok" if ok else "limit", {})
+        return ok
+    return allowed
+
+
+async def link_job(store: stores.Store, user_id: UUID, source: LinkSource, lease: str, read: ReadLink
+                   ) -> tuple[str, list[Node], bytes]:
+    """(parse_mode, nodes, snapshot bytes) once the snapshot fits file storage, else Failed (no_storage)."""
+    extracted, md = await read(source.origin, crawl_allowed=crawl_allowed(store, user_id, source.id))
+    data = md.encode()
+    if not await run_in_threadpool(store.record_snapshot, source.id, lease, len(data), extracted.title):
+        raise Failed("no_storage")  # already failed by record_snapshot
+    return extracted.mode, links.snapshot_nodes(md), data
+
+
+async def index_one(store: stores.Store, user_id: UUID, source: IndexSource | LinkSource, embed: Embed,
+                    fetch: Callable[[str], Awaitable[bytes]] = download, read: ReadLink | None = None,
+                    put: Callable[[str, bytes], Awaitable[None]] | None = None) -> dict[str, Any] | None:
     """Indexes one source; the commit's {"project_id", "busy"}, or None if it wasn't claimed or failed."""
-    claim = await run_in_threadpool(store.claim_source, source.id, user_id, source.byte_size)
+    real_size = source.byte_size if isinstance(source, IndexSource) else None
+    claim = await run_in_threadpool(store.claim_source, source.id, user_id, real_size)
     if not claim or not claim["claimed"]:
         return None
     lease = claim["lease"]
     try:
-        with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "file.pdf"
-            path.write_bytes(await fetch(source.get_url))
-            mode, nodes = pdf_nodes(*await parse_pdf(path))
+        snapshot = b""
+        if isinstance(source, IndexSource):
+            mode, nodes = await pdf_job(source, fetch)
+        else:
+            mode, nodes, snapshot = await link_job(store, user_id, source, lease, read or links.read_link)
         rows = ingest.chunk_rows(nodes)
         if not rows:
             raise Failed("no_text")
@@ -172,10 +224,13 @@ async def index_one(store: stores.Store, user_id: UUID, source: IndexSource, emb
                 raise ValueError(f"embedder returned {len(vectors)} vectors for {len(batch)} passages")
             await run_in_threadpool(store.stage_source_chunks, source.id, lease, [
                 passage(start + i, row, vec) for i, (row, vec) in enumerate(zip(batch, vectors))])
+        if isinstance(source, LinkSource):
+            await (put or put_snapshot)(source.put_url, snapshot)
         return await run_in_threadpool(store.commit_source_index, source.id, lease, {"parse_mode": mode})
     except Exception as e:
-        code = e.code if isinstance(e, Failed) else "failed"
-        if not isinstance(e, Failed):
+        known = isinstance(e, Failed | links.LinkFailed)
+        code = e.code if known else "failed"
+        if not known:
             log.exception("indexing source %s failed", source.id)
         try:
             await run_in_threadpool(store.fail_source, source.id, lease, code)
