@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import uuid
 from pathlib import Path
 
 import pypdf
@@ -27,7 +28,7 @@ def fake_pdf(monkeypatch):
     monkeypatch.setattr(ingest, "read_pdf", lambda path: (PAGES, ENTRIES))
 
 
-def run(conn, sid: int | None = None) -> int:
+def run(conn, sid: uuid.UUID | None = None) -> int:
     sid = source_id(conn) if sid is None else sid
     return asyncio.run(ingest.ingest(conn, sid, Path("book.pdf"), embed=fake_embed, batch=2))
 
@@ -35,7 +36,7 @@ def run(conn, sid: int | None = None) -> int:
 def test_ingest_stores_chunks_with_citations(conn):
     n = run(conn)
     rows = conn.execute(
-        "SELECT node_path, section_path, section_key, url, chapter, page_start, page_end FROM chunks ORDER BY id"
+        "SELECT node_path, section_path, section_key, url, chapter, page_start, page_end FROM chunks ORDER BY ord"
     ).fetchall()
     assert n == len(rows) == 3
     assert rows == [

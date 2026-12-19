@@ -11,6 +11,7 @@ import random
 import re
 import sys
 import time
+import uuid
 from datetime import datetime
 from pathlib import Path
 
@@ -58,7 +59,7 @@ def _stats(name: str, n: int, acc: str, secs: list[float], usd: float, extra: st
     return f"{name:<22} n={n:<3} {acc:<34} mean {mean:6.2f}s  p95 {p95(secs):6.2f}s  ${usd:.6f} {extra}"
 
 
-async def run_retrieval(conn, project_id: int, cases: list[dict]) -> list[dict]:
+async def run_retrieval(conn, project_id: uuid.UUID, cases: list[dict]) -> list[dict]:
     rows = []
     for c in cases:
         t0 = time.perf_counter()
@@ -83,19 +84,20 @@ def report_retrieval(rows: list[dict]) -> None:
     print("  misses:", ", ".join(f"{r['id']}({r['style']})" for r in rows if r["rank"] is None) or "none")
 
 
-def _attempt_max(conn) -> int:
-    return conn.execute("SELECT coalesce(max(id), 0) FROM attempts").fetchone()[0]
+def _db_now(conn) -> datetime:
+    """The database clock; attempts made after this have a later asked_at (clock_timestamp())."""
+    return conn.execute("SELECT clock_timestamp()").fetchone()[0]
 
 
-async def run_answer(conn, project_id: int, cases: list[dict]) -> list[dict]:
+async def run_answer(conn, project_id: uuid.UUID, cases: list[dict]) -> list[dict]:
     rows = []
     for c in cases:
-        before = _attempt_max(conn)
+        before = _db_now(conn)
         t0 = time.perf_counter()
         try:
             result = await study_agent().run(c["question"], deps=Deps(conn, random.Random(0), project_id))
         finally:  # the user's quiz history must stay exactly as it was
-            created = conn.execute("DELETE FROM attempts WHERE id > %s", (before,)).rowcount
+            created = conn.execute("DELETE FROM attempts WHERE asked_at > %s", (before,)).rowcount
         secs = time.perf_counter() - t0
         out = result.output
         parts = [p for m in result.all_messages() for p in m.parts]

@@ -1,4 +1,5 @@
 import random
+import uuid
 
 import psycopg
 import pytest
@@ -50,6 +51,12 @@ def test_create_and_resolve_project(conn):
     assert db.list_projects(conn) == [("Other", 0), ("System design", 0)]
 
 
+def test_ids_are_uuids(conn):
+    pid = db.create_project(conn, "P")
+    assert isinstance(pid, uuid.UUID)
+    assert isinstance(db.upsert_source(conn, pid, "Book", "pdf", "a.pdf"), uuid.UUID)
+
+
 def test_project_id_none_with_no_projects(conn):
     with pytest.raises(ValueError):
         db.project_id(conn, None)
@@ -98,13 +105,13 @@ def unit(i: int) -> list[float]:
 
 def add(conn, section_path: str, text: str, vec: list[float], page: int = 1) -> None:
     conn.execute(
-        "INSERT INTO chunks (source_id, section_key, node_path, section_path, chapter, page_start, page_end, text, embedding) "
-        "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s::vector)",
-        (source_id(conn), section_path, section_path, section_path, section_path.split(" › ")[0], page, page, text, vec),
+        "INSERT INTO chunks (source_id, ord, section_key, node_path, section_path, chapter, page_start, page_end, text, "
+        "embedding) VALUES (%s, (SELECT count(*) FROM chunks WHERE source_id = %s), %s, %s, %s, %s, %s, %s, %s, %s::vector)",
+        (source_id(conn), source_id(conn), section_path, section_path, section_path, section_path.split(" › ")[0], page, page, text, vec),
     )
 
 
-def book_pid(conn) -> int:
+def book_pid(conn) -> uuid.UUID:
     """Project "Test", which holds source "Book"."""
     source_id(conn)
     return db.project_id(conn, "Test")
@@ -154,9 +161,9 @@ VEC = [0.0] * 1535 + [1.0]
 
 def add_section(conn, section_path: str) -> None:
     conn.execute(
-        "INSERT INTO chunks (source_id, section_key, node_path, section_path, chapter, page_start, page_end, text, embedding) "
-        "VALUES (%s, %s, %s, %s, %s, 1, 1, 'Invented filler text.', %s::vector)",
-        (source_id(conn), section_path, section_path, section_path, section_path.split(" › ")[0], VEC),
+        "INSERT INTO chunks (source_id, ord, section_key, node_path, section_path, chapter, page_start, page_end, text, "
+        "embedding) VALUES (%s, (SELECT count(*) FROM chunks WHERE source_id = %s), %s, %s, %s, %s, 1, 1, 'Invented filler text.', %s::vector)",
+        (source_id(conn), source_id(conn), section_path, section_path, section_path, section_path.split(" › ")[0], VEC),
     )
 
 
@@ -226,13 +233,13 @@ def test_pick_section_empty_book_returns_none(conn):
 # --- projects scope search, mastery and picks ---
 
 
-def add_chunk(conn, sid: int, key: str, path: str, text: str = "Invented filler text.", vec=VEC,
+def add_chunk(conn, sid: uuid.UUID, key: str, path: str, text: str = "Invented filler text.", vec=VEC,
               url: str | None = None) -> None:
     page = None if url else 1
     conn.execute(
-        "INSERT INTO chunks (source_id, section_key, url, node_path, section_path, chapter, page_start, page_end, "
-        "text, embedding) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s::vector)",
-        (sid, key, url, path, path, path.split(" › ")[0], page, page, text, vec),
+        "INSERT INTO chunks (source_id, ord, section_key, url, node_path, section_path, chapter, page_start, page_end, "
+        "text, embedding) VALUES (%s, (SELECT count(*) FROM chunks WHERE source_id = %s), %s, %s, %s, %s, %s, %s, %s, %s, %s::vector)",
+        (sid, sid, key, url, path, path, path.split(" › ")[0], page, page, text, vec),
     )
 
 

@@ -3,6 +3,7 @@ grades."""
 
 import random
 import re
+import uuid
 from dataclasses import dataclass
 from functools import cache
 from typing import Literal
@@ -45,7 +46,7 @@ with the same scope.
 class Deps:
     conn: psycopg.Connection
     rng: random.Random
-    project_id: int
+    project_id: uuid.UUID
 
 
 def _format(hit: Hit) -> str:
@@ -67,14 +68,14 @@ def _resolve_chapter(chapters: list[str], name: str) -> list[str]:
             or [c for c in chapters if s in c.lower()])
 
 
-def _chapters(conn: psycopg.Connection, project_id: int, source_id: int | None = None) -> list[str]:
+def _chapters(conn: psycopg.Connection, project_id: uuid.UUID, source_id: uuid.UUID | None = None) -> list[str]:
     return [r[0] for r in conn.execute(
         "SELECT DISTINCT chapter FROM chunks c JOIN sources s ON s.id = c.source_id "
-        "WHERE s.project_id = %s AND (%s::int IS NULL OR c.source_id = %s) ORDER BY 1",
+        "WHERE s.project_id = %s AND (%s::uuid IS NULL OR c.source_id = %s) ORDER BY 1",
         (project_id, source_id, source_id))]
 
 
-def _sources(conn: psycopg.Connection, project_id: int) -> dict[str, int]:
+def _sources(conn: psycopg.Connection, project_id: uuid.UUID) -> dict[str, uuid.UUID]:
     return dict(conn.execute("SELECT name, id FROM sources WHERE project_id = %s ORDER BY name", (project_id,)))
 
 
@@ -102,7 +103,7 @@ async def search_sources(ctx: RunContext[Deps], query: str, source: str | None =
     return "\n\n".join(_format(h) for h in hits)
 
 
-def _quiz_scope(conn: psycopg.Connection, project_id: int, scope: str | None) -> tuple[str | None, str | None]:
+def _quiz_scope(conn: psycopg.Connection, project_id: uuid.UUID, scope: str | None) -> tuple[str | None, str | None]:
     """pick_section's (scope, chapter): a source name becomes scope "source ›"; a scope naming exactly one chapter
     becomes that chapter, matched as a whole path segment so "1. X" can't match "11. X"; else the scope as given."""
     if not scope:
@@ -125,7 +126,7 @@ def start_quiz(ctx: RunContext[Deps], scope: str | None = None) -> str:
     key = (section.source_id, section.section_key)
     rows = conn.execute(
         "SELECT node_path, section_path, page_start, page_end, text, url FROM chunks "
-        "WHERE source_id = %s AND section_key = %s ORDER BY id",
+        "WHERE source_id = %s AND section_key = %s ORDER BY ord",
         key,
     ).fetchall()
     hits = [Hit(node_path, path, start, end, text, section.source, url) for node_path, path, start, end, text, url in rows]
@@ -134,7 +135,7 @@ def start_quiz(ctx: RunContext[Deps], scope: str | None = None) -> str:
     out = (f"Source: {section.source}\nSection: {section.section_path}\n\n"
            + "\n\n".join(_format(hits[i]) for i in picked))
     recent = conn.execute(
-        "SELECT question FROM attempts WHERE source_id = %s AND section_key = %s ORDER BY asked_at DESC, id DESC LIMIT %s",
+        "SELECT question FROM attempts WHERE source_id = %s AND section_key = %s ORDER BY asked_at DESC LIMIT %s",
         (*key, RECENT_QUESTIONS),
     ).fetchall()
     if recent:
@@ -150,7 +151,7 @@ def record_grade(ctx: RunContext[Deps], source: str, section: str, question: str
     # ponytail: two pages with the same title in one source share a section path; LIMIT 1 picks one of them.
     row = conn.execute(
         "SELECT c.source_id, c.section_key FROM chunks c JOIN sources s ON s.id = c.source_id "
-        "WHERE s.project_id = %s AND lower(s.name) = lower(%s) AND c.section_path = %s ORDER BY c.id LIMIT 1",
+        "WHERE s.project_id = %s AND lower(s.name) = lower(%s) AND c.section_path = %s ORDER BY c.ord LIMIT 1",
         (ctx.deps.project_id, source, section),
     ).fetchone()
     if row is None:

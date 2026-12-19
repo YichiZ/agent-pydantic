@@ -6,6 +6,7 @@ Nodes follow the PDF outline; chunks are overlapping, paragraph-aligned pieces o
 import bisect
 import logging
 import re
+import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from functools import cache
@@ -222,7 +223,7 @@ def read_pdf(path: Path) -> tuple[list[str], list[OutlineEntry]]:
     return pages, entries
 
 
-async def ingest(conn: psycopg.Connection, source_id: int, path: Path, embed: EmbedFn = embed_documents,
+async def ingest(conn: psycopg.Connection, source_id: uuid.UUID, path: Path, embed: EmbedFn = embed_documents,
                  batch: int = 100) -> int:
     """Replace one source's chunks; other sources and all attempts are kept. Returns the chunk count."""
     if path.is_dir():
@@ -249,8 +250,8 @@ async def ingest(conn: psycopg.Connection, source_id: int, path: Path, embed: Em
     with conn.transaction(), conn.cursor() as cur:
         cur.execute("DELETE FROM chunks WHERE source_id = %s", (source_id,))
         cur.executemany(
-            "INSERT INTO chunks (source_id, section_key, url, node_path, section_path, chapter, page_start, page_end, "
-            "text, embedding) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
-            [(source_id, *row, vec) for row, vec in zip(rows, vectors)],
+            "INSERT INTO chunks (source_id, ord, section_key, url, node_path, section_path, chapter, page_start, page_end, "
+            "text, embedding) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+            [(source_id, i, *row, vec) for i, (row, vec) in enumerate(zip(rows, vectors))],
         )
     return len(rows)

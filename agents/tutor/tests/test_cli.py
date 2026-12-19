@@ -16,9 +16,9 @@ def test_db(conn, monkeypatch):
 
 def add_section(conn, section_path: str) -> None:
     conn.execute(
-        "INSERT INTO chunks (source_id, section_key, node_path, section_path, chapter, page_start, page_end, text, embedding) "
-        "VALUES (%s, %s, %s, %s, %s, 1, 1, 'Invented filler.', %s::vector)",
-        (source_id(conn), section_path, section_path, section_path, section_path.split(" › ")[0], VEC),
+        "INSERT INTO chunks (source_id, ord, section_key, node_path, section_path, chapter, page_start, page_end, text, "
+        "embedding) VALUES (%s, (SELECT count(*) FROM chunks WHERE source_id = %s), %s, %s, %s, %s, 1, 1, 'Invented filler.', %s::vector)",
+        (source_id(conn), source_id(conn), section_path, section_path, section_path, section_path.split(" › ")[0], VEC),
     )
 
 
@@ -274,6 +274,20 @@ def test_remove_source(test_db, capsys):
     assert capsys.readouterr().err.strip() == "no source named 'Book' in this project"
 
 
+def test_progress_lists_sections_in_ingest_order(test_db, capsys):
+    pid = db.create_project(test_db, "Two")
+    first = db.upsert_source(test_db, pid, "Beta", "pdf", "b.pdf")
+    second = db.upsert_source(test_db, pid, "Alpha", "pdf", "a.pdf")
+    # book order differs from name order, and rows go in out of order
+    for sid, ord_, path in ((second, 1, "X"), (first, 1, "A"), (second, 0, "Y"), (first, 0, "Z")):
+        test_db.execute(
+            "INSERT INTO chunks (source_id, ord, section_key, node_path, section_path, chapter, text, embedding) "
+            "VALUES (%s, %s, %s, %s, %s, %s, 'Invented filler.', %s::vector)", (sid, ord_, path, path, path, path, VEC))
+    assert cli.main(["progress", "--project", "Two"]) == 0
+    assert capsys.readouterr().out.splitlines() == [
+        "Alpha", "  Y: unseen", "  X: unseen", "Beta", "  Z: unseen", "  A: unseen"]
+
+
 def test_progress_groups_by_source_then_chapter(test_db, capsys):
     pid = db.create_project(test_db, "Mixed")
     db.create_project(test_db, "Other")
@@ -282,9 +296,9 @@ def test_progress_groups_by_source_then_chapter(test_db, capsys):
     for sid, key, path in ((pdf, "Ch1 › A", "Ch1 › A"), (pdf, "Ch1 › B", "Ch1 › B"),
                            (web, "https://x.test/l1", "Lesson One"), (web, "https://x.test/l2", "Lesson Two")):
         test_db.execute(
-            "INSERT INTO chunks (source_id, section_key, node_path, section_path, chapter, text, embedding) "
-            "VALUES (%s, %s, %s, %s, %s, 'Invented filler.', %s::vector)",
-            (sid, key, path, path, path.split(" › ")[0], VEC))
+            "INSERT INTO chunks (source_id, ord, section_key, node_path, section_path, chapter, text, embedding) "
+            "VALUES (%s, (SELECT count(*) FROM chunks WHERE source_id = %s), %s, %s, %s, %s, 'Invented filler.', %s::vector)",
+            (sid, sid, key, path, path, path.split(" › ")[0], VEC))
     record_attempt(test_db, pdf, "Ch1 › A", "Ch1 › A", "Q", "A", 2, "f")
     record_attempt(test_db, web, "https://x.test/l1", "Lesson One", "Q", "A", 1, "f")
     assert cli.main(["progress", "--project", "Mixed"]) == 0

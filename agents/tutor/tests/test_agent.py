@@ -20,9 +20,9 @@ def add(conn, node_path: str, text: str, page: int | None, page_end: int | None 
     if source != "Book":
         sid = db.upsert_source(conn, db.project_id(conn, "Test"), source, "web", "data/web/x")
     conn.execute(
-        "INSERT INTO chunks (source_id, section_key, url, node_path, section_path, chapter, page_start, page_end, text, "
-        "embedding) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s::vector)",
-        (sid, url or section_path, url, node_path, section_path, node_path.split(" › ")[0], page,
+        "INSERT INTO chunks (source_id, ord, section_key, url, node_path, section_path, chapter, page_start, page_end, text, "
+        "embedding) VALUES (%s, (SELECT count(*) FROM chunks WHERE source_id = %s), %s, %s, %s, %s, %s, %s, %s, %s, %s::vector)",
+        (sid, sid, url or section_path, url, node_path, section_path, node_path.split(" › ")[0], page,
          page_end or page, text, VEC),
     )
 

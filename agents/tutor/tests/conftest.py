@@ -1,4 +1,5 @@
 import os
+import uuid
 
 import psycopg
 import pytest
@@ -19,7 +20,7 @@ def conn():
     c.close()
 
 
-def source_id(conn) -> int:
+def source_id(conn) -> uuid.UUID:
     """Project "Test" with source "Book", created on first use; test helpers file their chunks under it."""
     conn.execute("INSERT INTO projects (name) VALUES ('Test') ON CONFLICT DO NOTHING")
     return db.upsert_source(conn, db.project_id(conn, "Test"), "Book", "pdf", "book.pdf")

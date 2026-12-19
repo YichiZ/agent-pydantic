@@ -5,6 +5,7 @@ Search fuses vector and full-text legs with reciprocal rank fusion. Mastery is t
 
 import os
 import random
+import uuid
 from dataclasses import dataclass
 from typing import Literal
 
@@ -21,22 +22,22 @@ EMBED_MODEL = "openai:text-embedding-3-small"
 CHAT_MODEL = "openai-codex:gpt-6.1-terra"
 
 SCHEMA = """
-CREATE TABLE IF NOT EXISTS projects (id serial PRIMARY KEY, name text NOT NULL UNIQUE,
+CREATE TABLE IF NOT EXISTS projects (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), name text NOT NULL UNIQUE,
   created_at timestamptz NOT NULL DEFAULT now());
-CREATE TABLE IF NOT EXISTS sources (id serial PRIMARY KEY,
-  project_id int NOT NULL REFERENCES projects ON DELETE CASCADE, name text NOT NULL,
+CREATE TABLE IF NOT EXISTS sources (id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  project_id uuid NOT NULL REFERENCES projects ON DELETE CASCADE, name text NOT NULL,
   kind text NOT NULL CHECK (kind IN ('pdf', 'web')), origin text NOT NULL,
   ingested_at timestamptz NOT NULL DEFAULT now());
 CREATE UNIQUE INDEX IF NOT EXISTS sources_project_name ON sources (project_id, lower(name));
-CREATE TABLE IF NOT EXISTS chunks (id serial PRIMARY KEY,
-  source_id int NOT NULL REFERENCES sources ON DELETE CASCADE, section_key text NOT NULL, url text,
+CREATE TABLE IF NOT EXISTS chunks (id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  source_id uuid NOT NULL REFERENCES sources ON DELETE CASCADE, ord int NOT NULL, section_key text NOT NULL, url text,
   node_path text NOT NULL, section_path text NOT NULL, chapter text NOT NULL, page_start int, page_end int,
   text text NOT NULL, embedding vector(1536) NOT NULL,
   tsv tsvector GENERATED ALWAYS AS (to_tsvector('english', text)) STORED);
 CREATE INDEX IF NOT EXISTS chunks_tsv ON chunks USING gin (tsv);
-CREATE TABLE IF NOT EXISTS attempts (id serial PRIMARY KEY,
-  source_id int NOT NULL REFERENCES sources ON DELETE CASCADE, section_key text NOT NULL, section_path text NOT NULL,
-  asked_at timestamptz NOT NULL DEFAULT now(), question text NOT NULL, user_answer text NOT NULL,
+CREATE TABLE IF NOT EXISTS attempts (id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  source_id uuid NOT NULL REFERENCES sources ON DELETE CASCADE, section_key text NOT NULL, section_path text NOT NULL,
+  asked_at timestamptz NOT NULL DEFAULT clock_timestamp(), question text NOT NULL, user_answer text NOT NULL,
   score smallint NOT NULL CHECK (score BETWEEN 0 AND 2), feedback text NOT NULL);
 -- No vector index: ~1,500 rows, an exact scan is fast.
 """
@@ -88,7 +89,7 @@ def reset_schema(conn: psycopg.Connection) -> None:
 # --- projects and sources ---
 
 
-def create_project(conn: psycopg.Connection, name: str) -> int:
+def create_project(conn: psycopg.Connection, name: str) -> uuid.UUID:
     try:
         return conn.execute("INSERT INTO projects (name) VALUES (%s) RETURNING id", (name,)).fetchone()[0]
     except psycopg.errors.UniqueViolation:
@@ -102,7 +103,7 @@ def list_projects(conn: psycopg.Connection) -> list[tuple[str, int]]:
         "GROUP BY p.id ORDER BY p.name").fetchall()
 
 
-def project_id(conn: psycopg.Connection, name: str | None) -> int:
+def project_id(conn: psycopg.Connection, name: str | None) -> uuid.UUID:
     """The named project's id; None means the only project. Errors list the projects to choose from."""
     rows = conn.execute("SELECT id, name FROM projects ORDER BY name").fetchall()
     names = ", ".join(n for _, n in rows) or "none yet"
@@ -116,8 +117,8 @@ def project_id(conn: psycopg.Connection, name: str | None) -> int:
     raise ValueError(f"no project named {name!r}; projects: {names}")
 
 
-def upsert_source(conn: psycopg.Connection, project_id: int, name: str, kind: Literal["pdf", "web"],
-                  origin: str) -> int:
+def upsert_source(conn: psycopg.Connection, project_id: uuid.UUID, name: str, kind: Literal["pdf", "web"],
+                  origin: str) -> uuid.UUID:
     """Create the source, or refresh origin and ingested_at of an existing one, keeping its id."""
     return conn.execute(
         "INSERT INTO sources (project_id, name, kind, origin) VALUES (%s, %s, %s, %s) "
@@ -126,7 +127,7 @@ def upsert_source(conn: psycopg.Connection, project_id: int, name: str, kind: Li
     ).fetchone()[0]
 
 
-def remove_source(conn: psycopg.Connection, project_id: int, name: str) -> None:
+def remove_source(conn: psycopg.Connection, project_id: uuid.UUID, name: str) -> None:
     """Delete the source with its chunks and attempts (cascade)."""
     if conn.execute("DELETE FROM sources WHERE project_id = %s AND lower(name) = lower(%s)", (project_id, name)).rowcount == 0:
         raise ValueError(f"no source named {name!r} in this project")
@@ -150,7 +151,7 @@ class Hit:
 # default escape); NULL means no filter.
 _FILTER = (
     "source_id IN (SELECT id FROM sources WHERE project_id = %(pid)s) "
-    "AND (%(sid)s::int IS NULL OR source_id = %(sid)s) "
+    "AND (%(sid)s::uuid IS NULL OR source_id = %(sid)s) "
     "AND (%(prefix)s::text IS NULL OR section_path LIKE %(prefix)s || '%%')"
 )
 _VECTOR_SQL = f"SELECT id FROM chunks WHERE {_FILTER} ORDER BY embedding <=> %(vec)s LIMIT %(n)s"
@@ -160,9 +161,9 @@ _TEXT_SQL = (
 )
 
 
-def rrf(rankings: list[list[int]], k: int = 60) -> list[int]:
+def rrf(rankings: list[list[uuid.UUID]], k: int = 60) -> list[uuid.UUID]:
     """Fuse rankings by sum of 1/(k + rank), rank 1-based; ties keep first appearance."""
-    scores: dict[int, float] = {}
+    scores: dict[uuid.UUID, float] = {}
     for ranking in rankings:
         for rank, id_ in enumerate(ranking, start=1):
             scores[id_] = scores.get(id_, 0.0) + 1 / (k + rank)
@@ -173,8 +174,8 @@ def _escape_like(s: str) -> str:
     return s.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
-def search(conn: psycopg.Connection, project_id: int, query: str, query_vec: list[float], k: int = 6, n: int = 30,
-           source_id: int | None = None, section_prefix: str | None = None) -> list[Hit]:
+def search(conn: psycopg.Connection, project_id: uuid.UUID, query: str, query_vec: list[float], k: int = 6, n: int = 30,
+           source_id: uuid.UUID | None = None, section_prefix: str | None = None) -> list[Hit]:
     params = {
         "pid": project_id,
         "sid": source_id,
@@ -203,7 +204,7 @@ MASTERED = 2.0
 
 @dataclass(frozen=True)
 class Section:
-    source_id: int
+    source_id: uuid.UUID
     source: str
     section_key: str
     section_path: str
@@ -214,7 +215,7 @@ class Section:
 MASTERY_SQL = """
 WITH ranked AS (
   SELECT source_id, section_key, score,
-         row_number() OVER (PARTITION BY source_id, section_key ORDER BY asked_at DESC, id DESC) AS rn
+         row_number() OVER (PARTITION BY source_id, section_key ORDER BY asked_at DESC) AS rn
   FROM attempts
 )
 SELECT c.source_id, c.source, c.section_key, c.section_path, avg(r.score)::float
@@ -225,7 +226,7 @@ GROUP BY c.source_id, c.source, c.section_key, c.section_path
 """
 
 
-def record_attempt(conn: psycopg.Connection, source_id: int, section_key: str, section_path: str, question: str,
+def record_attempt(conn: psycopg.Connection, source_id: uuid.UUID, section_key: str, section_path: str, question: str,
                    user_answer: str, score: int, feedback: str) -> None:
     conn.execute(
         "INSERT INTO attempts (source_id, section_key, section_path, question, user_answer, score, feedback) "
@@ -234,7 +235,7 @@ def record_attempt(conn: psycopg.Connection, source_id: int, section_key: str, s
     )
 
 
-def mastery(conn: psycopg.Connection, project_id: int) -> dict[Section, float | None]:
+def mastery(conn: psycopg.Connection, project_id: uuid.UUID) -> dict[Section, float | None]:
     """Every current section of the project (from chunks) -> mean of its last 3 scores, or None if never asked."""
     return {Section(*row[:4]): row[4] for row in conn.execute(MASTERY_SQL, (project_id, LAST_N))}
 
@@ -249,7 +250,7 @@ def _label(s: Section) -> str:
     return f"{s.source} › {s.section_path}".lower()
 
 
-def pick_section(conn: psycopg.Connection, project_id: int, scope: str | None,
+def pick_section(conn: psycopg.Connection, project_id: uuid.UUID, scope: str | None,
                  rng: random.Random, chapter: str | None = None) -> Section | None:
     """Weighted pick favouring weak or unseen sections; scope matches "source › section path" by prefix, else
     substring, case-insensitive. `chapter` instead keeps the sections whose path is that chapter or lies under it."""

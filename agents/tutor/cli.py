@@ -5,6 +5,7 @@ import random
 import re
 import shutil
 import sys
+import uuid
 from pathlib import Path
 
 import httpx
@@ -130,7 +131,7 @@ def capture_web(args) -> int:
     return 0
 
 
-def _study_project(conn: psycopg.Connection, name: str | None) -> int:
+def _study_project(conn: psycopg.Connection, name: str | None) -> uuid.UUID:
     """The project to chat about or report on. ValueError (one line) when it can't be picked or holds nothing."""
     if name is None and conn.execute("SELECT 1 FROM projects LIMIT 1").fetchone() is None:
         raise ValueError(NO_SOURCES)
@@ -147,7 +148,7 @@ def _turn_failed(e: Exception) -> None:
     print(f"That turn failed ({type(e).__name__}: {detail}); ask again.", file=sys.stderr)
 
 
-async def _repl(conn: psycopg.Connection, project_id: int) -> int:
+async def _repl(conn: psycopg.Connection, project_id: uuid.UUID) -> int:
     from agents.tutor.agent import Deps, study_agent
 
     deps, history = Deps(conn, random.Random(), project_id), []
@@ -195,9 +196,10 @@ def chat(args) -> int:
 
 
 SECTIONS_SQL = """
-SELECT s.name, s.kind, c.source_id, c.section_key, c.section_path, c.chapter, min(c.id) AS first
+SELECT s.name, s.kind, c.source_id, c.section_key, c.section_path, c.chapter
 FROM chunks c JOIN sources s ON s.id = c.source_id WHERE s.project_id = %s
-GROUP BY s.name, s.kind, c.source_id, c.section_key, c.section_path, c.chapter ORDER BY first
+GROUP BY s.name, s.kind, s.ingested_at, c.source_id, c.section_key, c.section_path, c.chapter
+ORDER BY s.ingested_at, s.name, min(c.ord)
 """
 
 
@@ -231,7 +233,7 @@ def progress(args) -> int:
         return _error(str(e))
     scores = {(s.source_id, s.section_key): m for s, m in mastery(conn, pid).items()}
     by_source: dict[tuple[str, str], dict[str, list]] = {}
-    for name, kind, sid, key, path, chapter, _first in conn.execute(SECTIONS_SQL, (pid,)):
+    for name, kind, sid, key, path, chapter in conn.execute(SECTIONS_SQL, (pid,)):
         by_source.setdefault((name, kind), {}).setdefault(chapter, []).append((path, scores.get((sid, key))))
     for (name, kind), chapters in sorted(by_source.items()):
         print(name)
