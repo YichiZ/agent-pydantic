@@ -273,12 +273,21 @@ LANGUAGE sql SECURITY DEFINER SET search_path = tutor, extensions, public, pg_te
   WHERE NOT EXISTS (SELECT FROM activity_log a WHERE a.user_id = auth.uid() AND a.created_at > now() - interval '1 hour')
 $$;
 
--- Whether the database is at 95% of Supabase Free's 500 MB: seeding (and later uploads) pause (§4.5.1).
--- ponytail: database only; Storage's 1 GB joins with uploads in step 5.
+-- Whether the site is at 95% of Supabase Free's 500 MB database or 1 GB Storage: seeding and uploads pause
+-- (§4.5.1). Storage is the bucket objects' sizes where Supabase Storage exists, and never less than the files the
+-- sources declare (pending uploads included).
 CREATE FUNCTION tutor.capacity_paused() RETURNS boolean
-LANGUAGE sql STABLE SECURITY DEFINER SET search_path = tutor, extensions, public, pg_temp AS $$
-  SELECT pg_database_size(current_database()) >= 0.95 * 500 * 1024 * 1024
-$$;
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = tutor, extensions, public, pg_temp AS $$
+DECLARE files bigint;
+BEGIN
+  IF pg_database_size(current_database()) >= 0.95 * 500 * 1024 * 1024 THEN RETURN true; END IF;
+  SELECT coalesce(sum(s.byte_size), 0) INTO files FROM sources s;
+  IF to_regclass('storage.objects') IS NOT NULL THEN
+    EXECUTE 'SELECT greatest($1, coalesce(sum((o.metadata->>''size'')::bigint), 0)) FROM storage.objects o'
+      INTO files USING files;
+  END IF;
+  RETURN files >= 0.95 * 1024 * 1024 * 1024;
+END $$;
 
 -- Nothing: the browser calls it on every app load. Records the visit; the first time (a 'seed' row marks it), copies
 -- Agentic System Design for the caller (L6). Paused at capacity: seeded on a later load. The per-user lock makes
@@ -447,12 +456,13 @@ BEGIN
   RETURN jsonb_build_object('stuck', stuck, 'orphans', orphans);
 END $$;
 
--- How many of these sources it failed (meta.error 'stuck'): only those still pending for over 30 minutes.
+-- How many of these sources it failed (meta.error 'stuck'): only those still pending for over 30 minutes. Like
+-- step 5's expire_pending, they stop holding file storage (byte_size 0).
 CREATE FUNCTION tutor.fail_stuck_sources(ids uuid[]) RETURNS int
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = tutor, extensions, public, pg_temp AS $$
 DECLARE n int;
 BEGIN
-  UPDATE sources s SET status = 'failed', meta = s.meta || '{"error": "stuck"}'
+  UPDATE sources s SET status = 'failed', byte_size = 0, meta = s.meta || '{"error": "stuck"}'
   WHERE s.id = ANY (ids) AND s.status = 'pending'
     AND greatest(s.created_at, s.ingested_at, coalesce(s.job_started_at, '-infinity')) < now() - interval '30 minutes';
   GET DIAGNOSTICS n = ROW_COUNT;
@@ -471,6 +481,196 @@ BEGIN
   RETURN jsonb_build_object('db_bytes', pg_database_size(current_database()), 'db_max', 500 * 1024 * 1024,
                             'file_bytes', files, 'file_max', 1024 * 1024 * 1024);
 END $$;
+
+-- --- Uploads and indexing (step 5, §4.4, §4.5.1, §5) ---
+
+-- Nothing: fails the user's sources pending for over 30 minutes (the tab closed mid-upload), so they stop holding file
+-- storage and the pending cap. A file they left is deleted with the row by the browser, or by the clean-up job.
+-- Internal: called by can_add_source and claim_source.
+CREATE FUNCTION tutor.expire_pending(uid uuid) RETURNS void
+LANGUAGE sql SECURITY DEFINER SET search_path = tutor, extensions, public, pg_temp AS $$
+  -- The same rule and reason as the clean-up job's fail_stuck_sources.
+  UPDATE sources s SET status = 'failed', byte_size = 0, meta = s.meta || '{"error": "stuck"}'
+  FROM projects p
+  WHERE p.id = s.project_id AND p.user_id = uid AND s.status = 'pending' AND s.template_source_id IS NULL
+    AND greatest(s.created_at, s.ingested_at, coalesce(s.job_started_at, '-infinity')) < now() - interval '30 minutes'
+$$;
+
+-- MB left of a byte limit, one decimal, for the messages: "2.0". Internal.
+CREATE FUNCTION tutor.mb_left(used bigint, max_bytes bigint) RETURNS text
+LANGUAGE sql IMMUTABLE SECURITY DEFINER SET search_path = tutor, extensions, public, pg_temp AS $$
+  SELECT round(greatest(max_bytes - used, 0) / 1048576.0, 1)::text
+$$;
+
+-- Nothing, or raises the reason the user can't add a source with this declared file size (the browser's insert
+-- trigger calls it, §4.5.1 rule 3): uploads paused, the 25 MB file limit, 10 pending sources, file storage for the
+-- size, or no knowledge base space left. Under the per-user lock, so parallel inserts can't overshoot; stuck pending
+-- sources expire first. Internal.
+CREATE FUNCTION tutor.can_add_source(uid uuid, size bigint) RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = tutor, extensions, public, pg_temp AS $$
+DECLARE kb bigint; files bigint; pending int;
+  kb_max bigint := limit_value('free', 'kb_bytes'); files_max bigint := limit_value('free', 'file_bytes');
+BEGIN
+  PERFORM pg_advisory_xact_lock(hashtextextended(uid::text, 0));
+  PERFORM expire_pending(uid);
+  IF capacity_paused() THEN
+    RAISE EXCEPTION 'Uploads are paused for everyone for now while we make room. Try again later.';
+  END IF;
+  IF size IS NULL OR size < 0 OR size > 25 * 1024 * 1024 THEN
+    RAISE EXCEPTION 'This PDF is over 25 MB. Try splitting or compressing it.';
+  END IF;
+  SELECT coalesce(sum(s.db_bytes), 0), coalesce(sum(s.byte_size), 0), count(*) FILTER (WHERE s.status = 'pending')
+  INTO kb, files, pending
+  FROM sources s JOIN projects p ON p.id = s.project_id WHERE p.user_id = uid AND s.template_source_id IS NULL;
+  IF pending >= 10 THEN
+    RAISE EXCEPTION 'You have 10 files still uploading. Wait for them to finish, then add more.';
+  END IF;
+  IF files + size > files_max THEN
+    RAISE EXCEPTION 'Not enough file storage left (% of 25 MB). Remove a source to make room.', mb_left(files, files_max);
+  END IF;
+  IF kb >= kb_max THEN
+    RAISE EXCEPTION 'Not enough space left (% of 25 MB). Remove a source to make room.', mb_left(kb, kb_max);
+  END IF;
+END $$;
+
+-- The new project's id ({"id"}), or the 429 body {"error": "limit", "limit": "projects", ...} when this month's
+-- allowance is used up (§4.5.1). Name 1–80 characters, trimmed; names may repeat.
+CREATE FUNCTION tutor.create_project(project_name text) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = tutor, extensions, public, pg_temp AS $$
+DECLARE uid uuid := auth.uid(); clean text := btrim(project_name); taken jsonb; pid uuid;
+BEGIN
+  IF uid IS NULL THEN RAISE EXCEPTION 'unauthenticated'; END IF;
+  IF clean IS NULL OR clean = '' OR char_length(clean) > 80 THEN
+    RAISE EXCEPTION 'A project name must be 1 to 80 characters.' USING ERRCODE = 'check_violation';
+  END IF;
+  taken := use_allowance(uid, 'project', NULL, '{}');
+  IF taken ? 'error' THEN RETURN taken; END IF;
+  INSERT INTO projects (user_id, name) VALUES (uid, clean) RETURNING id INTO pid;
+  UPDATE activity_log a SET outcome = 'ok', meta = jsonb_build_object('project_id', pid)
+  WHERE a.id = (taken->>'id')::bigint;
+  RETURN jsonb_build_object('id', pid);
+END $$;
+
+-- The indexing job's claim on one of the user's own sources (§5.4): {"claimed": true, "lease", "project_id", "name",
+-- "kind"} when it is pending, failed (Retry) or stale (indexing for over 5 minutes); {"claimed": false} when another
+-- job holds it or it is ready; {"claimed": false, "error": "no_storage"} (and the source failed) when its real file
+-- size, which replaces the declared one, no longer fits; NULL if missing or someone else's. An abandoned job's partial
+-- passages go. `lease` must be presented by every later call, so a job that was taken over can't write.
+CREATE FUNCTION tutor.claim_source(source uuid, uid uuid, real_size bigint DEFAULT NULL) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = tutor, extensions, public, pg_temp AS $$
+DECLARE src record; files bigint; lease timestamptz := clock_timestamp();
+BEGIN
+  PERFORM pg_advisory_xact_lock(hashtextextended(uid::text, 0));
+  PERFORM expire_pending(uid);
+  SELECT s.* INTO src FROM sources s JOIN projects p ON p.id = s.project_id
+  WHERE s.id = source AND p.user_id = uid AND s.template_source_id IS NULL FOR UPDATE OF s;
+  IF NOT FOUND THEN RETURN NULL; END IF;
+  IF NOT (src.status IN ('pending', 'failed')
+          OR (src.status = 'indexing' AND src.job_started_at < now() - interval '5 minutes')) THEN
+    RETURN '{"claimed": false}'::jsonb;
+  END IF;
+  DELETE FROM chunks c WHERE c.source_id = source AND c.version > src.version;
+  SELECT coalesce(sum(s.byte_size), 0) INTO files FROM sources s JOIN projects p ON p.id = s.project_id
+  WHERE p.user_id = uid AND s.template_source_id IS NULL AND s.id <> source;
+  IF files + coalesce(real_size, src.byte_size) > limit_value('free', 'file_bytes') THEN
+    UPDATE sources s SET status = 'failed', byte_size = coalesce(real_size, s.byte_size), job_started_at = NULL,
+                         meta = s.meta || '{"error": "no_storage"}'
+    WHERE s.id = source;
+    RETURN '{"claimed": false, "error": "no_storage"}'::jsonb;
+  END IF;
+  UPDATE sources s SET status = 'indexing', job_started_at = lease, byte_size = coalesce(real_size, s.byte_size),
+                       meta = s.meta - 'error'
+  WHERE s.id = source;
+  RETURN jsonb_build_object('claimed', true, 'lease', lease, 'project_id', src.project_id, 'name', src.name,
+                            'kind', src.kind);
+END $$;
+
+-- The source, locked, if this job still holds it; else raises, which stops the job. Internal.
+CREATE FUNCTION tutor.leased_source(source uuid, lease timestamptz) RETURNS sources
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = tutor, extensions, public, pg_temp AS $$
+DECLARE src sources;
+BEGIN
+  SELECT s.* INTO src FROM sources s
+  WHERE s.id = source AND s.status = 'indexing' AND s.job_started_at = lease FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'indexing job % no longer holds source %', lease, source; END IF;
+  RETURN src;
+END $$;
+
+-- Whether the parsed source fits the user's knowledge base (§4.5.1 rule 3): the estimate is written into db_bytes,
+-- under the per-user lock so parallel jobs can't overshoot. If it doesn't fit the source fails as too_big (false),
+-- before anything is embedded.
+CREATE FUNCTION tutor.reserve_source_bytes(source uuid, lease timestamptz, estimate bigint) RETURNS boolean
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = tutor, extensions, public, pg_temp AS $$
+DECLARE uid uuid; used bigint;
+BEGIN
+  SELECT p.user_id INTO uid FROM sources s JOIN projects p ON p.id = s.project_id WHERE s.id = source;
+  PERFORM pg_advisory_xact_lock(hashtextextended(uid::text, 0));
+  PERFORM leased_source(source, lease);
+  SELECT coalesce(sum(s.db_bytes), 0) INTO used FROM sources s JOIN projects p ON p.id = s.project_id
+  WHERE p.user_id = uid AND s.template_source_id IS NULL AND s.id <> source;
+  IF used + estimate > limit_value('free', 'kb_bytes') THEN
+    PERFORM fail_source(source, lease, 'too_big');
+    RETURN false;
+  END IF;
+  UPDATE sources s SET db_bytes = estimate WHERE s.id = source;
+  RETURN true;
+END $$;
+
+-- How many passages it staged: rows [{ord, section_key, url, node_path, section_path, chapter, page_start, page_end,
+-- text, embedding}] written as the source's next version, which search doesn't see until commit_source_index.
+CREATE FUNCTION tutor.stage_source_chunks(source uuid, lease timestamptz, passages jsonb) RETURNS int
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = tutor, extensions, public, pg_temp AS $$
+DECLARE src sources := leased_source(source, lease); n int;
+BEGIN
+  INSERT INTO chunks (source_id, version, ord, section_key, url, node_path, section_path, chapter, page_start,
+                      page_end, text, embedding)
+  SELECT source, src.version + 1, (r->>'ord')::int, r->>'section_key', r->>'url', r->>'node_path',
+         r->>'section_path', r->>'chapter', (r->>'page_start')::int, (r->>'page_end')::int, r->>'text',
+         (r->>'embedding')::vector
+  FROM jsonb_array_elements(passages) r;
+  GET DIAGNOSTICS n = ROW_COUNT;
+  RETURN n;
+END $$;
+
+-- {"project_id", "busy": the project's sources still pending or indexing}: swaps the source to its staged version in
+-- one transaction (§5.5): the older passages go, status ready, exact db_bytes, passages, indexed_at and `info`
+-- (parse_mode) in meta.
+CREATE FUNCTION tutor.commit_source_index(source uuid, lease timestamptz, info jsonb) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = tutor, extensions, public, pg_temp AS $$
+DECLARE src sources := leased_source(source, lease); n int; size bigint;
+BEGIN
+  DELETE FROM chunks c WHERE c.source_id = source AND c.version <> src.version + 1;
+  SELECT count(*), coalesce(sum(pg_column_size(c.*)), 0) INTO n, size FROM chunks c WHERE c.source_id = source;
+  UPDATE sources s SET version = src.version + 1, status = 'ready', job_started_at = NULL, db_bytes = size,
+                       meta = (s.meta - 'error') || info
+                              || jsonb_build_object('passages', n, 'indexed_at', now())
+  WHERE s.id = source;
+  RETURN jsonb_build_object('project_id', src.project_id,
+    'busy', (SELECT count(*) FROM sources s
+             WHERE s.project_id = src.project_id AND s.status IN ('pending', 'indexing')));
+END $$;
+
+-- Nothing: fails the source with a reason (meta.error) if this job still holds it; staged passages go and db_bytes
+-- is the current version's again. A job that lost its lease changes nothing.
+CREATE FUNCTION tutor.fail_source(source uuid, lease timestamptz, error text) RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = tutor, extensions, public, pg_temp AS $$
+DECLARE src sources;
+BEGIN
+  SELECT s.* INTO src FROM sources s
+  WHERE s.id = source AND s.status = 'indexing' AND s.job_started_at = lease FOR UPDATE;
+  IF NOT FOUND THEN RETURN; END IF;
+  DELETE FROM chunks c WHERE c.source_id = source AND c.version > src.version;
+  UPDATE sources s SET status = 'failed', job_started_at = NULL, meta = s.meta || jsonb_build_object('error', error),
+    db_bytes = (SELECT coalesce(sum(pg_column_size(c.*)), 0) FROM chunks c WHERE c.source_id = source)
+  WHERE s.id = source;
+END $$;
+
+-- Nothing: replaces a user project's two starter prompts (§5.6); the agent validates them first.
+CREATE FUNCTION tutor.set_starter_prompts(project uuid, prompts jsonb) RETURNS void
+LANGUAGE sql SECURITY DEFINER SET search_path = tutor, extensions, public, pg_temp AS $$
+  UPDATE projects p SET starter_prompts = prompts
+  WHERE p.id = project AND p.user_id IS NOT NULL AND jsonb_typeof(prompts) = 'array'
+$$;
 
 -- Least privilege: Postgres grants EXECUTE to PUBLIC by default, and the browser's roles (anon, authenticated) can
 -- reach schema tutor; a SECURITY DEFINER function they could call would read anyone's chats. Only tutor_agent (the
@@ -517,3 +717,11 @@ GRANT EXECUTE ON FUNCTION tutor.cleanup_accounts TO service_role;
 GRANT EXECUTE ON FUNCTION tutor.cleanup_files TO service_role;
 GRANT EXECUTE ON FUNCTION tutor.fail_stuck_sources TO service_role;
 GRANT EXECUTE ON FUNCTION tutor.capacity_usage TO service_role;
+-- Step 5: uploads. can_add_source, expire_pending, mb_left and leased_source are internal: no one's.
+GRANT EXECUTE ON FUNCTION tutor.create_project TO authenticated;
+GRANT EXECUTE ON FUNCTION tutor.claim_source TO tutor_agent;
+GRANT EXECUTE ON FUNCTION tutor.reserve_source_bytes TO tutor_agent;
+GRANT EXECUTE ON FUNCTION tutor.stage_source_chunks TO tutor_agent;
+GRANT EXECUTE ON FUNCTION tutor.commit_source_index TO tutor_agent;
+GRANT EXECUTE ON FUNCTION tutor.fail_source TO tutor_agent;
+GRANT EXECUTE ON FUNCTION tutor.set_starter_prompts TO tutor_agent;

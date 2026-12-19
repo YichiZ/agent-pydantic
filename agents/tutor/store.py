@@ -185,6 +185,31 @@ class Store:
         """Settles a pending turn; 'limit' (refused before the model) leaves it out of the daily count."""
         self._rpc("finish_turn", {"turn": turn_id, "result": outcome, "turn_meta": meta}, True)
 
+    # --- indexing uploads (step 5, §5.4, §5.5); `lease` is claim_source's, passed back verbatim ---
+
+    def claim_source(self, source_id: uuid.UUID, user_id: uuid.UUID, real_size: int | None) -> dict[str, Any] | None:
+        """{"claimed": true, "lease", "project_id", "name", "kind"}; {"claimed": false[, "error"]} if another job holds
+        it, it is ready, or its real size no longer fits (then it failed as no_storage); None if missing or not the
+        user's."""
+        return self._rpc("claim_source", {"source": source_id, "uid": user_id, "real_size": real_size}, True)
+
+    def reserve_source_bytes(self, source_id: uuid.UUID, lease: str, estimate: int) -> bool:
+        """Whether the passages fit the user's knowledge base; False: the source failed as too_big."""
+        return self._rpc("reserve_source_bytes", {"source": source_id, "lease": lease, "estimate": estimate}, True)
+
+    def stage_source_chunks(self, source_id: uuid.UUID, lease: str, passages: list[dict[str, Any]]) -> int:
+        return self._rpc("stage_source_chunks", {"source": source_id, "lease": lease, "passages": passages}, True)
+
+    def commit_source_index(self, source_id: uuid.UUID, lease: str, info: dict[str, Any]) -> dict[str, Any]:
+        """Swaps to the staged passages; {"project_id", "busy": the project's sources still pending or indexing}."""
+        return self._rpc("commit_source_index", {"source": source_id, "lease": lease, "info": info}, True)
+
+    def fail_source(self, source_id: uuid.UUID, lease: str, error: str) -> None:
+        self._rpc("fail_source", {"source": source_id, "lease": lease, "error": error}, True)
+
+    def set_starter_prompts(self, project_id: uuid.UUID, prompts: list[str]) -> None:
+        self._rpc("set_starter_prompts", {"project": project_id, "prompts": prompts}, True)
+
 
 def local(conn: psycopg.Connection) -> Store:
     """The functions over a direct connection."""

@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { checkName, deleteSummary, templateName } from './projects'
+import type { SupabaseClient } from '@supabase/supabase-js'
+import { checkName, createProject, deleteProject, deleteSummary, templateName } from './projects'
+
+/** A client whose every rpc answers `data`. */
+const rpcAnswers = (data: unknown) => ({ schema: () => ({ rpc: async () => ({ data, error: null }) }) }) as unknown as SupabaseClient
 
 describe('projects', () => {
   it('checks a project name is 1 to 80 characters', () => {
@@ -17,5 +21,34 @@ describe('projects', () => {
   it('names templates by slug', () => {
     expect(templateName('ai-engineering')).toBe('AI Engineering')
     expect(templateName('data-systems')).toBe('Data Systems')
+  })
+
+  it('creates a project, or throws the limit message from a 200 limit reply', async () => {
+    expect(await createProject(rpcAnswers({ id: 'p9' }), ' Databases ')).toBe('p9')
+    await expect(createProject(rpcAnswers({ error: 'limit', limit: 'projects', used: 2, max: 2, resets_on: '2027-01-01' }), 'X'))
+      .rejects.toThrow("You've used all 2 new projects this month. More on January 1.")
+    await expect(createProject(rpcAnswers(null), 'X')).rejects.toThrow('malformed')
+  })
+
+  it('sends the project name as project_name', async () => {
+    const calls: unknown[] = []
+    const sb = { schema: () => ({ rpc: async (...a: unknown[]) => { calls.push(a); return { data: { id: 'p1' }, error: null } } }) }
+    await createProject(sb as unknown as SupabaseClient, 'Physics')
+    expect(calls).toEqual([['create_project', { project_name: 'Physics' }]])
+  })
+
+  it("deletes a project, then its own PDFs' files", async () => {
+    const log: string[] = []
+    const query = (rows: unknown) => {
+      const q = { select: () => q, eq: () => q, is: () => q, delete: () => { log.push('delete project'); return q },
+        then: (ok: (r: unknown) => void) => ok({ data: rows, error: null }) }
+      return q
+    }
+    const sb = {
+      schema: () => ({ from: (t: string) => query(t === 'sources' ? [{ origin: 'u/s1.pdf' }, { origin: null }] : null) }),
+      storage: { from: () => ({ remove: async (paths: string[]) => { log.push(`remove ${paths.join(',')}`); return { error: null } } }) },
+    }
+    await deleteProject(sb as unknown as SupabaseClient, 'p1')
+    expect(log).toEqual(['delete project', 'remove u/s1.pdf'])
   })
 })

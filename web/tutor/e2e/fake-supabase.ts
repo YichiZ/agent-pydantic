@@ -26,7 +26,7 @@ const SOURCE_COLUMNS = 'id,project_id,name,kind,origin,status,byte_size,db_bytes
 type Source = {
   id: string; project_id: string; name: string; kind: 'web' | 'pdf'; origin: string | null; status: string
   byte_size: number | null; db_bytes: number; hidden_at: string | null
-  meta: { collection: string; sort_order: number; passages: number }; template_source_id: string | null; created_at: string
+  meta: Record<string, unknown>; template_source_id: string | null; created_at: string
 }
 function lessons(projectId: string): Source[] {
   return LESSONS.map((name, i) => ({
@@ -72,6 +72,7 @@ export type Options = {
   templates?: string[]
   /** Step 7: `delete_my_account` fails with this message. */
   deleteAccountError?: string
+  uploads?: UploadOptions
 }
 
 const BUTTON_TEXT: Record<string, string> = { idk: "I don't know.", hint: 'Give me a hint.', end_quiz: 'End quiz.' }
@@ -110,6 +111,153 @@ const AUTH_USER = { id: USER.id, email: USER.email, aud: 'authenticated', role: 
 /** `?col=eq.value` filter from a PostgREST URL. */
 const eq = (url: URL, col: string) => url.searchParams.get(col)?.replace(/^eq\./, '')
 
+// --- step 5: uploads (begin) ---
+export type UploadOptions = {
+  /** Extra rows in PROJECT (user PDFs by default), e.g. mixed states for screenshots. */
+  sources?: Partial<Source>[]
+  /** New projects already created this month (of 2). */
+  projectsUsed?: number
+  /** Bytes already used outside the rows here. */
+  kbUsed?: number
+  filesUsed?: number
+}
+export const READY_PASSAGES = 42
+const READY_DB_BYTES = 1_258_291  // 1.2 MB
+
+/** Uploads as the browser sees them. A PDF named with "broken" fails indexing (no_text) once, then Retry works; one
+ * named with "upload-fail" is refused by Storage. After tutor-index a row reads pending, indexing, then ready on
+ * the next three source reads. Records inserts, Storage paths uploaded, signed, removed, and tutor-index calls. */
+function uploadsState(opts: UploadOptions, sources: Source[], projects: Project[], now: () => string) {
+  let n = 0
+  for (const over of opts.sources ?? []) {
+    const id = over.id ?? `src-seed-${++n}`
+    sources.push({
+      id, project_id: PROJECT.id, name: `${id}.pdf`, kind: 'pdf', origin: `${USER.id}/${id}.pdf`, status: 'ready',
+      byte_size: 1_048_576, db_bytes: 0, hidden_at: null, meta: {}, template_source_id: null, created_at: now(), ...over,
+    })
+  }
+  const st = {
+    projectsUsed: opts.projectsUsed ?? 0, kbUsed: opts.kbUsed ?? 0, filesUsed: opts.filesUsed ?? 0,
+    inserts: [] as Record<string, unknown>[], uploaded: [] as string[], signed: [] as string[], removed: [] as string[],
+    indexed: [] as string[][], polls: new Map<string, number>(),
+    retried: new Set(sources.filter((x) => x.status === 'failed').map((x) => x.id)),  // a seeded failure Retries fine
+  }
+  const own = () => sources.filter((x) => !x.template_source_id)
+  const sum = (k: 'db_bytes' | 'byte_size') => own().reduce((t, x) => t + (x[k] ?? 0), 0)
+  const advance = () => {
+    for (const [id, polls] of st.polls) {
+      const row = sources.find((x) => x.id === id)
+      if (!row) { st.polls.delete(id); continue }
+      st.polls.set(id, polls + 1)
+      if (polls === 0) continue  // the first read after tutor-index still shows Pending
+      if (polls === 1) row.status = 'indexing'
+      else if (row.name.includes('broken') && !st.retried.has(id)) {
+        Object.assign(row, { status: 'failed', meta: { error: 'no_text', indexed_at: now() } })
+        st.retried.add(id)
+        st.polls.delete(id)
+      } else {
+        Object.assign(row, {
+          status: 'ready', db_bytes: READY_DB_BYTES,
+          meta: { passages: READY_PASSAGES, parse_mode: 'bookmarks', indexed_at: now() },
+        })
+        st.polls.delete(id)
+      }
+    }
+  }
+  type Send = (status: number, json?: unknown) => Promise<void>
+  /** Answers an uploads call, or returns false to let the main switch answer it. */
+  async function route(route: Route, url: URL, method: string, send: Send): Promise<boolean> {
+    const req = route.request()
+    const json = () => (req.postData() ? req.postDataJSON() : {})
+    const path = decodeURIComponent(url.pathname)
+    const one = req.headers().accept?.includes('vnd.pgrst.object')
+    const done = async (status: number, body?: unknown) => { await send(status, body); return true }
+    if (method === 'GET' && path === '/rest/v1/sources') { advance(); return false }
+    if (method === 'POST' && path === '/rest/v1/sources') {
+      const body = json()
+      st.inserts.push(body)
+      const extra = Object.keys(body).filter((k) => !['project_id', 'name', 'kind', 'origin', 'byte_size'].includes(k))
+      if (extra.length) return done(403, { message: `fake-supabase: column ${extra[0]} not allowed` })
+      const free = MAX_BYTES - st.filesUsed - sum('byte_size')
+      if (body.byte_size > free) {
+        const left = Math.round(free / 104_857.6) / 10
+        return done(403, { message: `Not enough file storage left (${left} of 25 MB). Remove a source to make room.` })
+      }
+      let name = body.name as string
+      for (let k = 2; sources.some((x) => x.project_id === body.project_id && x.name === name); k++) {
+        name = (body.name as string).replace(/(\.pdf)?$/i, ` (${k})$1`)
+      }
+      const id = `src-u${st.inserts.length}`
+      const row: Source = {
+        id, project_id: body.project_id, name, kind: 'pdf', origin: `${USER.id}/${id}.pdf`, status: 'pending',
+        byte_size: body.byte_size, db_bytes: 0, hidden_at: null, meta: {}, template_source_id: null, created_at: now(),
+      }
+      sources.push(row)
+      const out = { id, name, origin: row.origin }
+      return done(201, one ? out : [out])
+    }
+    if (method === 'PATCH' && path === '/rest/v1/sources') {
+      const row = own().find((x) => x.id === eq(url, 'id'))
+      const body = json()
+      if (sources.some((x) => x !== row && x.project_id === row?.project_id && x.name === body.name)) {
+        return done(409, { code: '23505', message: 'duplicate key value violates unique constraint' })
+      }
+      if (row) row.name = body.name
+      return done(204)
+    }
+    if (method === 'DELETE' && path === '/rest/v1/sources') {
+      const i = sources.findIndex((x) => x.id === eq(url, 'id') && !x.template_source_id)
+      if (i >= 0) sources.splice(i, 1)
+      return done(204)
+    }
+    if (method === 'POST' && path === '/rest/v1/rpc/create_project') {
+      if (st.projectsUsed >= 2) {
+        return done(200, { error: 'limit', limit: 'projects', used: st.projectsUsed, max: 2, resets_on: '2027-01-01' })
+      }
+      st.projectsUsed++
+      const id = `proj-new-${st.projectsUsed}`
+      projects.push({ id, name: json().project_name, template_id: null, starter_prompts: [], created_at: now() })
+      return done(200, { id })
+    }
+    const object = path.match(/^\/storage\/v1\/object\/kb-files\/(.+)$/)
+    if (method === 'POST' && object) {
+      const row = own().find((x) => x.origin === object[1] && x.status === 'pending')
+      if (!row || row.name.includes('upload-fail')) return done(400, { statusCode: '403', error: 'Unauthorized', message: 'new row violates row-level security policy' })
+      st.uploaded.push(object[1])
+      return done(200, { Key: `kb-files/${object[1]}`, Id: 'obj' })
+    }
+    if (method === 'DELETE' && path === '/storage/v1/object/kb-files') {
+      const { prefixes = [] } = json() as { prefixes?: string[] }
+      st.removed.push(...prefixes)
+      return done(200, prefixes.map((name) => ({ name })))
+    }
+    const sign = path.match(/^\/storage\/v1\/object\/sign\/kb-files\/(.+)$/)
+    if (method === 'POST' && sign) {
+      st.signed.push(sign[1])
+      return done(200, { signedURL: `/object/sign/kb-files/${sign[1]}?token=fake` })
+    }
+    if (method === 'GET' && sign) {
+      await route.fulfill({
+        status: 200, body: '%PDF-1.4 fake',
+        headers: { 'content-type': 'application/pdf', 'content-disposition': `attachment; filename="${url.searchParams.get('download') ?? 'file.pdf'}"` },
+      })
+      return true
+    }
+    if (method === 'POST' && path === '/functions/v1/tutor-index') {
+      const ids = (json() as { source_ids: string[] }).source_ids
+      st.indexed.push(ids)
+      for (const id of ids) {
+        const row = own().find((x) => x.id === id)
+        if (row) { Object.assign(row, { status: 'pending', meta: {} }); st.polls.set(id, 0) }
+      }
+      return done(200, { queued: ids, skipped: [] })
+    }
+    return false
+  }
+  return { st, route, kbBytes: () => st.kbUsed + sum('db_bytes'), fileBytes: () => st.filesUsed + sum('byte_size') }
+}
+// --- step 5: uploads (end) ---
+
 /** Answers every call to the fake Supabase origin from an in-memory store kept for this test. */
 export async function fakeSupabase(page: Page, opts: Options = {}) {
   let clock = Date.parse('2026-12-01T00:00:00Z')
@@ -122,15 +270,16 @@ export async function fakeSupabase(page: Page, opts: Options = {}) {
   }
   const projects: Project[] = opts.newUser ? [] : [PROJECT]
   const sources: Source[] = opts.newUser ? [] : lessons(PROJECT.id)
+  const uploads = uploadsState(opts.uploads ?? {}, sources, projects, now)
   const store = {
-    chats, messages, projects, sources, seeded: !opts.newUser, ensures: 0, turns: 0, wakes: 0,
+    chats, messages, projects, sources, seeded: !opts.newUser, ensures: 0, turns: 0, wakes: 0, uploads: uploads.st,
     bodies: [] as Record<string, unknown>[], messagesUsed: opts.messagesUsed ?? 0,
     deleteRequests: 0,  // step 7
   }
   const usage = () => ({
     plan: 'free', messages: { used: store.messagesUsed, max: 100, resets_on: '2027-01-01' },
-    projects: { used: 0, max: 2, resets_on: '2027-01-01' },
-    kb_bytes: { used: 0, max: MAX_BYTES }, file_bytes: { used: 0, max: MAX_BYTES },
+    projects: { used: uploads.st.projectsUsed, max: 2, resets_on: '2027-01-01' },
+    kb_bytes: { used: uploads.kbBytes(), max: MAX_BYTES }, file_bytes: { used: uploads.fileBytes(), max: MAX_BYTES },
     templates: opts.templates ?? (opts.newUser ? ['agentic-system-design'] : ['agentic-system-design', 'ai-engineering']),
   })
 
@@ -143,6 +292,7 @@ export async function fakeSupabase(page: Page, opts: Options = {}) {
       body: json === undefined ? '' : JSON.stringify(json),
     })
     if (method === 'OPTIONS') return send(204)
+    if (await uploads.route(route, url, method, send)) return
     const body = req.postData() ? req.postDataJSON() : {}
 
     switch (`${method} ${url.pathname}`) {

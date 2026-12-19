@@ -13,10 +13,10 @@ from functools import cache
 from pathlib import Path
 
 import psycopg
-import pypdf
 import tiktoken
 from pydantic_ai import Embedder
 
+from agents.tutor import pdf_parse
 from agents.tutor.db import EMBED_MODEL
 
 log = logging.getLogger(__name__)
@@ -204,23 +204,23 @@ async def embed_query(text: str) -> list[float]:
 
 
 def read_pdf(path: Path) -> tuple[list[str], list[OutlineEntry]]:
-    reader = pypdf.PdfReader(path)
-    pages = [(page.extract_text() or "").replace("\x00", "") for page in reader.pages]  # Postgres text rejects NUL
-    entries: list[OutlineEntry] = []
-
-    def walk(items: list, depth: int) -> None:
-        for item in items:
-            if isinstance(item, list):  # children of the preceding entry
-                walk(item, depth + 1)
-            elif (page := reader.get_destination_page_number(item)) is None:
-                log.warning("bookmark %r has no destination page; skipping it", item.title)
-            else:
-                entries.append(OutlineEntry(item.title, page + 1, depth))
-
-    walk(reader.outline, 0)
-    if not entries:
+    pages, outline = pdf_parse.extract(path)
+    if not outline:
         raise ValueError("PDF has no bookmarks")
-    return pages, entries
+    return pages, [OutlineEntry(*e) for e in outline]
+
+
+Row = tuple[str, str | None, str, str, str, int | None, int | None, str]  # section_key, url, path, …, pages, text
+
+
+def chunk_rows(nodes: list[Node]) -> list[Row]:
+    """(section_key, url, node_path, section_path, chapter, page_start, page_end, text) per chunk, in reading order."""
+    return [
+        (node.section_key or node.section_path, node.url, node.path, node.section_path, node.chapter,
+         node.page_start, node.page_end, text)
+        for node in nodes
+        for text in chunk_text(node.text)
+    ]
 
 
 async def ingest(conn: psycopg.Connection, source_id: uuid.UUID, path: Path, embed: EmbedFn = embed_documents,
@@ -234,12 +234,7 @@ async def ingest(conn: psycopg.Connection, source_id: uuid.UUID, path: Path, emb
         nodes = build_nodes(*read_pdf(path))
     else:
         raise ValueError("not a PDF or a folder of captured pages")
-    rows = [
-        (node.section_key or node.section_path, node.url, node.path, node.section_path, node.chapter,
-         node.page_start, node.page_end, text)
-        for node in nodes
-        for text in chunk_text(node.text)
-    ]
+    rows = chunk_rows(nodes)
     if not rows:  # e.g. a scanned PDF: keep the current chunks rather than wipe them
         raise ValueError(f"no text extracted from {path}")
     texts = [row[-1] for row in rows]

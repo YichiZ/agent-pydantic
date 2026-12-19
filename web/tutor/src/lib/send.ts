@@ -46,7 +46,7 @@ async function failure(res: ErrorResponse): Promise<FunctionFailure> {
 }
 
 /** Calls an Edge Function; a non-2xx reply throws its error line with the status. */
-async function call<T>(sb: SupabaseClient, name: string, body: object): Promise<T> {
+export async function call<T>(sb: SupabaseClient, name: string, body: object): Promise<T> {
   const { data, error } = await sb.functions.invoke(name, { body })
   if (!error) return data as T
   // supabase-js v2: FunctionsHttpError.context is the Response. Duck-typed: instanceof fails across realms.

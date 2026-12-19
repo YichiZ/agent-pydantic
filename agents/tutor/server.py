@@ -26,7 +26,7 @@ from pydantic import BaseModel, Field, model_validator
 from pydantic_ai.exceptions import ModelAPIError, UserError
 from pydantic_ai.messages import ModelRequest, ModelResponse, TextPart, UserPromptPart
 
-from agents.tutor import db, store as stores
+from agents.tutor import db, indexing, store as stores
 from agents.tutor.agent import Deps, split_suggestions, study_agent, without_suggestions
 
 NO_SECRET = "TUTOR_SECRET is not set: the server needs the secret the Edge Function sends as X-Tutor-Secret"
@@ -271,3 +271,18 @@ async def _answer(store: stores.Store, body: TurnIn,
     if not saved:
         return _error(409, BUSY), False, meta
     return _response(split_suggestions(result.output)[0], chat, state), True, meta
+
+
+@app.post("/index", status_code=202)
+async def index(body: indexing.IndexIn, background: BackgroundTasks, x_tutor_secret: str = Header("")):
+    """Indexes the user's uploaded files after answering (§5.1): the tutor-index Edge Function sends signed URLs and
+    real sizes, never a Storage key. 202 {"accepted": [ids]}; the Knowledge Base polls the sources' status."""
+    if not hmac.compare_digest(x_tutor_secret.encode(), os.environ["TUTOR_SECRET"].encode()):
+        return _error(401, "bad or missing X-Tutor-Secret")
+    try:
+        store = await run_in_threadpool(open_store)
+    except DATA_ERRORS:
+        log.exception("cannot reach the database")
+        return _error(502, NO_DB)
+    background.add_task(indexing.index_sources, store, body)  # closes the store
+    return {"accepted": [str(s.id) for s in body.sources]}

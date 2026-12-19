@@ -100,7 +100,7 @@ SOURCE_COLUMNS = ("id,project_id,name,kind,origin,status,byte_size,db_bytes,hidd
 
 
 def test_sources_read_only_own_and_only_the_listed_columns(two, conn):
-    ca, cb, pa, pb = two["ca"], two["cb"], two["pa"], two["pb"]
+    ca, cb, pa = two["ca"], two["cb"], two["pa"]
     sa = conn.execute("INSERT INTO sources (project_id, name, kind, origin) VALUES (%s, 'A doc', 'pdf', 'a.pdf') "
                       "RETURNING id", (pa,)).fetchone()[0]
     assert cb.post("/rpc/ensure_starter_projects", json={}).status_code in (200, 204)
@@ -109,13 +109,14 @@ def test_sources_read_only_own_and_only_the_listed_columns(two, conn):
     assert {r["meta"]["passages"] for r in rows} == {2} and all(r["template_source_id"] for r in rows)
     assert [r["name"] for r in ca.get("/sources", params={"select": "name"}).json()] == ["A doc"]
     assert refused(cb.get("/sources", params={"select": "id,version"}))  # server-only columns stay hidden
-    # no writes in step 3 (uploads come in step 5)
+    # starter rows are never renamed, deleted or unhidden from the browser (step 5's writes are for own rows only)
     mine = rows[0]["id"]
-    assert refused(cb.post("/sources", json={"project_id": str(pb), "name": "x", "kind": "pdf", "origin": "x"}))
-    assert refused(cb.patch("/sources", params={"id": f"eq.{mine}"}, json={"name": "renamed"}))
-    assert refused(cb.patch("/sources", params={"id": f"eq.{mine}"}, json={"hidden_at": None}))
-    assert refused(cb.delete("/sources", params={"id": f"eq.{mine}"}))
-    assert conn.execute("SELECT count(*) FROM sources WHERE id IN (%s, %s)", (mine, sa)).fetchone() == (2,)
+    sel = {"id": f"eq.{mine}", "select": "id"}
+    assert cb.patch("/sources", params=sel, json={"name": "renamed"}).json() == []
+    assert refused(cb.patch("/sources", params=sel, json={"hidden_at": None}))
+    assert cb.delete("/sources", params=sel).json() == []
+    assert conn.execute("SELECT count(*), min(name) FROM sources WHERE id IN (%s, %s)", (mine, sa)).fetchone() == (
+        2, "A doc")
 
 
 def test_hide_and_restore_only_own_starter_rows(two, conn):
@@ -193,3 +194,64 @@ def test_delete_my_account_asks_for_the_callers_deletion_only(two, conn):
         assert conn.execute("SELECT count(*) FROM projects WHERE user_id = %s", (uid,)).fetchone() == (1,)
     assert ca.get("/chats").json()[0]["title"] == "secret"
     assert refused(cb.get("/activity_log"))
+
+
+
+# --- Step 5: uploads (own PDF rows, create_project, Storage paths) ---
+
+UPLOAD = "id,name,origin,status"
+
+
+def upload(c: httpx.Client, pid, name="paper.pdf", size=1000, **extra) -> httpx.Response:
+    return c.post("/sources", params={"select": UPLOAD},
+                  json={"project_id": str(pid), "name": name, "kind": "pdf", "origin": "x", "byte_size": size, **extra})
+
+
+def test_sources_insert_only_into_own_projects_with_the_path_set_by_the_server(two, conn):
+    ca, cb, a, pa, pb = two["ca"], two["cb"], two["a"], two["pa"], two["pb"]
+    assert refused(upload(cb, pa))  # a's project
+    r = upload(cb, pb, origin=f"{a}/stolen.pdf")
+    assert r.status_code == 201
+    row = r.json()[0]
+    assert (row["origin"], row["status"]) == (f"{two['b']}/{row['id']}.pdf", "pending")
+    for extra in ({"status": "ready"}, {"db_bytes": 0}, {"template_source_id": row["id"]}, {"meta": {}},
+                  {"job_started_at": None}, {"version": 2}):
+        assert refused(upload(cb, pb, "y.pdf", **extra)), extra  # server-only columns
+    assert conn.execute("SELECT count(*) FROM sources WHERE project_id = %s", (pa,)).fetchone() == (0,)
+    over = upload(cb, pb, "huge.pdf", size=26 * 1024 * 1024)
+    assert over.status_code == 400 and "over 25 MB" in over.json()["message"]
+    assert len(upload(ca, pa).json()) == 1
+
+
+def test_sources_rename_and_delete_only_own_rows(two, conn):
+    ca, cb, pa, pb = two["ca"], two["cb"], two["pa"], two["pb"]
+    sa = upload(ca, pa).json()[0]["id"]
+    sb_ = upload(cb, pb).json()[0]["id"]
+    on = lambda sid: {"id": f"eq.{sid}", "select": "id,name"}  # noqa: E731
+    assert cb.patch("/sources", params=on(sa), json={"name": "mine"}).json() == []
+    assert cb.delete("/sources", params=on(sa)).json() == []
+    assert refused(cb.patch("/sources", params=on(sb_), json={"status": "ready"}))
+    assert refused(cb.patch("/sources", params=on(sb_), json={"project_id": str(pa)}))
+    assert cb.patch("/sources", params=on(sb_), json={"name": " Better.pdf "}).json()[0]["name"] == "Better.pdf"
+    assert len(cb.delete("/sources", params=on(sb_)).json()) == 1
+    assert conn.execute("SELECT name FROM sources WHERE id = %s", (sa,)).fetchone() == ("paper.pdf",)
+
+
+def test_create_project_for_the_caller_only(two, conn):
+    cb = two["cb"]
+    pid = cb.post("/rpc/create_project", json={"project_name": "Mine"}).json()["id"]
+    assert conn.execute("SELECT user_id FROM projects WHERE id = %s", (pid,)).fetchone() == (two["b"],)
+    assert refused(cb.post("/rpc/create_project", json={"project_name": "x", "uid": str(two["a"])}))
+    anon = httpx.post(f"{cb.base_url}/rpc/create_project", json={"project_name": "x"},
+                      headers={"Content-Profile": "tutor"})
+    assert refused(anon)
+    assert conn.execute("SELECT count(*) FROM projects WHERE user_id = %s", (two["a"],)).fetchone() == (1,)
+
+
+# Storage paths: the Storage API runs the policies as role authenticated with the user's JWT claims, so they are
+# checked in SQL the same way (test_uploads.py: upload, read, update and delete, both users).
+from agents.tutor.tests.test_uploads import (  # noqa: E402
+    storage, test_read_and_delete_only_own_folder, test_upload_only_to_own_pending_pdf_path,
+)
+
+__all__ = ["storage", "test_read_and_delete_only_own_folder", "test_upload_only_to_own_pending_pdf_path"]
