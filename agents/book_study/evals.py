@@ -1,6 +1,6 @@
 """Evals for the study bot: retrieval (does db.search find the right section?) and answer behaviour (cites, admits
 gaps, quizzes without grading early). Cases live in the gitignored data/evals.json; each run writes detail JSON to
-data/eval-runs/. Run: uv run python -m agents.book_study.evals [--kind retrieval|answer|all]
+data/eval-runs/. Run: uv run python -m agents.book_study.evals [--kind retrieval|answer|all] [--project NAME]
 """
 
 import argparse
@@ -17,11 +17,13 @@ from pydantic_ai.messages import ToolCallPart, ToolReturnPart
 
 from agents.book_study import db, ingest
 from agents.book_study.agent import Deps, study_agent
+from agents.book_study.ingest import SEP
 
 DATA = Path(__file__).parent / "data"
 EMBED_USD_PER_TOKEN = 0.02 / 1_000_000  # text-embedding-3-small
 K = 6
-CITATION = re.compile(r"\[([^\[\]]+?),\s*pp?\.\s*\d+")
+# PDF [Source › path, p. N] / [Source › path, pp. N–M]; web [Source › path](url)
+CITATION = re.compile(r"\[([^\[\]]+?)(?:,\s*pp?\.\s*\d+|\]\(https?://)")
 
 
 def hit_rank(paths: list[str], expected: list[str]) -> int | None:
@@ -34,8 +36,8 @@ def mrr(ranks: list[int | None]) -> float:
 
 
 def citations(text: str) -> list[str]:
-    """Paths of `[path, p. N]` / `[path, pp. N–M]` citations, in order."""
-    return [m.strip() for m in CITATION.findall(text)]
+    """Section paths of PDF and web citations, in order, without the leading source name."""
+    return [m.split(SEP, 1)[-1].strip() for m in CITATION.findall(text)]
 
 
 def admits_gap(text: str) -> bool:
@@ -55,12 +57,11 @@ def _stats(name: str, n: int, acc: str, secs: list[float], usd: float, extra: st
     return f"{name:<22} n={n:<3} {acc:<34} mean {mean:6.2f}s  p95 {p95(secs):6.2f}s  ${usd:.6f} {extra}"
 
 
-async def run_retrieval(conn, cases: list[dict]) -> list[dict]:
+async def run_retrieval(conn, project_id: int, cases: list[dict]) -> list[dict]:
     rows = []
     for c in cases:
         t0 = time.perf_counter()
-        hits = db.search(conn, db.project_id(conn, db.MIGRATED_PROJECT),  # interim: replaced in Task 8
-                         c["question"], await ingest.embed_query(c["question"]), k=K,
+        hits = db.search(conn, project_id, c["question"], await ingest.embed_query(c["question"]), k=K,
                          section_prefix=c.get("section_prefix"))
         rows.append({"id": c["id"], "style": c["style"], "secs": time.perf_counter() - t0,
                      "tokens": ingest._n_tokens(c["question"]),
@@ -85,14 +86,13 @@ def _attempt_max(conn) -> int:
     return conn.execute("SELECT coalesce(max(id), 0) FROM attempts").fetchone()[0]
 
 
-async def run_answer(conn, cases: list[dict]) -> list[dict]:
+async def run_answer(conn, project_id: int, cases: list[dict]) -> list[dict]:
     rows = []
     for c in cases:
         before = _attempt_max(conn)
         t0 = time.perf_counter()
         try:
-            result = await study_agent().run(c["question"], deps=Deps(  # interim: replaced in Task 8
-                conn, random.Random(0), db.project_id(conn, db.MIGRATED_PROJECT)))
+            result = await study_agent().run(c["question"], deps=Deps(conn, random.Random(0), project_id))
         finally:  # the user's quiz history must stay exactly as it was
             created = conn.execute("DELETE FROM attempts WHERE id > %s", (before,)).rowcount
         secs = time.perf_counter() - t0
@@ -127,15 +127,16 @@ def report_answer(rows: list[dict]) -> None:
     print("  failures:", ", ".join(f"{r['id']}({r['expect']})" for r in rows if not r["passed"]) or "none")
 
 
-async def main(kind: str) -> None:
+async def main(kind: str, project: str) -> None:
     cases = json.loads((DATA / "evals.json").read_text())
     conn = db.connect()
-    run: dict = {"started": datetime.now().isoformat(timespec="seconds"), "kind": kind}
+    pid = db.project_id(conn, project)
+    run: dict = {"started": datetime.now().isoformat(timespec="seconds"), "kind": kind, "project": project}
     if kind in ("retrieval", "all"):
-        run["retrieval"] = await run_retrieval(conn, [c for c in cases if c["kind"] == "retrieval"])
+        run["retrieval"] = await run_retrieval(conn, pid, [c for c in cases if c["kind"] == "retrieval"])
         report_retrieval(run["retrieval"])
     if kind in ("answer", "all"):
-        run["answer"] = await run_answer(conn, [c for c in cases if c["kind"] == "answer"])
+        run["answer"] = await run_answer(conn, pid, [c for c in cases if c["kind"] == "answer"])
         report_answer(run["answer"])
     out = DATA / "eval-runs" / f"{datetime.now():%Y%m%d-%H%M%S}.json"
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -146,4 +147,6 @@ async def main(kind: str) -> None:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--kind", choices=["retrieval", "answer", "all"], default="all")
-    asyncio.run(main(parser.parse_args().kind))
+    parser.add_argument("--project", default=db.MIGRATED_PROJECT, help=f"default {db.MIGRATED_PROJECT!r}")
+    args = parser.parse_args()
+    asyncio.run(main(args.kind, args.project))

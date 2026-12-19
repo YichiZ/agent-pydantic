@@ -13,16 +13,20 @@ def test_mrr():
     assert mrr([]) == 0.0
 
 
-def test_citations_single_page_and_range():
-    text = "Gills pull oxygen [1. Fish › Gills, p. 12]; fins steer [1. Fish › Fins, pp. 14–16]. [not a cite]"
-    assert citations(text) == ["1. Fish › Gills", "1. Fish › Fins"]
+def test_citations_drop_the_source_prefix_in_both_forms():
+    text = ("Gills pull oxygen [Pond Book › 1. Fish › Gills, p. 12]; fins steer [Pond Book › 1. Fish › Fins, pp. 14–16]."
+            " Frogs hop [Frog Site › Frogs › Hopping](https://example.test/frogs/hopping). [not a cite](nowhere)")
+    assert citations(text) == ["1. Fish › Gills", "1. Fish › Fins", "Frogs › Hopping"]
+    assert hit_rank(citations(text), ["Frogs"]) == 3
 
 
 def test_admits_gap_must_come_before_any_citation():
     assert admits_gap("The book doesn’t cover this. Outside knowledge: ...")
-    assert admits_gap("The book doesn't cover X, but see [1. Fish › Gills, p. 3].")
-    assert not admits_gap("Fish breathe [1. Fish › Gills, p. 3]. The book doesn't cover frogs.")
+    assert admits_gap("The book doesn't cover X, but see [Pond Book › 1. Fish › Gills, p. 3].")
+    assert not admits_gap("Fish breathe [Pond Book › 1. Fish › Gills, p. 3]. The book doesn't cover frogs.")
     assert not admits_gap("Here is the answer.")
+    assert not admits_gap("Frogs hop [Frog Site › Frogs](https://example.test/f). The book doesn't cover toads.")
+    assert admits_gap("The book doesn't cover toads; see [Frog Site › Frogs](https://example.test/f).")
 
 
 def test_p95_nearest_rank():
