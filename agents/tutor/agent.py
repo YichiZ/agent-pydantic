@@ -173,11 +173,11 @@ def keep_recent(messages: list[ModelMessage]) -> list[ModelMessage]:
     return messages  # no safe cut inside the window: keep everything
 
 
-
 def turn_failed(e: Exception) -> str:
     """One line about a failed turn; the history stays as it was, so the user can just ask again."""
     detail = str(e).strip().splitlines()[0] if str(e).strip() else ""
     return f"That turn failed ({type(e).__name__}: {detail}); ask again."
+
 
 # Built lazily so importing this module never touches credentials or the network.
 @cache

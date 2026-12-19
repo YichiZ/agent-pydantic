@@ -59,7 +59,7 @@ def test_refuses_to_start_without_secret(monkeypatch):
 
 def test_turn_requires_secret(client, conn, monkeypatch):
     chat = new_chat(conn, uid := user(conn))
-    monkeypatch.setattr(db, "DATABASE_URL", None)  # any DB access would fail with 500, not 401
+    monkeypatch.setattr(db, "DATABASE_URL", None)  # any DB access would fail with 502, not 401
     for headers in ({}, {"X-Tutor-Secret": "wrong"}):
         r = turn(client, uid, chat, "Q1", headers)
         assert r.status_code == 401 and set(r.json()) == {"error"}
@@ -133,3 +133,19 @@ def test_quiz_attempt_gets_user_and_chat(client, conn):
     with study_agent().override(model=FunctionModel(grade)):
         assert turn(client, uid, chat, "my answer").json()["reply"] == "graded"
     assert conn.execute("SELECT user_id, chat_id FROM attempts").fetchall() == [(uid, chat)]
+
+
+def test_db_unreachable_hides_connection_details(client, conn, monkeypatch):
+    chat = new_chat(conn, uid := user(conn))
+    monkeypatch.setattr(db, "DATABASE_URL", "postgresql://secretuser:pw@127.0.0.1:1/nope")
+    r = turn(client, uid, chat, "Q1")
+    assert r.status_code == 502 and r.json() == {"error": "the tutor can't reach its database; try again"}
+    monkeypatch.setattr(db, "DATABASE_URL", None)
+    assert turn(client, uid, chat, "Q1").json() == {"error": "the tutor can't reach its database; try again"}
+
+
+def test_bad_request_is_one_line_error(client, conn):
+    r = turn(client, user(conn), uuid.uuid4(), "")
+    assert r.status_code == 422 and r.json() == {"error": "bad request: invalid text"}
+    r = client.post("/turn", json={"user_id": "not-a-uuid-SECRETINPUT", "text": "x" * 4001}, headers=OK)
+    assert r.status_code == 422 and r.json() == {"error": "bad request: invalid chat_id, text, user_id"}

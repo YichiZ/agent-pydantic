@@ -10,8 +10,10 @@ import random
 from contextlib import asynccontextmanager
 from uuid import UUID
 
-from fastapi import FastAPI, Header
+import psycopg
+from fastapi import FastAPI, Header, Request
 from fastapi.concurrency import run_in_threadpool
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
@@ -19,6 +21,7 @@ from agents.tutor import db
 from agents.tutor.agent import Deps, study_agent, turn_failed
 
 NO_SECRET = "TUTOR_SECRET is not set: the server needs the secret the Edge Function sends as X-Tutor-Secret"
+NO_DB = "the tutor can't reach its database; try again"  # fixed: connect errors name the host and user
 log = logging.getLogger(__name__)
 
 
@@ -42,6 +45,12 @@ def _error(status: int, msg: str) -> JSONResponse:
     return JSONResponse({"error": msg}, status_code=status)
 
 
+@app.exception_handler(RequestValidationError)
+async def bad_request(_request: Request, exc: RequestValidationError) -> JSONResponse:
+    fields = sorted({str(e["loc"][-1]) for e in exc.errors()})  # names only: never echo the input
+    return _error(422, f"bad request: invalid {', '.join(fields)}")
+
+
 @app.get("/health")
 def health() -> dict:
     return {"ok": True}
@@ -54,7 +63,12 @@ async def turn(body: TurnIn, x_tutor_secret: str = Header("")):
     # The agent runs on this event loop (its cached model client is bound to one loop); blocking DB calls that can
     # wait go to the threadpool, so a turn waiting on another turn's row lock doesn't stall the loop.
     try:
-        with await run_in_threadpool(db.connect) as conn, conn.transaction():  # lock held from load to save
+        conn = await run_in_threadpool(db.connect)
+    except (db.MissingDatabaseURL, psycopg.OperationalError):
+        log.exception("cannot reach the database")
+        return _error(502, NO_DB)
+    try:
+        with conn, conn.transaction():  # lock held from load to save
             chat = await run_in_threadpool(db.load_chat, conn, body.chat_id, body.user_id)
             if chat is None:
                 return _error(404, "no such chat")
