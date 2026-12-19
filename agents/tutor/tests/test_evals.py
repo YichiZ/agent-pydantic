@@ -41,9 +41,15 @@ def test_p95_nearest_rank():
 def test_main_unknown_project_one_line(conn, monkeypatch, capsys):
     from agents.tutor.tests.conftest import TEST_URL
 
+    from agents.tutor.tests.conftest import project
+
     monkeypatch.setattr(db, "DATABASE_URL", TEST_URL)
-    assert asyncio.run(evals.main("all", "Nope")) == 1
+    project(conn, "Nope", "b@test")  # someone else's project of that name
+    user(conn, "a@test")
+    assert asyncio.run(evals.main("all", "Nope", user="a@test")) == 1
     assert capsys.readouterr().err.strip() == "no project named 'Nope'; projects: none yet"
+    assert asyncio.run(evals.main("retrieval", "Nope")) == 1  # every kind needs the user: projects are theirs
+    assert "--user" in capsys.readouterr().err
 
 
 # --- judged eval (offline: FunctionModel stands in for the tutor and the judge) ---

@@ -12,7 +12,7 @@ from pydantic_ai.messages import ModelMessagesTypeAdapter, ModelResponse, TextPa
 from pydantic_ai.models.function import FunctionModel
 
 from agents.tutor import db
-from agents.tutor.tests.conftest import source_id, user
+from agents.tutor.tests.conftest import project, source_id, user
 
 
 def new_chat(conn, uid: uuid.UUID) -> uuid.UUID:
@@ -115,8 +115,9 @@ def test_rls_hides_other_users_rows(conn):
     with as_user(conn, b):
         for table in ("chats", "chat_messages", "attempts"):
             assert conn.execute(f"SELECT count(*) FROM {table}").fetchone()[0] == 0, table
-        assert conn.execute("SELECT count(*) FROM projects").fetchone()[0] == 1
+        assert conn.execute("SELECT count(*) FROM projects").fetchone()[0] == 0  # a's project
     with as_user(conn, a):  # the owner does see them
+        assert conn.execute("SELECT count(*) FROM projects").fetchone()[0] == 1
         assert conn.execute("SELECT count(*) FROM chat_messages").fetchone()[0] == 4
         assert conn.execute("SELECT count(*) FROM attempts").fetchone()[0] == 1
     for table in ("chunks", "sources"):
@@ -134,8 +135,9 @@ def test_browser_has_no_access_to_activity_log(conn):
 
 def test_browser_cannot_write_history(conn):
     a, b = user(conn, "a@test"), user(conn, "b@test")
-    own = new_chat(conn, b)
-    pid = conn.execute("SELECT project_id FROM chats WHERE id = %s", (own,)).fetchone()[0]
+    pid = project(conn, "B's", "b@test")
+    own = conn.execute("INSERT INTO chats (user_id, project_id, title) VALUES (%s, %s, 'T') RETURNING id",
+                       (b, pid)).fetchone()[0]
     with as_user(conn, b), pytest.raises(psycopg.errors.InsufficientPrivilege):
         conn.execute("UPDATE chats SET history = '[{}]' WHERE id = %s", (own,))
     with as_user(conn, b):  # renaming is allowed

@@ -19,7 +19,11 @@ vi.mock('@/lib/supabase', () => ({
     },
   },
 }))
-vi.mock('@/lib/chats', () => ({ listProjects: vi.fn().mockResolvedValue([]) }))
+vi.mock('@/lib/chats', async (load) => ({
+  ...await load<typeof import('@/lib/chats')>(),
+  ensureStarterProjects: vi.fn().mockResolvedValue(undefined),
+  listProjects: vi.fn().mockResolvedValue([]),
+}))
 vi.mock('@/pages/Landing', () => ({ Landing: () => <h1>Landing</h1> }))
 
 import App from './App'

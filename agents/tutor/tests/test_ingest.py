@@ -9,7 +9,7 @@ import tiktoken
 
 from agents.tutor import db, ingest
 from agents.tutor.ingest import OutlineEntry, build_nodes, chunk_text
-from agents.tutor.tests.conftest import source_id, user
+from agents.tutor.tests.conftest import project, source_id, user
 
 PAGES = [
     "Alpha\nThe first chapter opens here.",
@@ -48,7 +48,7 @@ def test_ingest_stores_chunks_with_citations(conn):
 
 
 def test_reingest_one_source_keeps_other_sources(conn):
-    pid = db.create_project(conn, "P")
+    pid = project(conn, "P")
     a, b = db.upsert_source(conn, pid, "A", "pdf", ""), db.upsert_source(conn, pid, "B", "pdf", "")
     run(conn, a)
     run(conn, b)
@@ -71,7 +71,7 @@ def test_reingest_replaces_chunks(conn):
 
 
 def test_reingest_keeps_attempts(conn):
-    sid = db.upsert_source(conn, db.create_project(conn, "P"), "book", "pdf", "book.pdf")
+    sid = db.upsert_source(conn, project(conn, "P"), "book", "pdf", "book.pdf")
     conn.execute("INSERT INTO attempts (user_id, source_id, section_key, section_path, question, user_answer, score, feedback) "
                  "VALUES (%s, %s, 'Alpha › Introduction', 'Alpha › Introduction', 'q', 'a', 1, 'f')", (user(conn), sid))
     run(conn, sid)

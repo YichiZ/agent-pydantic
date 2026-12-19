@@ -5,8 +5,8 @@ tutor_agent (the deployed server: its Daytona sandbox reaches only port 443, not
 
 import json
 import uuid
-from collections.abc import Callable
-from dataclasses import dataclass
+from collections.abc import Callable, Collection, Sequence
+from dataclasses import dataclass, field
 from statistics import fmean
 from typing import Any, Literal
 
@@ -56,10 +56,17 @@ class Chat:
 class Catalog:
     sources: dict[str, uuid.UUID]  # name -> id, by name
     chapter_rows: list[tuple[uuid.UUID, str]]  # (source_id, chapter), by chapter
+    collections: dict[str, list[uuid.UUID]] = field(default_factory=dict)  # collection -> its source ids, by name
 
-    def chapters(self, source_id: uuid.UUID | None = None) -> list[str]:
-        """Distinct chapters in order, of one source or all."""
-        return list(dict.fromkeys(ch for sid, ch in self.chapter_rows if source_id in (None, sid)))
+    def chapters(self, source_ids: Collection[uuid.UUID] | None = None) -> list[str]:
+        """Distinct chapters in order, of some sources or all."""
+        return list(dict.fromkeys(ch for sid, ch in self.chapter_rows if source_ids is None or sid in source_ids))
+
+    def source_ids(self, name: str) -> list[uuid.UUID]:
+        """The source with this name, else every source of the collection with it (case-insensitive); [] if none."""
+        n = name.lower()
+        return ([i for s, i in self.sources.items() if s.lower() == n]
+                or next((ids for c, ids in self.collections.items() if c.lower() == n), []))
 
 
 @dataclass(frozen=True)
@@ -95,15 +102,21 @@ class Store:
 
     def catalog(self, project_id: uuid.UUID) -> Catalog:
         out = self._rpc("catalog", {"project": project_id}, True)
-        return Catalog({name: _uuid(id_) for name, id_ in out["sources"]},
-                       [(_uuid(sid), ch) for sid, ch in out["chapters"]])
+        collections: dict[str, list[uuid.UUID]] = {}
+        for _name, id_, collection in out["sources"]:
+            if collection:
+                collections.setdefault(collection, []).append(_uuid(id_))
+        return Catalog({name: _uuid(id_) for name, id_, _ in out["sources"]},
+                       [(_uuid(sid), ch) for sid, ch in out["chapters"]], collections)
 
     def search(self, project_id: uuid.UUID, query: str, query_vec: list[float], k: int = 6, n: int = 30,
-               source_id: uuid.UUID | None = None, section_prefix: str | None = None) -> list[Hit]:
-        """Hybrid search: the vector and full-text top n, fused by reciprocal rank, top k. `section_prefix` is
-        matched literally."""
+               source_ids: Sequence[uuid.UUID] | None = None, section_prefix: str | None = None) -> list[Hit]:
+        """Hybrid search: the vector and full-text top n, fused by reciprocal rank, top k; within `source_ids` if
+        given. `section_prefix` is matched literally."""
+        # Arrays go as Postgres literals, like `vec`: the same text over psycopg and PostgREST.
+        srcs = None if source_ids is None else "{" + ",".join(str(i) for i in source_ids) + "}"
         rows = self._rpc("search_candidates", {
-            "project": project_id, "query": query, "n": n, "src": source_id, "prefix": section_prefix,
+            "project": project_id, "query": query, "n": n, "srcs": srcs, "prefix": section_prefix,
             "vec": json.dumps([float(x) for x in query_vec], separators=(",", ":"))}, False)
         rows = sorted(rows, key=lambda r: (r["leg"], r["rnk"]))  # vector leg first, so it wins rrf's ties
         hits = {r["id"]: Hit(r["node_path"], r["section_path"], r["page_start"], r["page_end"], r["text"],

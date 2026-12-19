@@ -28,6 +28,11 @@ export function chatTitle(text: string): string {
 
 const tutor = (sb: SupabaseClient) => sb.schema('tutor')
 
+/** Records the visit and seeds the user's starter project on first use; idempotent (design doc §4.6). */
+export async function ensureStarterProjects(sb: SupabaseClient): Promise<void> {
+  must(await tutor(sb).rpc('ensure_starter_projects'))
+}
+
 export async function listProjects(sb: SupabaseClient): Promise<Project[]> {
   return must(await tutor(sb).from('projects').select('id, name').order('name', { ascending: true }))
 }

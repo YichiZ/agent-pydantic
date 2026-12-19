@@ -70,9 +70,16 @@ class Deps:
     quiz_section: str | None = None  # the section start_quiz printed
 
 
+def _label(hit: Hit) -> str:
+    """Source › node path, without the node path's first segment when it repeats the source name (a lesson's
+    passages start with the lesson title, which names the source)."""
+    path = hit.node_path.removeprefix(f"{hit.source}{SEP}")
+    return hit.source if path == hit.source else f"{hit.source}{SEP}{path}"
+
+
 def _format(hit: Hit) -> str:
     """PDF: [Source › node path, p. N]; web: [Source › node path](url)."""
-    label = f"{hit.source}{SEP}{hit.node_path}"
+    label = _label(hit)
     if hit.url:
         return f"[{label}]({hit.url})\n{hit.text}"
     if hit.page_start is None:
@@ -93,48 +100,54 @@ async def search_sources(ctx: RunContext[Deps], query: str, source: str | None =
                          chapter: str | None = None) -> str:
     """Search the project's sources for passages about `query`, optionally only one source and one chapter."""
     store, pid = ctx.deps.store, ctx.deps.project_id
-    sid = None
+    sids = None
     # Off the event loop: a store call blocks (up to the REST timeout) and would stall every other turn.
     catalog = await asyncio.to_thread(store.catalog, pid) if source or chapter else None
-    if source:
-        sources = catalog.sources
-        sid = next((i for name, i in sources.items() if name.lower() == source.lower()), None)
-        if sid is None:
-            return f"No source named {source!r}. Choose one of:\n" + "\n".join(sources)
+    if source:  # a source name, or a collection's ("Hello Interview": all its lessons)
+        sids = catalog.source_ids(source)
+        if not sids:
+            return f"No source named {source!r}. Choose one of:\n" + "\n".join(catalog.sources)
     prefix = None
     if chapter:
-        chapters = catalog.chapters(sid)
+        chapters = catalog.chapters(sids)
         matches = _resolve_chapter(chapters, chapter)
         if len(matches) != 1:
             listed = "\n".join(matches or chapters)
             return f"Chapter {chapter!r} matches {'several' if matches else 'no'} chapters. Choose one of:\n{listed}"
         prefix = f"{matches[0]}{SEP.rstrip()}"  # "1. X ›" so "1." can't match "10."
     vec = await ingest.embed_query(query)
-    hits = await asyncio.to_thread(store.search, pid, query, vec, source_id=sid, section_prefix=prefix)
+    hits = await asyncio.to_thread(store.search, pid, query, vec, source_ids=sids, section_prefix=prefix)
     if not hits:
         return "No passages found."
     return "\n\n".join(_format(h) for h in hits)
 
 
-def _quiz_scope(store: Store, project_id: uuid.UUID, scope: str | None) -> tuple[str | None, str | None]:
-    """pick_section's (scope, chapter): a source name becomes scope "source ›"; a scope naming exactly one chapter
-    becomes that chapter, matched as a whole path segment so "1. X" can't match "11. X"; else the scope as given."""
+def _quiz_scope(store: Store, project_id: uuid.UUID,
+                scope: str | None) -> tuple[str | None, str | None, list[uuid.UUID] | None]:
+    """pick_section's (scope, chapter) and the sources to pick from: a source name becomes scope "source ›"; a
+    collection name keeps its sources; a scope naming exactly one chapter becomes that chapter, matched as a whole
+    path segment so "1. X" can't match "11. X"; else the scope as given."""
     if not scope:
-        return None, None
+        return None, None, None
     catalog: Catalog = store.catalog(project_id)
     if scope.lower() in {s.lower() for s in catalog.sources}:
-        return f"{scope}{SEP.rstrip()}", None
+        return f"{scope}{SEP.rstrip()}", None, None
+    if sids := catalog.source_ids(scope):
+        return None, None, sids
     if len(matches := _resolve_chapter(catalog.chapters(), scope)) == 1:
-        return None, matches[0]
-    return scope, None
+        return None, matches[0], None
+    return scope, None, None
 
 
 def start_quiz(ctx: RunContext[Deps], scope: str | None = None) -> str:
     """Pick the next section to quiz (weak and unseen first), within `scope` (a source, chapter or section) if given,
     and return its passages."""
     store, pid = ctx.deps.store, ctx.deps.project_id
-    section_scope, chapter = _quiz_scope(store, pid, scope)
-    section = choose_section(store.mastery(pid, ctx.deps.user_id), section_scope, ctx.deps.rng, chapter=chapter)
+    section_scope, chapter, sids = _quiz_scope(store, pid, scope)
+    scores = store.mastery(pid, ctx.deps.user_id)
+    if sids is not None:
+        scores = {s: m for s, m in scores.items() if s.source_id in sids}
+    section = choose_section(scores, section_scope, ctx.deps.rng, chapter=chapter)
     if section is None:
         return f"no section matches {scope}"
     rows, recent = store.quiz_material(section.source_id, section.section_key, ctx.deps.user_id, RECENT_QUESTIONS)

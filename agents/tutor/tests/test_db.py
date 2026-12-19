@@ -10,7 +10,7 @@ import pytest
 from agents.tutor import db
 from agents.tutor.db import Hit, Section, mastery, pick_section, record_attempt, search
 from agents.tutor.store import rrf
-from agents.tutor.tests.conftest import source_id, user
+from agents.tutor.tests.conftest import project, source_id, user
 from agents.tutor.tests.test_chats import new_chat
 
 def test_init_db_creates_tables(conn):
@@ -43,40 +43,58 @@ def test_connect_without_url_fails_clearly(monkeypatch):
 
 
 def test_create_and_resolve_project(conn):
-    pid = db.create_project(conn, "System design")
-    assert db.project_id(conn, "System design") == pid
-    assert db.project_id(conn, None) == pid  # only one project
-    db.create_project(conn, "Other")
+    a, b = user(conn, "a@test"), user(conn, "b@test")
+    pid = db.create_project(conn, "System design", a)
+    assert db.project_id(conn, "System design", a) == pid
+    assert db.project_id(conn, None, a) == pid  # only one project
+    with pytest.raises(ValueError, match="no project named 'System design'; projects: none yet"):
+        db.project_id(conn, "System design", b)  # someone else's
+    db.create_project(conn, "Other", a)
     with pytest.raises(ValueError, match="System design"):
-        db.project_id(conn, None)  # ambiguous: lists names
+        db.project_id(conn, None, a)  # ambiguous: lists names
     with pytest.raises(ValueError, match="Other"):
-        db.project_id(conn, "Nope")  # unknown: lists names
-    with pytest.raises(ValueError):
-        db.create_project(conn, "Other")
-    assert db.list_projects(conn) == [("Other", 0), ("System design", 0)]
+        db.project_id(conn, "Nope", a)  # unknown: lists names
+    db.create_project(conn, "Other", a)  # names may repeat
+    with pytest.raises(ValueError, match="several projects named 'Other'"):
+        db.project_id(conn, "Other", a)
+    db.create_project(conn, "Other", b)
+    assert db.list_projects(conn) == [("a@test", "Other", 0), ("a@test", "Other", 0), ("a@test", "System design", 0),
+                                      ("b@test", "Other", 0)]
+
+
+def test_templates_are_ownerless_and_listed_first(conn):
+    tid = db.template_id(conn, "agentic-system-design", create=True)
+    assert db.template_id(conn, "agentic-system-design", create=True) == tid
+    with pytest.raises(ValueError, match="no template 'ai-engineering'"):
+        db.template_id(conn, "ai-engineering")
+    project(conn, "Mine")
+    assert db.list_projects(conn) == [("template agentic-system-design", "Agentic system design", 0),
+                                      ("a@test", "Mine", 0)]
+    with pytest.raises(psycopg.errors.CheckViolation):  # only templates have no owner
+        conn.execute("INSERT INTO projects (name) VALUES ('Nobody''s')")
 
 
 def test_ids_are_uuids(conn):
-    pid = db.create_project(conn, "P")
+    pid = project(conn, "P")
     assert isinstance(pid, uuid.UUID)
     assert isinstance(db.upsert_source(conn, pid, "Book", "pdf", "a.pdf"), uuid.UUID)
 
 
 def test_project_id_none_with_no_projects(conn):
     with pytest.raises(ValueError):
-        db.project_id(conn, None)
+        db.project_id(conn, None, user(conn))
 
 
 def test_upsert_source_keeps_id(conn):
-    pid = db.create_project(conn, "P")
+    pid = project(conn, "P")
     a = db.upsert_source(conn, pid, "Book", "pdf", "a.pdf")
     assert db.upsert_source(conn, pid, "Book", "pdf", "b.pdf") == a
     assert conn.execute("SELECT origin FROM sources WHERE id = %s", (a,)).fetchone()[0] == "b.pdf"
-    assert db.list_projects(conn) == [("P", 1)]
+    assert db.list_projects(conn) == [("a@test", "P", 1)]
 
 
 def test_source_names_unique_case_insensitively(conn):
-    pid = db.create_project(conn, "P")
+    pid = project(conn, "P")
     a = db.upsert_source(conn, pid, "Hello Interview", "web", "a")
     assert db.upsert_source(conn, pid, "hello interview", "web", "b") == a
     assert conn.execute("SELECT name, origin FROM sources").fetchall() == [("Hello Interview", "b")]
@@ -86,7 +104,7 @@ def test_source_names_unique_case_insensitively(conn):
 
 def test_remove_source_cascades(conn):
     add(conn, "Ch1 › Basics", "Invented gears.", unit(0))  # files under project "Test", source "Book"
-    pid, sid = db.project_id(conn, "Test"), source_id(conn)
+    pid, sid = project(conn), source_id(conn)
     record_attempt(conn, user(conn), None, sid, "Ch1 › Basics", "Ch1 › Basics", "Q?", "A.", 1, "ok")
     assert conn.execute("SELECT count(*) FROM attempts WHERE source_id = %s", (sid,)).fetchone()[0] == 1
     db.remove_source(conn, pid, "Book")
@@ -119,7 +137,7 @@ def add(conn, section_path: str, text: str, vec: list[float], page: int = 1) -> 
 def book_pid(conn) -> uuid.UUID:
     """Project "Test", which holds source "Book"."""
     source_id(conn)
-    return db.project_id(conn, "Test")
+    return project(conn)
 
 
 def by_path(m: dict) -> dict:
@@ -173,6 +191,8 @@ def test_search_matches_the_python_fusion_it_started_as(conn):
 
 FUNCTIONS = ("catalog", "search_candidates", "mastery", "quiz_material", "section_ref", "record_attempt", "claim_chat",
              "release_chat", "append_history", "begin_turn", "finish_turn")
+BROWSER_FUNCTIONS = ("ensure_starter_projects",)  # take the user from the JWT
+INTERNAL_FUNCTIONS = ("capacity_paused", "copy_template", "touch_activity")  # called only by the functions above
 BEGIN = "SELECT tutor.begin_turn(gen_random_uuid(), NULL, '{}')"
 
 
@@ -182,7 +202,9 @@ def test_only_tutor_agent_may_execute_the_functions(conn):
         "has_function_privilege('authenticated', p.oid, 'EXECUTE'), "
         "has_function_privilege('tutor_agent', p.oid, 'EXECUTE'), p.prosecdef "
         "FROM pg_proc p WHERE p.pronamespace = 'tutor'::regnamespace ORDER BY 1").fetchall()
-    assert rows == [(name, False, False, True, True) for name in sorted(FUNCTIONS)]
+    assert rows == sorted([(name, False, False, True, True) for name in FUNCTIONS]
+                          + [(name, False, True, False, True) for name in BROWSER_FUNCTIONS]
+                          + [(name, False, False, False, True) for name in INTERNAL_FUNCTIONS])
     for role in ("anon", "authenticated"):
         with conn.transaction(force_rollback=True), pytest.raises(psycopg.errors.InsufficientPrivilege):
             conn.execute(f"SET LOCAL ROLE {role}")
@@ -345,7 +367,7 @@ def add_chunk(conn, sid: uuid.UUID, key: str, path: str, text: str = "Invented f
 
 
 def test_search_stays_in_project(conn):
-    p, q = db.create_project(conn, "P"), db.create_project(conn, "Q")
+    p, q = project(conn, "P"), project(conn, "Q")
     sp, sq = db.upsert_source(conn, p, "SP", "pdf", "p.pdf"), db.upsert_source(conn, q, "SQ", "pdf", "q.pdf")
     add_chunk(conn, sp, "Ch1", "Ch1", "Invented gears turn.", unit(0))
     add_chunk(conn, sq, "Ch1", "Ch1", "Invented gears turn.", unit(0))
@@ -354,16 +376,18 @@ def test_search_stays_in_project(conn):
 
 
 def test_search_filters_by_source(conn):
-    p = db.create_project(conn, "P")
+    p = project(conn, "P")
     a, b = db.upsert_source(conn, p, "A", "pdf", "a.pdf"), db.upsert_source(conn, p, "B", "web", "b/")
     add_chunk(conn, a, "Ch1", "Ch1", "Invented gears turn.", unit(0))
     add_chunk(conn, b, "https://ex.test/g", "Gears", "Invented gears spin.", unit(1), url="https://ex.test/g")
-    assert [h.source for h in search(conn, p, "gears", unit(0), source_id=b)] == ["B"]
-    assert search(conn, p, "gears", unit(0), source_id=b)[0].url == "https://ex.test/g"
+    assert [h.source for h in search(conn, p, "gears", unit(0), source_ids=[b])] == ["B"]
+    assert search(conn, p, "gears", unit(0), source_ids=[b])[0].url == "https://ex.test/g"
+    assert {h.source for h in search(conn, p, "gears", unit(0), source_ids=[a, b])} == {"A", "B"}
+    assert search(conn, p, "gears", unit(0), source_ids=[]) == []
 
 
 def test_same_title_two_sources_separate_mastery(conn):
-    pid = db.create_project(conn, "P")
+    pid = project(conn, "P")
     a, b = db.upsert_source(conn, pid, "A", "pdf", "a.pdf"), db.upsert_source(conn, pid, "B", "pdf", "b.pdf")
     add_chunk(conn, a, "Introduction", "Introduction")
     add_chunk(conn, b, "Introduction", "Introduction")
@@ -374,7 +398,7 @@ def test_same_title_two_sources_separate_mastery(conn):
 
 
 def test_renamed_lesson_keeps_attempts(conn):
-    pid = db.create_project(conn, "P")
+    pid = project(conn, "P")
     s = db.upsert_source(conn, pid, "Web", "web", "data/web/web")
     url = "https://ex.test/x"
     add_chunk(conn, s, url, "Old", url=url)
@@ -385,14 +409,14 @@ def test_renamed_lesson_keeps_attempts(conn):
 
 
 def test_mastery_ignores_other_projects(conn):
-    p, q = db.create_project(conn, "P"), db.create_project(conn, "Q")
+    p, q = project(conn, "P"), project(conn, "Q")
     add_chunk(conn, db.upsert_source(conn, q, "SQ", "pdf", "q.pdf"), "Ch1", "Ch1")
     assert db.mastery(conn, p, user(conn)) == {}
     assert pick_section(conn, p, user(conn), None, random.Random(0)) is None
 
 
 def test_pick_section_scope_matches_source_name(conn):
-    pid = db.create_project(conn, "P")
+    pid = project(conn, "P")
     a, b = db.upsert_source(conn, pid, "A", "pdf", "a.pdf"), db.upsert_source(conn, pid, "B", "pdf", "b.pdf")
     for sid in (a, b):
         add_chunk(conn, sid, "Ch1 › Basics", "Ch1 › Basics")
@@ -402,9 +426,10 @@ def test_pick_section_scope_matches_source_name(conn):
     assert {pick_section(conn, pid, user(conn), "b › ch2", rng) for _ in range(50)} == {Section(b, "B", "Ch2 › Tuning", "Ch2 › Tuning")}
 
 
-def test_chunk_position_is_unique_per_source(conn):
-    rows = conn.execute("SELECT indexdef FROM pg_indexes WHERE indexname = 'chunks_source_ord'").fetchall()
-    assert rows and "UNIQUE" in rows[0][0] and "(source_id, ord)" in rows[0][0]
+def test_chunk_position_is_unique_per_source_version(conn):
+    rows = conn.execute("SELECT indexdef FROM pg_indexes WHERE indexname = 'chunks_source_ver_ord'").fetchall()
+    assert rows and "UNIQUE" in rows[0][0] and "(source_id, version, ord)" in rows[0][0]
+    assert conn.execute("SELECT to_regclass('tutor.chunks_source_ord')").fetchone() == (None,)
 
 
 # --- per user ---
