@@ -151,7 +151,43 @@ Deno.test("turn: non-JSON 500 (the agent crashed) → 502 bad reply, not asleep"
   assertEquals(await res.json(), { error: "the tutor sent a bad reply" });
 });
 
-for (const status of [404, 502, 503, 504]) {
+Deno.test("turn: Daytona can't give a preview URL → 503 asleep", async () => {
+  const { fetch } = fakeFetch({ "/ports/8000/preview-url": [json(500, {})] });
+  const res = await turn(DAYTONA, fetch, "u1", BODY);
+  assertEquals(res.status, 503);
+  assertEquals(await res.json(), { error: "asleep" });
+});
+
+const NO_ANSWER = { error: "the tutor didn't answer in time; check the chat before resending" };
+
+Deno.test("turn: connection reset after the request was sent → 502, not asleep (no resend)", async () => {
+  const { fetch } = fakeFetch({ "/turn": [new TypeError("error sending request: connection reset by peer")] });
+  const res = await turn(LOCAL, fetch, "u1", BODY);
+  assertEquals(res.status, 502);
+  assertEquals(await res.json(), NO_ANSWER);
+});
+
+for (const status of [502, 504]) {
+  Deno.test(`turn: proxy non-JSON ${status} (a long turn) → ${status}, not asleep`, async () => {
+    const { fetch } = fakeFetch({ "/turn": [() => new Response("<html>gateway timeout</html>", { status })] });
+    const res = await turn(LOCAL, fetch, "u1", BODY);
+    assertEquals(res.status, status);
+    assertEquals(await res.json(), NO_ANSWER);
+  });
+}
+
+for (
+  const [status, error] of [[409, "this chat is still answering; try again in a moment"], [504, "too slow"]] as const
+) {
+  Deno.test(`turn: agent JSON ${status} passed through as-is`, async () => {
+    const { fetch } = fakeFetch({ "/turn": [json(status, { error })] });
+    const res = await turn(LOCAL, fetch, "u1", BODY);
+    assertEquals(res.status, status);
+    assertEquals(await res.json(), { error });
+  });
+}
+
+for (const status of [404, 503]) {
   Deno.test(`turn: proxy non-JSON ${status} → 503 asleep`, async () => {
     const { fetch } = fakeFetch({ "/turn": [() => new Response("<html>no sandbox</html>", { status })] });
     const res = await turn(LOCAL, fetch, "u1", BODY);

@@ -34,6 +34,10 @@ const HEALTH_TIMEOUT_MS = 5000;
 const START_STATES = new Set(["stopped", "archived", "paused"]);
 const ASLEEP = "asleep";
 const NOT_AWAKE = "the tutor didn't wake up";
+// After the request reached the agent it may still be running the turn, so the browser must not resend it blindly.
+const NO_ANSWER = "the tutor didn't answer in time; check the chat before resending";
+// Deno's fetch errors for a connection that never opened (refused, DNS, connect timeout); "connection reset" doesn't match.
+const NOT_CONNECTED = /\bconnect\b|refused|dns|lookup/i;
 
 export class HttpError extends Error {
   constructor(readonly status: number, message: string) {
@@ -117,17 +121,24 @@ export async function turn(env: Env, fetch: Fetch, userId: string, body: unknown
   const parsed = parseTurnBody(body);
   if (!parsed) return jsonResponse(400, { error: "chat_id and text are required" });
   const secret = required(env, "TUTOR_SECRET");
+  let base: AgentBase;
+  try {
+    base = await agentBase(env, fetch);
+  } catch (err) {
+    if (err instanceof HttpError && err.status === 500) throw err;
+    return jsonResponse(503, { error: ASLEEP }); // Daytona can't give a preview URL
+  }
   let res: Response;
   try {
-    const base = await agentBase(env, fetch);
     res = await fetch(`${base.url}/turn`, {
       method: "POST",
       headers: { ...base.headers, "content-type": "application/json", "x-tutor-secret": secret },
       body: JSON.stringify({ user_id: userId, ...parsed }),
     });
   } catch (err) {
-    if (err instanceof HttpError && err.status === 500) throw err;
-    return jsonResponse(503, { error: ASLEEP }); // unreachable, or Daytona can't give a preview URL
+    const message = `${err instanceof Error ? err.message : err} ${(err as { cause?: unknown })?.cause ?? ""}`;
+    if (NOT_CONNECTED.test(message)) return jsonResponse(503, { error: ASLEEP });
+    return jsonResponse(502, { error: NO_ANSWER }); // sent, then the connection dropped mid-turn
   }
   const data: unknown = await res.json().catch(() => null);
   const error = (data as { error?: unknown } | null)?.error;
@@ -140,6 +151,8 @@ export async function turn(env: Env, fetch: Fetch, userId: string, body: unknown
   if (!res.ok && typeof error === "string") return jsonResponse(res.status, { error });
   // A bare 500 is the agent's own server crashing (it's up, so not asleep); other non-JSON errors are the proxy's.
   if (res.ok || res.status === 500) return jsonResponse(502, { error: "the tutor sent a bad reply" });
+  // The proxy's own gateway errors: it forwarded the turn and gave up waiting, so the agent may still save it.
+  if (res.status === 502 || res.status === 504) return jsonResponse(res.status, { error: NO_ANSWER });
   return jsonResponse(503, { error: ASLEEP });
 }
 

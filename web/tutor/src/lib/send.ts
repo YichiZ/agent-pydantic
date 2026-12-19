@@ -32,9 +32,11 @@ async function call<T>(sb: SupabaseClient, name: string, body: object): Promise<
   throw new FunctionFailure(oneLine(message), status)
 }
 
-async function wake(sb: SupabaseClient): Promise<void> {
-  await call(sb, 'tutor-wake', {})
+/** Wakes the sandbox; `woke` is true only if it was asleep and had to be started. */
+async function wake(sb: SupabaseClient): Promise<{ woke: boolean }> {
+  const out = await call<{ woke: boolean }>(sb, 'tutor-wake', {})
   lastWake = Date.now()
+  return out
 }
 
 /** Fire-and-forget wake when a chat is opened, at most once per 10 minutes; failures are silent. */
@@ -50,7 +52,7 @@ export class SendError extends Error {
   constructor(message: string, chatId: string | null) { super(message); this.chatId = chatId }
 }
 
-/** Sends one turn. Creates the chat on first send; if the sandbox is asleep, wakes it and retries exactly once. */
+/** Sends one turn. Creates the chat on first send; if the sandbox was asleep, wakes it and retries exactly once. */
 export async function sendMessage(input: SendInput, deps: SendDeps): Promise<SendResult> {
   let chatId = input.chatId
   try {
@@ -69,6 +71,7 @@ async function turnWithWake({ sb, onWaking }: SendDeps, chatId: string, text: st
     if (!(e instanceof FunctionFailure && e.status === 503)) throw e
   }
   onWaking?.()
-  await wake(sb)
+  // Resend only if it really was asleep: if it was up, the first turn may still be running and would run twice.
+  if (!(await wake(sb)).woke) throw new Error("the tutor didn't answer; try again")
   return turn()
 }

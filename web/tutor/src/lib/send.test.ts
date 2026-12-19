@@ -67,6 +67,19 @@ describe('sendMessage', () => {
     expect(invoke).toHaveBeenCalledTimes(3)
   })
 
+  it('asleep but wake finds it already awake → error, no resend (the first turn may still be running)', async () => {
+    const { sb, invoke } = fakeSb([{ status: 503, error: 'asleep' }, { data: { woke: false } }])
+    await expect(sendMessage(base, { sb })).rejects.toThrow("the tutor didn't answer; try again")
+    expect(invoke.mock.calls.map((c) => (c as unknown[])[0])).toEqual(['tutor-turn', 'tutor-wake'])
+  })
+
+  it.each([502, 504])('%i (the turn may have run) → error, no wake, no resend', async (status) => {
+    const error = "the tutor didn't answer in time; check the chat before resending"
+    const { sb, invoke } = fakeSb([{ status, error }])
+    await expect(sendMessage(base, { sb })).rejects.toThrow(error)
+    expect(invoke).toHaveBeenCalledTimes(1)
+  })
+
   it('wake failure → throws its one line', async () => {
     const { sb } = fakeSb([{ status: 503, error: 'asleep' }, { status: 504, error: "the tutor didn't wake up" }])
     await expect(sendMessage(base, { sb })).rejects.toThrow("the tutor didn't wake up")
