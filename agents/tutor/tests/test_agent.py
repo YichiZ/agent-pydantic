@@ -1,8 +1,7 @@
 import random
 from types import SimpleNamespace
 
-from pydantic_ai.messages import (ModelRequest, ModelResponse, TextPart, ToolCallPart, ToolReturnPart,
-                                  UserPromptPart)
+from pydantic_ai.messages import ModelRequest, ModelResponse, TextPart, ToolCallPart, ToolReturnPart, UserPromptPart
 from pydantic_ai.models.function import FunctionModel
 
 from agents.tutor import db, ingest

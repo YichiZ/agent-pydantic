@@ -1,7 +1,6 @@
 import asyncio
 
 import pytest
-
 from harbor.environments.base import ExecResult
 
 from agents.revenuebench.shell import run_command
@@ -40,7 +39,7 @@ def test_none_streams_are_empty():
 
 
 def test_timeout_returns_message():
-    result = run(FakeEnvironment(error=asyncio.TimeoutError()))
+    result = run(FakeEnvironment(error=TimeoutError()))
     assert result.startswith('command timed out after 120s')
 
 

@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import pyarrow as pa
 
@@ -25,15 +25,15 @@ def test_wildchat_filters_and_orders():
         ("early", "user", "q1"), ("early", "assistant", "a1"), ("early", "user", "q2"),
         ("late", "user", "hi"), ("late", "assistant", "hello"),
     ]
-    assert msgs[0].ts == datetime(2023, 2, 1, 0, 0, 9, tzinfo=timezone.utc)  # next assistant turn
+    assert msgs[0].ts == datetime(2023, 2, 1, 0, 0, 9, tzinfo=UTC)  # next assistant turn
     # no later assistant: row ts, clamped to the previous turn so order holds
-    assert msgs[2].ts == datetime(2023, 2, 1, 0, 0, 9, tzinfo=timezone.utc)
+    assert msgs[2].ts == datetime(2023, 2, 1, 0, 0, 9, tzinfo=UTC)
     assert all(m.user_id == f"ip-{m.conversation_id}" for m in msgs)
     assert [(m.conversation_id, m.text) for m in wildchat_messages(table, limit=1)] == [("late", "hi"), ("late", "hello")]
 
 
 def test_mixed_naive_and_aware_timestamps():
-    aware = datetime(2023, 3, 1, tzinfo=timezone.utc)
+    aware = datetime(2023, 3, 1, tzinfo=UTC)
     table = pa.Table.from_pylist([
         row("a", "English", False, aware,
             [("user", "q1", None), ("assistant", "a1", "2023-03-01T00:00:05"), ("user", "q2", None)]),

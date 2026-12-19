@@ -1,12 +1,46 @@
 """The six queries over the tiny world: scope rules, the clock, headers, spans of calls, threads and safe search."""
 import pytest
 
-from agents.revenue.queries import (Ctx, NotFound, accounts_in_scope, get_account, get_field_history, list_accounts,
-                                    list_items, read_item, search)
-from agents.revenue.tests.tiny_world import (ACME, ACME_DEAL, ACME_PLAN, ALICE, BOB, BOT, CAROL, CHAT_POST, CHAT_REPLY,
-                                             CHIEF, DANA, ELI, FUTURE_EMAIL, FUTURE_MEETING, GLOBEX, GLOBEX_DEAL,
-                                             GLOBEX_ORDER, HOOLI, INITECH, LONG_CALL, LONG_CALL_TURNS, MANAGER,
-                                             PAST_MEETING, PLANTED_WORD, SDR, SHORT_CALL, SHORT_CALL_TURNS)
+from agents.revenue.queries import (
+    Ctx,
+    NotFound,
+    accounts_in_scope,
+    get_account,
+    get_field_history,
+    list_accounts,
+    list_items,
+    read_item,
+    search,
+)
+from agents.revenue.tests.tiny_world import (
+    ACME,
+    ACME_DEAL,
+    ACME_PLAN,
+    ALICE,
+    BOB,
+    BOT,
+    CAROL,
+    CHAT_POST,
+    CHAT_REPLY,
+    CHIEF,
+    DANA,
+    ELI,
+    FUTURE_EMAIL,
+    FUTURE_MEETING,
+    GLOBEX,
+    GLOBEX_DEAL,
+    GLOBEX_ORDER,
+    HOOLI,
+    INITECH,
+    LONG_CALL,
+    LONG_CALL_TURNS,
+    MANAGER,
+    PAST_MEETING,
+    PLANTED_WORD,
+    SDR,
+    SHORT_CALL,
+    SHORT_CALL_TURNS,
+)
 
 HEADER_KEYS = {'id', 'kind', 'at', 'title', 'turns', 'duration_ms'}
 

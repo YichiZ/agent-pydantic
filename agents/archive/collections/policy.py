@@ -16,9 +16,9 @@ from enum import StrEnum
 from agents.archive.collections.data_model import (
     Approval,
     ApprovalStatus,
-    CollectionsDb,
     AutonomyLevel,
     Channel,
+    CollectionsDb,
     Contact,
     CreditApproval,
     CreditStatus,
@@ -30,7 +30,16 @@ from agents.archive.collections.data_model import (
     PromiseStatus,
     Remittance,
 )
-from agents.archive.collections.ledger import ZERO, amount_due, applied_credits, balance, is_overdue, open_invoices, payer_family, unapplied
+from agents.archive.collections.ledger import (
+    ZERO,
+    amount_due,
+    applied_credits,
+    balance,
+    is_overdue,
+    open_invoices,
+    payer_family,
+    unapplied,
+)
 
 
 class Outcome(StrEnum):
