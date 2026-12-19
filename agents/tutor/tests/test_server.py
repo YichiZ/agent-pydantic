@@ -1,13 +1,9 @@
 import asyncio
 import contextvars
 import os
-import shutil
-import socket
-import subprocess
 import threading
 import time
 import uuid
-from pathlib import Path
 
 import httpx
 
@@ -20,13 +16,14 @@ from pydantic_ai.messages import ModelRequest, ModelResponse, TextPart, ToolCall
 from pydantic_ai.models.function import FunctionModel
 
 from agents.tutor import db
+from agents.tutor import store as stores
+from agents.tutor.agent_token import agent_token
 from agents.tutor.agent import study_agent
 from agents.tutor.server import app
-from agents.tutor.tests.conftest import TEST_URL, source_id, user
+from agents.tutor.tests.conftest import JWT_SECRET, REST_URL, TEST_URL, source_id, user
 from agents.tutor.tests.test_agent import add
 from agents.tutor.tests.test_chats import new_chat
 
-FUNCTIONS = Path(__file__).parents[3] / "supabase" / "functions"
 SECRET = "s3cret"
 OK = {"X-Tutor-Secret": SECRET}
 
@@ -41,36 +38,27 @@ async def echo(messages, _info):
 
 
 @pytest.fixture(scope="module")
-def tutor_data():
-    """The tutor-data Edge Function under Deno, on the local test database; skips without Deno."""
-    if not shutil.which("deno"):
-        pytest.skip("needs deno for the tutor-data function")
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        port = s.getsockname()[1]
-    env = {**os.environ, "SUPABASE_DB_URL": TEST_URL, "TUTOR_SECRET": SECRET,
-           "DENO_SERVE_ADDRESS": f"tcp:127.0.0.1:{port}"}
-    proc = subprocess.Popen(["deno", "run", "--allow-net", "--allow-env", "--allow-read", "--allow-sys",
-                             "tutor-data/index.ts"], cwd=FUNCTIONS, env=env)
-    url = f"http://127.0.0.1:{port}/tutor-data"
+def rest_url():
+    """PostgREST on the local test database (docker-compose.yml's `rest`), the same REST API Supabase serves."""
     try:
-        deadline = time.monotonic() + 60  # first run may fetch npm:postgres
-        while time.monotonic() < deadline:
-            try:
-                httpx.get(url, timeout=1)
-                break
-            except httpx.TransportError:
-                assert proc.poll() is None, "tutor-data exited"
-                time.sleep(0.2)
-        else:
-            pytest.fail("tutor-data did not start")
-        yield url
-    finally:
-        proc.terminate()
-        proc.wait()
+        httpx.get(f"{REST_URL}/", timeout=2)
+    except httpx.TransportError:
+        pytest.skip("needs PostgREST: docker compose -f agents/tutor/docker-compose.yml up -d")
+    return REST_URL
 
 
-@pytest.fixture(params=["local", "remote"])
+def wait_for_functions(conn, url: str, token: str) -> None:
+    """The schema was just recreated: have PostgREST reload its cache, and wait until it sees the functions."""
+    conn.execute("NOTIFY pgrst, 'reload schema'")
+    headers = {"Authorization": f"Bearer {token}", "Content-Profile": "tutor", "Accept-Profile": "tutor"}
+    body = {"p_project_id": str(uuid.uuid4()), "p_source": "x", "p_section_path": "x"}
+    deadline = time.monotonic() + 10
+    while (r := httpx.post(f"{url}/rpc/section_ref", json=body, headers=headers)).status_code != 200:
+        assert time.monotonic() < deadline, r.text
+        time.sleep(0.05)
+
+
+@pytest.fixture(params=["local", "rest"])
 def store_kind(request):
     return request.param
 
@@ -79,11 +67,16 @@ def store_kind(request):
 def client(conn, monkeypatch, store_kind, request):
     monkeypatch.setenv("TUTOR_SECRET", SECRET)
     monkeypatch.setattr(db, "DATABASE_URL", TEST_URL)
-    if store_kind == "remote":  # the deployed path: every read and write goes over HTTP to tutor-data
-        monkeypatch.setenv("TUTOR_DATA_URL", request.getfixturevalue("tutor_data"))
+    if store_kind == "rest":  # the deployed path: every read and write is an RPC as tutor_agent
+        url, token = request.getfixturevalue("rest_url"), agent_token(JWT_SECRET)
+        wait_for_functions(conn, url, token)
+        monkeypatch.setattr(stores, "REST_PATH", "")  # bare PostgREST; Supabase mounts it at /rest/v1
+        monkeypatch.setenv("SUPABASE_URL", url)
+        monkeypatch.setenv("SUPABASE_ANON_KEY", "anon-key")
+        monkeypatch.setenv("TUTOR_AGENT_TOKEN", token)
         monkeypatch.setattr(db, "DATABASE_URL", None)  # any direct connection would fail
     else:
-        monkeypatch.delenv("TUTOR_DATA_URL", raising=False)
+        monkeypatch.delenv("TUTOR_AGENT_TOKEN", raising=False)
     monkeypatch.setattr(models, "ALLOW_MODEL_REQUESTS", False)  # a missed override fails, never calls out
     with TestClient(app) as c:
         yield c
@@ -196,13 +189,13 @@ def test_quiz_attempt_gets_user_and_chat(client, conn):
 
 def test_db_unreachable_hides_connection_details(client, conn, monkeypatch, store_kind):
     chat = new_chat(conn, uid := user(conn))
-    if store_kind == "remote":
-        real = os.environ["TUTOR_DATA_URL"]
-        monkeypatch.setenv("TUTOR_DATA_URL", "http://127.0.0.1:1/tutor-data")
+    if store_kind == "rest":
+        real = os.environ["SUPABASE_URL"]
+        monkeypatch.setenv("SUPABASE_URL", "http://127.0.0.1:1")
         assert turn(client, uid, chat, "Q1").json() == {"error": "the tutor can't reach its database; try again"}
-        monkeypatch.setenv("TUTOR_DATA_URL", real)
-        monkeypatch.setenv("TUTOR_SECRET", "not-what-tutor-data-expects")  # data says 401; server still says NO_DB
-        r = turn(client, uid, chat, "Q1", {"X-Tutor-Secret": "not-what-tutor-data-expects"})
+        monkeypatch.setenv("SUPABASE_URL", real)
+        monkeypatch.setenv("TUTOR_AGENT_TOKEN", agent_token("not-the-jwt-secret"))  # PostgREST says 401
+        r = turn(client, uid, chat, "Q1")
         assert r.status_code == 502 and r.json() == {"error": "the tutor can't reach its database; try again"}
         return
     monkeypatch.setattr(db, "DATABASE_URL", "postgresql://secretuser:pw@127.0.0.1:1/nope")
@@ -348,3 +341,13 @@ def test_tools_read_through_the_store(client, conn, monkeypatch):
     assert searched == "[Book › 1. Intro › Gears, p. 1]\nInvented gears passage."
     assert quiz.startswith("Source: Book\nSection: 1. Intro › Gears\n\n[Book › 1. Intro › Gears, p. 1]")
     assert quiz.endswith("Recently asked (don't repeat):\n- Old q?")
+
+
+def test_rest_api_refuses_the_browser_roles(rest_url, conn):
+    # through the REST API itself: no token (anon) or a signed-in user's token can't call the agent's functions
+    wait_for_functions(conn, rest_url, agent_token(JWT_SECRET))
+    profile = {"Content-Profile": "tutor", "Accept-Profile": "tutor"}
+    for headers in ({}, {"Authorization": f"Bearer {agent_token(JWT_SECRET, role='authenticated')}"}):
+        r = httpx.post(f"{rest_url}/rpc/bump_turns", json={"p_delta": 1}, headers={**profile, **headers})
+        assert r.status_code in (401, 403), r.text
+    assert turns_today(conn) == 0

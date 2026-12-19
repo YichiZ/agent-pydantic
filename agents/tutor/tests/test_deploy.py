@@ -4,15 +4,16 @@ from agents.tutor.deploy.daytona import missing_env
 
 
 def test_missing_env_names_every_unset_or_empty_var_on_one_line():
-    env = {"OPENAI_API_KEY": "x", "TUTOR_DATA_URL": "", "TUTOR_CHAT_MODEL": "m"}
-    assert missing_env(env) == "missing env: TUTOR_SECRET, TUTOR_DATA_URL"
+    env = {"OPENAI_API_KEY": "x", "SUPABASE_URL": "", "TUTOR_CHAT_MODEL": "m", "SUPABASE_ANON_KEY": "k"}
+    assert missing_env(env) == "missing env: TUTOR_SECRET, SUPABASE_URL, TUTOR_AGENT_TOKEN"
 
 
 def test_missing_env_is_none_when_all_set():
     assert (
         missing_env(
             dict.fromkeys(
-                ("OPENAI_API_KEY", "TUTOR_SECRET", "TUTOR_CHAT_MODEL", "TUTOR_DATA_URL"),
+                ("OPENAI_API_KEY", "TUTOR_SECRET", "TUTOR_CHAT_MODEL", "SUPABASE_URL", "SUPABASE_ANON_KEY",
+                 "TUTOR_AGENT_TOKEN"),
                 "x",
             )
         )
@@ -56,7 +57,7 @@ def test_sandbox_env_forwards_daily_limit_only_when_set():
 
 
 def test_sandbox_needs_no_database_url_and_never_gets_it():
-    # Daytona Tier 1/2 allows only port 443: the server reaches data through tutor-data, not Postgres
+    # Daytona Tier 1/2 allows only port 443: the server reaches data through Supabase's REST API, not Postgres
     from agents.tutor.deploy import daytona
 
     env = {name: "x" for name in daytona.REQUIRED_ENV}

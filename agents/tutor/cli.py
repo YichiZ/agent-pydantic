@@ -152,7 +152,7 @@ def _turn_failed(e: Exception) -> None:
 async def _repl(conn: psycopg.Connection, project_id: uuid.UUID, user_id: uuid.UUID) -> int:
     from agents.tutor.agent import Deps, study_agent
 
-    deps, history = Deps(db.Local(conn), random.Random(), project_id, user_id), []
+    deps, history = Deps(db.local(conn), random.Random(), project_id, user_id), []
     while True:
         try:
             line = input("you> ").strip()
@@ -254,6 +254,18 @@ def migrate(_args) -> int:
     return 0
 
 
+NO_JWT_SECRET = ("SUPABASE_JWT_SECRET is not set: copy the legacy JWT secret from Supabase → Settings → JWT Keys")
+
+
+def agent_token(_args) -> int:
+    from agents.tutor.agent_token import agent_token
+
+    if not (secret := os.environ.get("SUPABASE_JWT_SECRET")):
+        return _error(NO_JWT_SECRET)
+    print(agent_token(secret))
+    return 0
+
+
 def serve(args) -> int:
     import uvicorn
 
@@ -314,6 +326,9 @@ def main(argv: list[str]) -> int:
 
     sub.add_parser("migrate", help="set up the web app's view, grants and row security (once, and after upgrades)"
                    ).set_defaults(fn=migrate, model=False)
+
+    sub.add_parser("agent-token", help="print the server's REST API token, role tutor_agent (needs SUPABASE_JWT_SECRET)"
+                   ).set_defaults(fn=agent_token, model=False)
 
     p = sub.add_parser("serve", help="the agent over HTTP for the web app (needs TUTOR_SECRET)")
     p.add_argument("--host", default="0.0.0.0")

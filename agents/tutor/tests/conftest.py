@@ -6,6 +6,8 @@ import pytest
 
 from agents.tutor import db
 
+REST_URL = os.environ.get("TUTOR_REST_URL_TEST", "http://127.0.0.1:3434")  # docker-compose.yml's `rest`
+JWT_SECRET = "tutor-test-jwt-secret-at-least-32-chars"  # = PGRST_JWT_SECRET in docker-compose.yml
 TEST_URL = os.environ.get("DATABASE_URL_TEST", "postgresql://postgres:postgres@localhost:5434/book_study_test")
 
 # The shapes Supabase already has: production code never creates these. Roles are cluster-wide, hence the guards.
@@ -17,7 +19,12 @@ CREATE OR REPLACE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS
 DO $$ BEGIN
   IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'anon') THEN CREATE ROLE anon NOLOGIN; END IF;
   IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'authenticated') THEN CREATE ROLE authenticated NOLOGIN; END IF;
+  -- PostgREST's login role (docker-compose.yml's `rest` service), as on Supabase
+  IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'authenticator') THEN
+    CREATE ROLE authenticator LOGIN NOINHERIT PASSWORD 'authenticator';
+  END IF;
 END $$;
+GRANT anon, authenticated TO authenticator;
 """
 
 

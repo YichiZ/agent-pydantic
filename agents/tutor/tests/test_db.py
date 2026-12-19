@@ -8,7 +8,7 @@ import psycopg
 import pytest
 
 from agents.tutor import db
-from agents.tutor.db import Hit, Section, mastery, pick_section, record_attempt, rrf, search
+from agents.tutor.db import Hit, Section, mastery, pick_section, record_attempt, search
 from agents.tutor.tests.conftest import source_id, user
 
 def test_init_db_creates_tables(conn):
@@ -124,8 +124,82 @@ def by_path(m: dict) -> dict:
     return {s.section_path: v for s, v in m.items()}
 
 
-def test_rrf_prefers_items_in_both_lists():
-    assert rrf([[1, 2], [3, 2]]) == [2, 1, 3]
+# The search before it moved into Postgres (tutor.search): two ranked legs in SQL, fused in Python. Kept here only to
+# prove the function returns the same hits in the same order.
+_FILTER = ("source_id IN (SELECT id FROM sources WHERE project_id = %(pid)s) "
+           "AND (%(sid)s::uuid IS NULL OR source_id = %(sid)s) "
+           "AND (%(prefix)s::text IS NULL OR section_path LIKE %(prefix)s || '%%')")
+_LEGS = (f"SELECT id FROM chunks WHERE {_FILTER} ORDER BY embedding <=> %(vec)s::vector LIMIT %(n)s",
+         f"SELECT id FROM chunks, websearch_to_tsquery('english', %(query)s) q WHERE tsv @@ q AND {_FILTER} "
+         "ORDER BY ts_rank(tsv, q) DESC LIMIT %(n)s")
+
+
+def legacy_search(conn, pid, query, vec, k=6, n=30, sid=None, prefix=None) -> list[Hit]:
+    def esc(s):
+        return s.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+    params = {"pid": pid, "sid": sid, "query": query, "vec": str(vec), "n": n,
+              "prefix": None if prefix is None else esc(prefix)}
+    scores: dict = {}
+    for sql in _LEGS:
+        for rank, (id_,) in enumerate(conn.execute(sql, params).fetchall(), start=1):
+            scores[id_] = scores.get(id_, 0.0) + 1 / (60 + rank)
+    ids = sorted(scores, key=lambda i: -scores[i])[:k]
+    rows = {r[0]: Hit(*r[1:]) for r in conn.execute(
+        "SELECT c.id, node_path, section_path, page_start, page_end, text, s.name, url "
+        "FROM chunks c JOIN sources s ON s.id = c.source_id WHERE c.id = ANY(%s)", (ids,))}
+    return [rows[i] for i in ids]
+
+
+def test_search_function_matches_the_python_fusion_it_replaced(conn):
+    rng = random.Random(3)
+    words = ["gears", "widgets", "LoRA", "adapters", "tuning", "frozen", "cheap", "model", "spin", "turn"]
+    for i in range(60):
+        vec = [rng.random() for _ in range(DIM)]
+        chapter = f"Ch{i % 7}{'_x' if i % 11 == 0 else ''}"
+        add(conn, f"{chapter} › S{i}", " ".join(rng.sample(words, 4)), vec, page=i)
+    pid, found = book_pid(conn), 0
+    for _ in range(12):
+        vec = [rng.random() for _ in range(DIM)]
+        query, k, n = rng.choice(words + ["the", "nothing matches"]), rng.choice([1, 6, 20]), rng.choice([5, 30])
+        prefix = rng.choice([None, "Ch1", "Ch0_", "Ch3 ›"])
+        hits = search(conn, pid, query, vec, k=k, n=n, section_prefix=prefix)
+        assert hits == legacy_search(conn, pid, query, vec, k=k, n=n, prefix=prefix), (query, k, n, prefix)
+        found += len(hits)
+    assert found > 30
+
+
+FUNCTIONS = ("catalog", "search", "mastery", "quiz_material", "section_ref", "record_attempt", "load_chat",
+             "append_history", "bump_turns")
+
+
+def test_only_tutor_agent_may_execute_the_functions(conn):
+    rows = conn.execute(
+        "SELECT p.proname, has_function_privilege('anon', p.oid, 'EXECUTE'), "
+        "has_function_privilege('authenticated', p.oid, 'EXECUTE'), "
+        "has_function_privilege('tutor_agent', p.oid, 'EXECUTE'), p.prosecdef "
+        "FROM pg_proc p WHERE p.pronamespace = 'tutor'::regnamespace ORDER BY 1").fetchall()
+    assert rows == [(name, False, False, True, True) for name in sorted(FUNCTIONS)]
+    for role in ("anon", "authenticated"):
+        with conn.transaction(force_rollback=True), pytest.raises(psycopg.errors.InsufficientPrivilege):
+            conn.execute(f"SET LOCAL ROLE {role}")
+            conn.execute("SELECT tutor.bump_turns(0)")
+
+
+def test_tutor_agent_can_execute_but_not_read_tables(conn):
+    with conn.transaction(force_rollback=True):
+        conn.execute("SET LOCAL ROLE tutor_agent")
+        assert conn.execute("SELECT tutor.bump_turns(1)").fetchone() == (1,)
+    for table in ("chats", "attempts", "chunks", "sources", "projects", "usage"):
+        with conn.transaction(force_rollback=True), pytest.raises(psycopg.errors.InsufficientPrivilege):
+            conn.execute("SET LOCAL ROLE tutor_agent")
+            conn.execute(f"SELECT 1 FROM tutor.{table}")
+    assert conn.execute("SELECT pg_has_role('authenticator', 'tutor_agent', 'MEMBER')").fetchone() == (True,)
+
+
+def test_migrate_is_idempotent(conn):
+    db.migrate(conn)
+    test_only_tutor_agent_may_execute_the_functions(conn)
 
 
 def test_search_keyword_leg_finds_exact_term(conn):

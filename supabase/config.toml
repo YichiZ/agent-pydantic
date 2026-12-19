@@ -7,7 +7,3 @@ verify_jwt = true
 
 [functions.tutor-wake]
 verify_jwt = true
-
-# Called by the agent server (x-tutor-secret), never by a browser: there is no Supabase JWT to verify.
-[functions.tutor-data]
-verify_jwt = false

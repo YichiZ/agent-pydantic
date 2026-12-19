@@ -32,8 +32,10 @@ import urllib.request
 
 REPO = "https://github.com/YichiZ/agent-pydantic"
 PORT = 8000
-# No DATABASE_URL: Daytona Tier 1/2 allows only outbound 443, so the server reaches data through tutor-data.
-REQUIRED_ENV = ("OPENAI_API_KEY", "TUTOR_SECRET", "TUTOR_CHAT_MODEL", "TUTOR_DATA_URL")
+# No DATABASE_URL: Daytona Tier 1/2 allows only outbound 443, so the server reaches data through Supabase's REST API
+# (role tutor_agent, token from `tutor agent-token`).
+REQUIRED_ENV = ("OPENAI_API_KEY", "TUTOR_SECRET", "TUTOR_CHAT_MODEL", "SUPABASE_URL", "SUPABASE_ANON_KEY",
+                "TUTOR_AGENT_TOKEN")
 OPTIONAL_ENV = ("TUTOR_DAILY_LIMIT",)  # forwarded when set
 NO_CODEX = ("TUTOR_CHAT_MODEL is an openai-codex: model, but there is no Codex login in the sandbox; "
             "set an openai: model (billed to OPENAI_API_KEY), e.g. openai:gpt-6.1-terra")

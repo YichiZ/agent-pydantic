@@ -1,7 +1,8 @@
 """The study agent over HTTP: the tutor-turn Edge Function forwards each chat message here with a shared secret.
 
 Run with `python -m agents tutor serve`. Env: TUTOR_SECRET, TUTOR_CHAT_MODEL and the model's key, plus either
-TUTOR_DATA_URL (the tutor-data Edge Function; what the Daytona sandbox uses) or DATABASE_URL; optional TUTOR_DAILY_LIMIT (answered turns per UTC day for the whole site, default 1000).
+SUPABASE_URL, SUPABASE_ANON_KEY and TUTOR_AGENT_TOKEN (Supabase's REST API; what the Daytona sandbox uses) or
+DATABASE_URL; optional TUTOR_DAILY_LIMIT (answered turns per UTC day for the whole site, default 1000).
 """
 
 import asyncio
@@ -22,7 +23,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from pydantic_ai.exceptions import ModelAPIError, UserError
 
-from agents.tutor import db, remote
+from agents.tutor import db, store as stores
 from agents.tutor.agent import Deps, study_agent
 
 NO_SECRET = "TUTOR_SECRET is not set: the server needs the secret the Edge Function sends as X-Tutor-Secret"
@@ -34,7 +35,8 @@ BUSY = "this chat is still answering; try again in a moment"
 LIMIT_REACHED = "the tutor has reached today's limit for everyone; it resets at midnight UTC"
 DAILY_LIMIT = int(os.environ.get("TUTOR_DAILY_LIMIT", "1000"))  # every turn bills the owner's model key
 TURN_TIMEOUT_S = 120  # under the Edge Function's ~150 s wall clock, so the browser gets our error, not the platform's
-DATA_ERRORS = (db.MissingDatabaseURL, psycopg.Error, remote.DataError)
+REST_ENV = ("SUPABASE_URL", "SUPABASE_ANON_KEY")  # with TUTOR_AGENT_TOKEN: data through Supabase's REST API
+DATA_ERRORS = (db.MissingDatabaseURL, psycopg.Error, stores.DataError)
 MODEL_ERRORS = (ModelAPIError, UserError, openai.OpenAIError, httpx.HTTPError)
 log = logging.getLogger(__name__)
 
@@ -43,6 +45,8 @@ log = logging.getLogger(__name__)
 async def lifespan(_app: FastAPI):
     if not os.environ.get("TUTOR_SECRET"):
         raise RuntimeError(NO_SECRET)
+    if os.environ.get("TUTOR_AGENT_TOKEN") and (missing := [n for n in REST_ENV if not os.environ.get(n)]):
+        raise RuntimeError(f"TUTOR_AGENT_TOKEN is set but {', '.join(missing)} is not: the REST API needs both")
     yield
 
 
@@ -83,7 +87,7 @@ async def turn(body: TurnIn, x_tutor_secret: str = Header("")):
         return _error(502, NO_DB)
     try:
         try:
-            used = await run_in_threadpool(store.count_turn)  # own committed statement: no shared lock held
+            used = await run_in_threadpool(store.bump_turns, 1)  # own committed statement: no shared lock held
         except DATA_ERRORS:
             log.exception("cannot count the turn")
             return _error(502, NO_DB)
@@ -97,22 +101,22 @@ async def turn(body: TurnIn, x_tutor_secret: str = Header("")):
         finally:
             if not answered:  # only answered turns count
                 try:
-                    await run_in_threadpool(store.uncount_turn)
+                    await run_in_threadpool(store.bump_turns, -1)
                 except DATA_ERRORS:
                     log.exception("cannot take back the count of an unanswered turn")
     finally:
         store.close()
 
 
-def open_store():
-    """tutor-data over HTTPS when TUTOR_DATA_URL is set (the Daytona sandbox reaches only port 443), else a direct
-    connection (db.Local). The direct one raises MissingDatabaseURL or a psycopg error."""
-    if url := os.environ.get("TUTOR_DATA_URL"):
-        return remote.Remote(url, os.environ["TUTOR_SECRET"])
-    return db.Local(db.connect())
+def open_store() -> stores.Store:
+    """Supabase's REST API as tutor_agent when TUTOR_AGENT_TOKEN is set (the Daytona sandbox reaches only port 443),
+    else a direct connection. The direct one raises MissingDatabaseURL or a psycopg error."""
+    if token := os.environ.get("TUTOR_AGENT_TOKEN"):
+        return stores.rest(os.environ["SUPABASE_URL"], os.environ["SUPABASE_ANON_KEY"], token)
+    return stores.local(db.connect())
 
 
-async def _answer(store, body: TurnIn) -> dict | JSONResponse:
+async def _answer(store: stores.Store, body: TurnIn) -> dict | JSONResponse:
     try:
         chat = await run_in_threadpool(store.load_chat, body.chat_id, body.user_id)
         if chat is None:
@@ -122,7 +126,7 @@ async def _answer(store, body: TurnIn) -> dict | JSONResponse:
             result = await study_agent().run(body.text, deps=deps, message_history=chat.history)
         # Optimistic: saved only if no other turn saved since load_chat. all_messages() is trimmed, so append.
         # ponytail: quiz grades recorded during a turn that then loses this race (or fails) stay recorded; a
-        # transaction across the model call would need a held connection, which the HTTPS store can't do.
+        # transaction across the model call would need a held connection, which the REST store can't do.
         saved = await run_in_threadpool(store.append_history, chat.id, body.user_id, len(chat.history),
                                         result.new_messages())
     except Exception as e:

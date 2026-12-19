@@ -6,14 +6,15 @@ import re
 import uuid
 from dataclasses import dataclass
 from functools import cache
-from typing import Any, Literal
+from typing import Literal
 
 from pydantic_ai import Agent, ModelRetry, RunContext
 from pydantic_ai.capabilities import ProcessHistory
 from pydantic_ai.messages import ModelMessage, ModelRequest, SystemPromptPart, UserPromptPart
 
 from agents.tutor import ingest
-from agents.tutor.db import CHAT_MODEL, Hit, choose_section, fused_search
+from agents.tutor.db import CHAT_MODEL, choose_section
+from agents.tutor.store import Catalog, Hit, Store
 from agents.tutor.ingest import SEP
 
 QUIZ_PASSAGES = 6
@@ -43,7 +44,7 @@ with the same scope.
 
 @dataclass
 class Deps:
-    store: Any  # db.Local(conn), or remote.Remote on the deployed server: the same ops (db.STORE_OPS) either way
+    store: Store  # store.local(conn), or store.rest(...) on the deployed server: the same functions either way
     rng: random.Random
     project_id: uuid.UUID
     user_id: uuid.UUID
@@ -74,33 +75,35 @@ async def search_sources(ctx: RunContext[Deps], query: str, source: str | None =
     """Search the project's sources for passages about `query`, optionally only one source and one chapter."""
     store, pid = ctx.deps.store, ctx.deps.project_id
     sid = None
+    catalog = store.catalog(pid) if source or chapter else None
     if source:
-        sources = store.sources(pid)
+        sources = catalog.sources
         sid = next((i for name, i in sources.items() if name.lower() == source.lower()), None)
         if sid is None:
             return f"No source named {source!r}. Choose one of:\n" + "\n".join(sources)
     prefix = None
     if chapter:
-        chapters = store.chapters(pid, sid)
+        chapters = catalog.chapters(sid)
         matches = _resolve_chapter(chapters, chapter)
         if len(matches) != 1:
             listed = "\n".join(matches or chapters)
             return f"Chapter {chapter!r} matches {'several' if matches else 'no'} chapters. Choose one of:\n{listed}"
         prefix = f"{matches[0]}{SEP.rstrip()}"  # "1. X ›" so "1." can't match "10."
-    hits = fused_search(store, pid, query, await ingest.embed_query(query), source_id=sid, section_prefix=prefix)
+    hits = store.search(pid, query, await ingest.embed_query(query), source_id=sid, section_prefix=prefix)
     if not hits:
         return "No passages found."
     return "\n\n".join(_format(h) for h in hits)
 
 
-def _quiz_scope(store: Any, project_id: uuid.UUID, scope: str | None) -> tuple[str | None, str | None]:
+def _quiz_scope(store: Store, project_id: uuid.UUID, scope: str | None) -> tuple[str | None, str | None]:
     """pick_section's (scope, chapter): a source name becomes scope "source ›"; a scope naming exactly one chapter
     becomes that chapter, matched as a whole path segment so "1. X" can't match "11. X"; else the scope as given."""
     if not scope:
         return None, None
-    if scope.lower() in {s.lower() for s in store.sources(project_id)}:
+    catalog: Catalog = store.catalog(project_id)
+    if scope.lower() in {s.lower() for s in catalog.sources}:
         return f"{scope}{SEP.rstrip()}", None
-    if len(matches := _resolve_chapter(store.chapters(project_id), scope)) == 1:
+    if len(matches := _resolve_chapter(catalog.chapters(), scope)) == 1:
         return None, matches[0]
     return scope, None
 
@@ -113,14 +116,12 @@ def start_quiz(ctx: RunContext[Deps], scope: str | None = None) -> str:
     section = choose_section(store.mastery(pid, ctx.deps.user_id), section_scope, ctx.deps.rng, chapter=chapter)
     if section is None:
         return f"no section matches {scope}"
-    key = (section.source_id, section.section_key)
-    rows = store.section_chunks(*key)
+    rows, recent = store.quiz_material(section.source_id, section.section_key, ctx.deps.user_id, RECENT_QUESTIONS)
     hits = [Hit(node_path, path, start, end, text, section.source, url) for node_path, path, start, end, text, url in rows]
     # Rows come in ingest (reading) order; a sorted sample keeps that order while varying passages across quizzes.
     picked = sorted(ctx.deps.rng.sample(range(len(hits)), min(QUIZ_PASSAGES, len(hits))))
     out = (f"Source: {section.source}\nSection: {section.section_path}\n\n"
            + "\n\n".join(_format(hits[i]) for i in picked))
-    recent = store.recent_questions(ctx.deps.user_id, *key, RECENT_QUESTIONS)
     if recent:
         out += "\n\nRecently asked (don't repeat):\n" + "\n".join(f"- {q}" for q in recent)
     return out
