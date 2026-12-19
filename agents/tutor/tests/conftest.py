@@ -43,10 +43,16 @@ def conn():
     c.close()
 
 
+def project(conn, name: str = "Test", email: str = "a@test") -> uuid.UUID:
+    """The user's project with this name, created on first use."""
+    uid = user(conn, email)
+    row = conn.execute("SELECT id FROM projects WHERE user_id = %s AND name = %s", (uid, name)).fetchone()
+    return row[0] if row else db.create_project(conn, name, uid)
+
+
 def source_id(conn) -> uuid.UUID:
-    """Project "Test" with source "Book", created on first use; test helpers file their chunks under it."""
-    conn.execute("INSERT INTO projects (name) VALUES ('Test') ON CONFLICT DO NOTHING")
-    return db.upsert_source(conn, db.project_id(conn, "Test"), "Book", "pdf", "book.pdf")
+    """Source "Book" in a@test's project "Test", created on first use; test helpers file their chunks under it."""
+    return db.upsert_source(conn, project(conn), "Book", "pdf", "book.pdf")
 
 
 def user(conn, email: str = "a@test") -> uuid.UUID:

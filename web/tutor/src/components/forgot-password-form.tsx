@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { AuthHeader, authLinkClass } from '@/components/auth-shell'
+import { useCaptcha } from '@/components/captcha'
 import { oneLine } from '@/lib/chats'
 import { Link } from '@/components/link'
 import { PATHS } from '@/lib/route'
@@ -13,16 +14,22 @@ export function ForgotPasswordForm({ sb }: { sb: SupabaseClient }) {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [sent, setSent] = useState(false)
+  const captcha = useCaptcha()
 
   async function submit(e: FormEvent) {
     e.preventDefault()
     setBusy(true)
     setError('')
     // The link lands on the app root; supabase-js reads it and emits PASSWORD_RECOVERY (see App).
-    const { error } = await sb.auth.resetPasswordForEmail(email.trim(), { redirectTo: window.location.origin })
+    const { error } = await sb.auth.resetPasswordForEmail(email.trim(), {
+      redirectTo: window.location.origin,
+      ...captcha.option,
+    })
     setBusy(false)
-    if (error) setError(oneLine(error.message))
-    else setSent(true)
+    if (error) {
+      setError(oneLine(error.message))
+      captcha.reset()
+    } else setSent(true)
   }
 
   return (
@@ -37,8 +44,9 @@ export function ForgotPasswordForm({ sb }: { sb: SupabaseClient }) {
             <Input id="email" type="email" autoComplete="email" required value={email} className="h-11 bg-white"
               onChange={(e) => setEmail(e.target.value)} />
           </div>
+          {captcha.widget}
           {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-          <Button type="submit" disabled={busy} className="h-11 w-full">{busy ? 'Sending…' : 'Send reset email'}</Button>
+          <Button type="submit" disabled={busy || !captcha.ready} className="h-11 w-full">{busy ? 'Sending…' : 'Send reset email'}</Button>
         </>
       )}
       <p className="text-center text-sm text-graphite">

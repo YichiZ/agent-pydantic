@@ -3,6 +3,8 @@ import { SUPABASE_URL } from '../playwright.config'
 
 export const USER = { id: 'user-1', email: 'learner@example.com' }
 export const PROJECT = { id: 'proj-1', name: 'System Design' }
+/** What `ensure_starter_projects` seeds for a new user. */
+export const STARTER_PROJECT = { id: 'proj-starter', name: 'Agentic system design' }
 
 export const WEB_CITE = 'Hello Interview › Support Agent › High-Level Design'
 export const PDF_CITE = 'Interview Handbook › Caching › Write policies, p. 112'
@@ -28,6 +30,8 @@ export type Options = {
   woke?: boolean
   /** A typed or chip message containing "quiz me" opens a quiz question; the quiz buttons work as on the server. */
   quiz?: boolean
+  /** A brand-new user: no projects until `ensure_starter_projects` seeds the starter one. */
+  newUser?: boolean
 }
 
 const BUTTON_TEXT: Record<string, string> = { idk: "I don't know.", hint: 'Give me a hint.', end_quiz: 'End quiz.' }
@@ -76,7 +80,8 @@ export async function fakeSupabase(page: Page, opts: Options = {}) {
     chats.push({ id: c.id, project_id: PROJECT.id, title: c.title, updated_at: now(), turn_state: {} })
     c.messages?.forEach(([role, text], ord) => messages.push({ chat_id: c.id, ord, role, text }))
   }
-  const store = { chats, messages, turns: 0, wakes: 0, bodies: [] as Record<string, unknown>[] }
+  const projects = opts.newUser ? [] : [PROJECT]
+  const store = { chats, messages, projects, seeded: !opts.newUser, ensures: 0, turns: 0, wakes: 0, bodies: [] as Record<string, unknown>[] }
 
   await page.route(`${SUPABASE_URL}/**`, async (route: Route) => {
     const req = route.request()
@@ -97,7 +102,11 @@ export async function fakeSupabase(page: Page, opts: Options = {}) {
       case 'POST /auth/v1/logout':
         return send(204)
       case 'GET /rest/v1/projects':
-        return send(200, [PROJECT])
+        return send(200, projects)
+      case 'POST /rest/v1/rpc/ensure_starter_projects':  // idempotent: seeds once
+        store.ensures++
+        if (!store.seeded) { store.seeded = true; projects.push(STARTER_PROJECT) }
+        return send(204)
       case 'GET /rest/v1/chats':
         if (eq(url, 'id')) {  // getTurnState: one chat's turn_state
           const chat = chats.find((c) => c.id === eq(url, 'id'))

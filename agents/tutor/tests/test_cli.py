@@ -3,7 +3,7 @@ import pytest
 
 from agents.tutor import cli, db
 from agents.tutor.db import record_attempt
-from agents.tutor.tests.conftest import TEST_URL, source_id, user
+from agents.tutor.tests.conftest import TEST_URL, project, source_id, user
 
 VEC = [0.0] * 1535 + [1.0]
 
@@ -31,7 +31,7 @@ def test_chat_refuses_empty_db(test_db, monkeypatch, capsys):
 
 def test_missing_openai_key_message(monkeypatch, capsys):
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
-    assert cli.main(["ingest", "--project", "P", "x.pdf"]) == 1
+    assert cli.main(["ingest", "--user", "a@test", "--project", "P", "x.pdf"]) == 1
     err = capsys.readouterr().err
     assert "OPENAI_API_KEY" in err and "--env-file" in err and len(err.strip().splitlines()) == 1
 
@@ -131,14 +131,14 @@ def test_ingest_non_pdf_one_line(test_db, monkeypatch, capsys, tmp_path):
     monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
     fake = tmp_path / "notes.pdf"
     fake.write_text("Invented plain text, not a PDF.")
-    db.create_project(test_db, "P")
-    assert cli.main(["ingest", "--project", "P", str(fake)]) == 1
+    project(test_db, "P")
+    assert cli.main(["ingest", "--user", "a@test", "--project", "P", str(fake)]) == 1
     assert capsys.readouterr().err.strip() == f"could not read PDF: {fake}"
 
 
 def test_ingest_missing_file_one_line(monkeypatch, capsys, tmp_path):
     monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
-    assert cli.main(["ingest", "--project", "P", str(tmp_path / "nope.pdf")]) == 1
+    assert cli.main(["ingest", "--user", "a@test", "--project", "P", str(tmp_path / "nope.pdf")]) == 1
     assert capsys.readouterr().err.strip() == f"no such file or folder: {tmp_path / 'nope.pdf'}"
 
 
@@ -157,8 +157,8 @@ def test_ingest_bad_openai_key_one_line(test_db, monkeypatch, capsys, tmp_path):
     monkeypatch.setattr(ingest, "_embedder", lambda: RejectingEmbedder())
     pdf = tmp_path / "book.pdf"
     pdf.write_bytes(b"%PDF-1.4 placeholder")
-    db.create_project(test_db, "P")
-    assert cli.main(["ingest", "--project", "P", str(pdf)]) == 1
+    project(test_db, "P")
+    assert cli.main(["ingest", "--user", "a@test", "--project", "P", str(pdf)]) == 1
     err = capsys.readouterr().err
     assert len(err.strip().splitlines()) == 1 and "OPENAI_API_KEY" in err
     assert test_db.execute("SELECT count(*) FROM sources").fetchone()[0] == 0  # the failed ingest left no source
@@ -191,23 +191,50 @@ def sources(conn) -> list[tuple]:
 
 
 def test_project_create_and_list(test_db, capsys):
-    assert cli.main(["project", "create", "Systems"]) == 0
-    assert cli.main(["project", "create", "AI"]) == 0
-    db.upsert_source(test_db, db.project_id(test_db, "AI"), "Book", "pdf", "b.pdf")
+    user(test_db, "b@test")
+    assert cli.main(["project", "create", "Systems", "--user", "a@test"]) == 0
+    assert cli.main(["project", "create", "AI", "--user", "a@test"]) == 0
+    assert cli.main(["project", "create", "AI", "--user", "b@test"]) == 0  # names repeat across users
+    db.upsert_source(test_db, db.project_id(test_db, "AI", user(test_db)), "Book", "pdf", "b.pdf")
+    db.template_id(test_db, "agentic-system-design", create=True)
     assert cli.main(["project", "list"]) == 0
     assert capsys.readouterr().out.splitlines() == [
-        "created project Systems", "created project AI", "AI (1 source)", "Systems (0 sources)"]
-    assert cli.main(["project", "create", "AI"]) == 1
-    assert capsys.readouterr().err.strip() == "project 'AI' already exists"
+        "created project Systems for a@test", "created project AI for a@test", "created project AI for b@test",
+        "template agentic-system-design: Agentic system design (0 sources)",
+        "a@test: AI (1 source)", "a@test: Systems (0 sources)", "b@test: AI (0 sources)"]
+    assert cli.main(["project", "create", "AI", "--user", "nobody@test"]) == 1
+    assert capsys.readouterr().err.strip() == "no user nobody@test"
+
+
+def test_ingest_into_a_template_creates_it(test_db, fake_ingest, capsys, tmp_path):
+    calls, _ = fake_ingest
+    pdf = tmp_path / "AI Engineering.pdf"
+    pdf.write_bytes(b"%PDF-1.4 placeholder")
+    assert cli.main(["ingest", "--template", "ai-engineering", str(pdf)]) == 0
+    assert cli.main(["ingest", "--template", "ai-engineering", str(pdf)]) == 0  # the same template again
+    assert test_db.execute("SELECT p.name, p.template_slug, p.user_id, s.name, s.status FROM projects p "
+                           "JOIN sources s ON s.project_id = p.id").fetchall() == [
+        ("Ai engineering", "ai-engineering", None, "AI Engineering", "ready")]
+    assert cli.main(["remove-source", "--template", "ai-engineering", "AI Engineering"]) == 0
+    assert sources(test_db) == []
+
+
+def test_project_needs_its_owner(test_db, fake_ingest, capsys, tmp_path):
+    project(test_db, "P")
+    for argv in (["ingest", "--project", "P", str(tmp_path)], ["remove-source", "--project", "P", "Book"]):
+        assert cli.main(argv) == 1
+        assert capsys.readouterr().err.strip() == cli.NO_OWNER
+    with pytest.raises(SystemExit):  # one target, not both
+        cli.main(["ingest", "--project", "P", "--template", "x", str(tmp_path)])
 
 
 def test_ingest_creates_then_replaces_source(test_db, fake_ingest, capsys, tmp_path):
     calls, _ = fake_ingest
-    db.create_project(test_db, "P")
+    project(test_db, "P")
     pdf = tmp_path / "Invented Guide.pdf"
     pdf.write_bytes(b"%PDF-1.4 placeholder")
-    assert cli.main(["ingest", "--project", "P", str(pdf)]) == 0
-    assert cli.main(["ingest", "--project", "P", str(pdf)]) == 0
+    assert cli.main(["ingest", "--user", "a@test", "--project", "P", str(pdf)]) == 0
+    assert cli.main(["ingest", "--user", "a@test", "--project", "P", str(pdf)]) == 0
     out = capsys.readouterr().out.splitlines()
     assert out == ["created source Invented Guide: 3 chunks", "replaced source Invented Guide: 3 chunks"]
     assert sources(test_db) == [("P", "Invented Guide", "pdf", str(pdf))]
@@ -216,49 +243,50 @@ def test_ingest_creates_then_replaces_source(test_db, fake_ingest, capsys, tmp_p
 
 def test_ingest_source_name_ignores_case(test_db, fake_ingest, capsys, tmp_path):
     calls, _ = fake_ingest
-    db.create_project(test_db, "P")
-    assert cli.main(["ingest", "--project", "P", "--source", "Hello Interview", str(tmp_path)]) == 0
-    assert cli.main(["ingest", "--project", "P", "--source", "hello interview", str(tmp_path)]) == 0
+    project(test_db, "P")
+    assert cli.main(["ingest", "--user", "a@test", "--project", "P", "--source", "Hello Interview", str(tmp_path)]) == 0
+    assert cli.main(["ingest", "--user", "a@test", "--project", "P", "--source", "hello interview", str(tmp_path)]) == 0
     assert capsys.readouterr().out.splitlines()[1] == "replaced source hello interview: 3 chunks"
     assert calls[0][0] == calls[1][0]
     assert [s[1] for s in sources(test_db)] == ["Hello Interview"]
 
 
 def test_ingest_folder_is_web_source_named_after_folder(test_db, fake_ingest, capsys, tmp_path):
-    db.create_project(test_db, "P")
+    project(test_db, "P")
     folder = tmp_path / "invented-course"
     folder.mkdir()
-    assert cli.main(["ingest", "--project", "P", str(folder)]) == 0
-    assert cli.main(["ingest", "--project", "P", "--source", "Course", str(folder)]) == 0
+    assert cli.main(["ingest", "--user", "a@test", "--project", "P", str(folder)]) == 0
+    assert cli.main(["ingest", "--user", "a@test", "--project", "P", "--source", "Course", str(folder)]) == 0
     assert [s[1:3] for s in sources(test_db)] == [("Course", "web"), ("invented-course", "web")]
 
 
 def test_failed_reingest_keeps_existing_source_untouched(test_db, fake_ingest, capsys, tmp_path):
     _, fail = fake_ingest
-    pid = db.create_project(test_db, "P")
+    pid = project(test_db, "P")
     db.upsert_source(test_db, pid, "Book", "pdf", "old.pdf")
     before = test_db.execute("SELECT ingested_at FROM sources").fetchone()
     pdf = tmp_path / "new.pdf"
     pdf.write_bytes(b"%PDF-1.4 placeholder")
     fail.append("no text extracted")
-    assert cli.main(["ingest", "--project", "P", "--source", "Book", str(pdf)]) == 1
+    assert cli.main(["ingest", "--user", "a@test", "--project", "P", "--source", "Book", str(pdf)]) == 1
     assert capsys.readouterr().err.strip() == f"Cannot ingest {pdf}: no text extracted"
     assert sources(test_db) == [("P", "Book", "pdf", "old.pdf")]
     assert test_db.execute("SELECT ingested_at FROM sources").fetchone() == before
 
 
 def test_ingest_refuses_kind_change(test_db, fake_ingest, capsys, tmp_path):
-    pid = db.create_project(test_db, "P")
+    pid = project(test_db, "P")
     db.upsert_source(test_db, pid, "Book", "pdf", "old.pdf")
-    assert cli.main(["ingest", "--project", "P", "--source", "Book", str(tmp_path)]) == 1
+    assert cli.main(["ingest", "--user", "a@test", "--project", "P", "--source", "Book", str(tmp_path)]) == 1
     err = capsys.readouterr().err
     assert len(err.strip().splitlines()) == 1 and "'Book' is a pdf source" in err
 
 
 def test_unknown_or_ambiguous_project_lists_projects(test_db, fake_ingest, capsys, tmp_path):
-    db.create_project(test_db, "Alpha")
-    db.create_project(test_db, "Beta")
-    assert cli.main(["ingest", "--project", "Gamma", str(tmp_path)]) == 1
+    project(test_db, "Alpha")
+    project(test_db, "Beta")
+    project(test_db, "Delta", "b@test")  # someone else's
+    assert cli.main(["ingest", "--user", "a@test", "--project", "Gamma", str(tmp_path)]) == 1
     assert capsys.readouterr().err.strip() == "no project named 'Gamma'; projects: Alpha, Beta"
     for argv in (["chat", "--user", "a@test"], ["progress", "--user", "a@test"]):
         assert cli.main(argv) == 1
@@ -266,17 +294,17 @@ def test_unknown_or_ambiguous_project_lists_projects(test_db, fake_ingest, capsy
 
 
 def test_remove_source(test_db, capsys):
-    pid = db.create_project(test_db, "P")
+    pid = project(test_db, "P")
     db.upsert_source(test_db, pid, "Book", "pdf", "b.pdf")
-    assert cli.main(["remove-source", "--project", "P", "Book"]) == 0
+    assert cli.main(["remove-source", "--user", "a@test", "--project", "P", "Book"]) == 0
     assert "removed source Book" in capsys.readouterr().out
     assert sources(test_db) == []
-    assert cli.main(["remove-source", "--project", "P", "Book"]) == 1
+    assert cli.main(["remove-source", "--user", "a@test", "--project", "P", "Book"]) == 1
     assert capsys.readouterr().err.strip() == "no source named 'Book' in this project"
 
 
 def test_progress_lists_sections_in_ingest_order(test_db, capsys):
-    pid = db.create_project(test_db, "Two")
+    pid = project(test_db, "Two")
     first = db.upsert_source(test_db, pid, "Beta", "pdf", "b.pdf")
     second = db.upsert_source(test_db, pid, "Alpha", "pdf", "a.pdf")
     # book order differs from name order, and rows go in out of order
@@ -290,8 +318,8 @@ def test_progress_lists_sections_in_ingest_order(test_db, capsys):
 
 
 def test_progress_groups_by_source_then_chapter(test_db, capsys):
-    pid = db.create_project(test_db, "Mixed")
-    db.create_project(test_db, "Other")
+    pid = project(test_db, "Mixed")
+    project(test_db, "Other")
     pdf = db.upsert_source(test_db, pid, "Guide", "pdf", "g.pdf")
     web = db.upsert_source(test_db, pid, "Course", "web", "data/web/course")
     for sid, key, path in ((pdf, "Ch1 › A", "Ch1 › A"), (pdf, "Ch1 › B", "Ch1 › B"),
@@ -317,7 +345,7 @@ def test_chat_uses_named_project(test_db, monkeypatch, capsys):
 
     monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
     add_section(test_db, "Ch1 › Basics")  # project "Test"
-    db.create_project(test_db, "Empty")
+    project(test_db, "Empty")
     assert cli.main(["chat", "--project", "Empty", "--user", "a@test"]) == 1
     assert capsys.readouterr().err.strip() == cli.NO_SOURCES
     lines = iter(["hello", "quit"])

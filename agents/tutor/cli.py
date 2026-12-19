@@ -20,10 +20,12 @@ from agents.tutor.db import mastery
 from agents.tutor.ingest import SEP
 
 NO_KEY = "OPENAI_API_KEY is not set: run with `uv run --env-file <main checkout>/.env ...`"
-NO_SOURCES = "Nothing ingested yet: run `project create NAME`, then `ingest --project NAME PATH`."
+NO_SOURCES = ("Nothing ingested yet: run `project create NAME --user EMAIL`, then "
+              "`ingest --project NAME --user EMAIL PATH`.")
 CODEX_AUTH = "Codex sign-in failed: run `codex login`, then try again."
 BAD_KEY = "OpenAI rejected OPENAI_API_KEY: check the key in your .env."
 NO_USER = "pass --user EMAIL: the account whose quiz history to use"
+NO_OWNER = "pass --user EMAIL with --project: whose project it is (or --template SLUG for a starter template)"
 DATA_DIR = Path(__file__).parent / "data"  # gitignored: captured pages and the browser profile
 
 
@@ -46,21 +48,31 @@ def project_create(args) -> int:
     name = args.name.strip()
     if not name:
         return _error("a project needs a name")
+    conn = _connect()
     try:
-        db.create_project(_connect(), name)
+        db.create_project(conn, name, db.user_id_for(conn, args.user))
     except ValueError as e:
         return _error(str(e))
-    print(f"created project {name}")
+    print(f"created project {name} for {args.user}")
     return 0
 
 
 def project_list(_args) -> int:
     rows = db.list_projects(_connect())
     if not rows:
-        print("no projects yet: run `project create NAME`")
-    for name, n in rows:
-        print(f"{name} ({_plural(n, 'source')})")
+        print("no projects yet: run `project create NAME --user EMAIL` or `ingest --template SLUG PATH`")
+    for owner, name, n in rows:
+        print(f"{owner}: {name} ({_plural(n, 'source')})")
     return 0
+
+
+def _target_project(conn: psycopg.Connection, args, create_template: bool = False) -> uuid.UUID:
+    """--template SLUG's project, or --project NAME of --user EMAIL. ValueError (one line) otherwise."""
+    if args.template:
+        return db.template_id(conn, args.template, create=create_template)
+    if not args.user:
+        raise ValueError(NO_OWNER)
+    return db.project_id(conn, args.project, db.user_id_for(conn, args.user))
 
 
 def ingest(args) -> int:
@@ -73,7 +85,7 @@ def ingest(args) -> int:
     name = args.source or (path.name if path.is_dir() else path.stem)
     conn = _connect()
     try:
-        pid = db.project_id(conn, args.project)
+        pid = _target_project(conn, args, create_template=True)
     except ValueError as e:
         return _error(str(e))
     row = conn.execute("SELECT id, kind FROM sources WHERE project_id = %s AND lower(name) = lower(%s)", (pid, name)).fetchone()
@@ -102,7 +114,7 @@ def ingest(args) -> int:
 def remove_source(args) -> int:
     conn = _connect()
     try:
-        db.remove_source(conn, db.project_id(conn, args.project), args.name)
+        db.remove_source(conn, _target_project(conn, args), args.name)
     except ValueError as e:
         return _error(str(e))
     print(f"removed source {args.name} with its chunks and quiz history")
@@ -132,11 +144,12 @@ def capture_web(args) -> int:
     return 0
 
 
-def _study_project(conn: psycopg.Connection, name: str | None) -> uuid.UUID:
-    """The project to chat about or report on. ValueError (one line) when it can't be picked or holds nothing."""
-    if name is None and conn.execute("SELECT 1 FROM projects LIMIT 1").fetchone() is None:
+def _study_project(conn: psycopg.Connection, name: str | None, user_id: uuid.UUID) -> uuid.UUID:
+    """The user's project to chat about or report on. ValueError (one line) when it can't be picked or holds
+    nothing."""
+    if name is None and conn.execute("SELECT 1 FROM projects WHERE user_id = %s LIMIT 1", (user_id,)).fetchone() is None:
         raise ValueError(NO_SOURCES)
-    pid = db.project_id(conn, name)
+    pid = db.project_id(conn, name, user_id)
     if conn.execute("SELECT 1 FROM chunks c JOIN sources s ON s.id = c.source_id WHERE s.project_id = %s LIMIT 1",
                     (pid,)).fetchone() is None:
         raise ValueError(NO_SOURCES)
@@ -190,8 +203,8 @@ def chat(args) -> int:
         return _error(NO_USER)
     conn = _connect()
     try:
-        pid = _study_project(conn, args.project)
         uid = db.user_id_for(conn, args.user)
+        pid = _study_project(conn, args.project, uid)
     except ValueError as e:
         return _error(str(e))
     try:
@@ -235,8 +248,8 @@ def progress(args) -> int:
         return _error(NO_USER)
     conn = _connect()
     try:
-        pid = _study_project(conn, args.project)
         uid = db.user_id_for(conn, args.user)
+        pid = _study_project(conn, args.project, uid)
     except ValueError as e:
         return _error(str(e))
     scores = {(s.source_id, s.section_key): m for s, m in mastery(conn, pid, uid).items()}
@@ -285,25 +298,34 @@ def _positive(value: str) -> int:
     return n
 
 
+def _add_target(p: argparse.ArgumentParser, template_help: str) -> None:
+    target = p.add_mutually_exclusive_group(required=True)
+    target.add_argument("--project", help="a user's project, by name (with --user)")
+    target.add_argument("--template", metavar="SLUG", help=template_help)
+    p.add_argument("--user", metavar="EMAIL", help="the project's owner (with --project)")
+
+
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="python -m agents tutor")
     sub = parser.add_subparsers(required=True)
 
     project = sub.add_parser("project", help="create or list projects").add_subparsers(required=True)
-    p = project.add_parser("create", help="start an empty project")
+    p = project.add_parser("create", help="start an empty project for a user")
     p.add_argument("name")
+    p.add_argument("--user", required=True, metavar="EMAIL", help="the project's owner")
     p.set_defaults(fn=project_create, model=False)
-    project.add_parser("list", help="projects and their source counts").set_defaults(fn=project_list, model=False)
+    project.add_parser("list", help="templates and every user's projects, with source counts"
+                       ).set_defaults(fn=project_list, model=False)
 
     p = sub.add_parser("ingest", help="add a PDF or captured folder to a project, or replace a source with it "
                                       "(quiz history is kept)")
-    p.add_argument("--project", required=True)
+    _add_target(p, "the starter template to build (made if missing); users get copies of it, not later changes")
     p.add_argument("--source", help="source name (default: the file stem or folder name)")
     p.add_argument("path", help="a PDF with bookmarks, or a folder written by capture-web")
     p.set_defaults(fn=ingest, model=True)
 
     p = sub.add_parser("remove-source", help="delete a source with its chunks and quiz history")
-    p.add_argument("--project", required=True)
+    _add_target(p, "a starter template")
     p.add_argument("name")
     p.set_defaults(fn=remove_source, model=False)
 

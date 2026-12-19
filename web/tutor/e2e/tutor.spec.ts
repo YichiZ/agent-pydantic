@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import {
   END_QUIZ_REPLY, fakeSupabase, GRADED_REPLY, HINT_REPLY, logIn, PDF_CITE, PROJECT, QUIZ_QUESTION, QUIZ_SECTION,
-  SUGGESTIONS, WEB_CITE,
+  STARTER_PROJECT, SUGGESTIONS, WEB_CITE,
 } from './fake-supabase'
 
 const box = (page: Page) => page.getByRole('textbox', { name: 'Message' })
@@ -38,6 +38,15 @@ test('logging in through the form lands on the dashboard', async ({ page }) => {
   await logIn(page)
   await expect(page.getByRole('combobox', { name: 'Project' })).toHaveText(PROJECT.name)
   await expect(page.getByRole('heading', { name: `Ask about ${PROJECT.name}` })).toBeVisible()
+})
+
+test('a new user with no projects lands on their seeded starter project', async ({ page }) => {
+  const store = await fakeSupabase(page, { newUser: true })
+  await logIn(page)
+  await expect(page.getByRole('combobox', { name: 'Project' })).toHaveText(STARTER_PROJECT.name)
+  await expect(page.getByRole('heading', { name: `Ask about ${STARTER_PROJECT.name}` })).toBeVisible()
+  await expect(page.getByText('Starter content is temporarily unavailable')).toHaveCount(0)
+  expect(store.ensures).toBeGreaterThanOrEqual(1)
 })
 
 test('a starter question gets a cited reply in a new, selected chat', async ({ page }) => {

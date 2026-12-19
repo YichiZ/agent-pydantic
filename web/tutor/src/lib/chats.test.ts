@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import {
-  chatTitle, createChat, deleteChat, getTurnState, listChats, listMessages, listProjects, parseTurnState, renameChat,
+  chatTitle, createChat, deleteChat, ensureStarterProjects, getTurnState, listChats, listMessages, listProjects, parseTurnState, renameChat,
 } from './chats'
 
 type Call = [string, ...unknown[]]
@@ -10,7 +10,7 @@ type Call = [string, ...unknown[]]
 function fakeClient(result: { data: unknown; error: { message: string } | null }) {
   const calls: Call[] = []
   const chain: Record<string, unknown> = {}
-  for (const name of ['from', 'select', 'insert', 'update', 'delete', 'eq', 'order', 'single']) {
+  for (const name of ['from', 'select', 'insert', 'update', 'delete', 'eq', 'order', 'single', 'rpc']) {
     chain[name] = (...args: unknown[]) => { calls.push([name, ...args]); return chain }
   }
   chain.then = (resolve: (v: unknown) => unknown) => resolve(result)
@@ -111,6 +111,18 @@ describe('reads', () => {
     expect(await listProjects(client)).toEqual([{ id: 'p1', name: 'A' }])
     expect(calls).toContainEqual(['from', 'projects'])
     expect(calls).toContainEqual(['order', 'name', { ascending: true }])
+  })
+})
+
+describe('ensureStarterProjects', () => {
+  it('calls tutor.ensure_starter_projects with no arguments', async () => {
+    const { client, calls } = fakeClient({ data: null, error: null })
+    await ensureStarterProjects(client)
+    expect(calls).toEqual([['schema', 'tutor'], ['rpc', 'ensure_starter_projects']])
+  })
+  it('throws the error on one line', async () => {
+    const { client } = fakeClient({ data: null, error: { message: 'permission\n denied' } })
+    await expect(ensureStarterProjects(client)).rejects.toThrow('permission denied')
   })
 })
 

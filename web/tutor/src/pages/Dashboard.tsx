@@ -1,13 +1,14 @@
 import { useEffect, useState } from 'react'
 import type { Session, SupabaseClient } from '@supabase/supabase-js'
 import { PanelLeft } from 'lucide-react'
+import { authLinkClass } from '@/components/auth-shell'
 import { Brand } from '@/components/brand'
 import { ChatList } from '@/components/ChatList'
 import { ChatPane } from '@/components/ChatPane'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { listProjects, type Project } from '@/lib/chats'
+import { ensureStarterProjects, listProjects, type Project } from '@/lib/chats'
 import { navigate, PATHS } from '@/lib/route'
 import { cn } from '@/lib/utils'
 
@@ -39,7 +40,10 @@ export function Dashboard({ sb, session }: { sb: SupabaseClient; session: Sessio
   }, [])
 
   useEffect(() => {
-    listProjects(sb)
+    // Seed first so a new user's starter project is in the list; a failed seed never blocks the app.
+    ensureStarterProjects(sb)
+      .catch((e: Error) => console.warn(`ensure_starter_projects failed: ${e.message}`))
+      .then(() => listProjects(sb))
       .then((rows) => {
         setProjects(rows)
         const saved = savedProjectId()
@@ -117,7 +121,8 @@ export function Dashboard({ sb, session }: { sb: SupabaseClient; session: Sessio
         {!error && projects?.length === 0 && (
           <div className="flex flex-1 flex-col items-center justify-center gap-2 p-6 text-center">
             <h2 className="font-serif text-[2rem] font-medium leading-tight text-ink">No projects yet</h2>
-            <p className="max-w-sm text-sm text-graphite">The site owner adds projects. When there is one, it appears here.</p>
+            <p className="max-w-sm text-sm text-graphite">Starter content is temporarily unavailable. Try again later.</p>
+            <SupportLink subject="Tutor: starter content unavailable" email={email} />
           </div>
         )}
         {!error && projectId && (
@@ -132,4 +137,12 @@ export function Dashboard({ sb, session }: { sb: SupabaseClient; session: Sessio
       </main>
     </div>
   )
+}
+
+/** Contact the founder by email (design doc §3.5); hidden when VITE_SUPPORT_EMAIL is unset. */
+function SupportLink({ subject, email }: { subject: string; email: string }) {
+  const to = import.meta.env.VITE_SUPPORT_EMAIL as string | undefined
+  if (!to) return null
+  const query = new URLSearchParams({ subject, body: `My account: ${email}` }).toString().replaceAll('+', '%20')
+  return <a href={`mailto:${to}?${query}`} className={cn(authLinkClass, 'text-sm')}>Contact the founder</a>
 }

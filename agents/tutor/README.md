@@ -4,7 +4,8 @@
 
 A terminal study partner for the material you're preparing from: your own PDF books and web pages you've saved
 locally. Material is grouped into **projects** (one per area of prep), each holding any number of **sources** (a PDF
-book, a captured web course, blog posts). In a project it answers questions only from that project's sources, citing
+book, a captured web course, blog posts). Every project belongs to one user; starter projects are copied for each user
+from ownerless **templates** (below). In a project it answers questions only from that project's sources, citing
 `[Source › section path, p. N]` for a PDF and `[Source › section path](url)` for a web page, and quizzes you one
 question at a time, favouring the sections you know least across all the project's sources.
 
@@ -36,10 +37,12 @@ Commands that embed or chat (`ingest`, `chat`) need `OPENAI_API_KEY`: write `uv 
 instead of `uv run` unless you symlinked `.env` (see Setup).
 
 ```sh
-uv run python -m agents tutor project create NAME       # start an empty project
-uv run python -m agents tutor project list              # projects and their source counts
-uv run python -m agents tutor ingest --project NAME [--source NAME] PATH   # PDF or capture folder; adds or replaces
-uv run python -m agents tutor remove-source --project NAME SOURCE          # deletes its chunks and quiz history
+uv run python -m agents tutor project create NAME --user EMAIL   # start an empty project for that user
+uv run python -m agents tutor project list              # templates, then every user's projects, with source counts
+uv run python -m agents tutor ingest (--project NAME --user EMAIL | --template SLUG) [--source NAME] PATH
+                                   # PDF or capture folder; adds or replaces
+uv run python -m agents tutor remove-source (--project NAME --user EMAIL | --template SLUG) SOURCE
+                                   # deletes its chunks and quiz history
 uv run python -m agents tutor capture-web URL --source NAME [--prefix PATH] [--exclude SEG ...] [--single]
                                    [--max-pages N] [--replace]   # save web pages as Markdown (below)
 uv run python -m agents tutor chat --user EMAIL [--project NAME]     # ask questions, or "quiz me on chapter 3"
@@ -48,19 +51,31 @@ uv run python -m agents tutor migrate                   # web app view, grants a
 uv run python -m agents tutor serve [--host H] [--port N] # the agent over HTTP for the web app (below)
 ```
 
-`--project` can be left off `chat` and `progress` when there is only one project. `--source` defaults to the PDF's
+Project names can repeat (each user has their own), so `--project` always means that `--user`'s project; it can be
+left off `chat` and `progress` when the user has only one. `--source` defaults to the PDF's
 file name or the folder's name. Re-ingesting a source replaces only that source's text and keeps its quiz history.
 `exit`, `quit` or Ctrl-D ends a chat session. `--user` names a Supabase Auth account (created in the dashboard):
 quiz history is per user. `TUTOR_CHAT_MODEL` overrides the chat model (default `openai-codex:gpt-6.1-terra`).
 
-### The AI Engineering book
+### Starter templates
 
-Start from an empty database: create the project, then ingest the book under the source name the evals expect.
+A template is a project with no owner and a slug: `agentic-system-design` (Hello Interview's lessons, one source per
+lesson) and `ai-engineering` (the book). No user sees a template. On a user's first app load the web app calls
+`ensure_starter_projects()`, which copies *Agentic System Design* for them (sources and passages copied in SQL, no
+re-embedding); *AI Engineering* went only to users who existed at the step 2 migration. Build or refresh a template
+with `ingest --template SLUG` (it creates the template if missing). Users keep their copies: a later change to a
+template reaches only users seeded after it.
+
+The AI Engineering book, under the source name the evals expect:
 
 ```sh
-uv run python -m agents tutor project create "AI engineering"
-uv run python -m agents tutor ingest --project "AI engineering" --source "AI Engineering" ai-engineering.pdf
+uv run python -m agents tutor ingest --template ai-engineering --source "AI Engineering" ai-engineering.pdf
 ```
+
+`tutor migrate` turned the two shared projects of before into these templates once (splitting Hello Interview into
+11 lesson sources with `collection` and `sort_order` in each source's `meta`) and gave every existing user their own
+copies, with their chats and quiz history moved in; it does nothing on later runs. `ingest` doesn't set a lesson's
+`meta`, so re-ingest a lesson into the template with `--source "<lesson title>"` to keep its row.
 
 ### Capturing web pages
 
@@ -74,8 +89,8 @@ The Agentic System Design track on Hello Interview:
 ```sh
 uv run python -m agents tutor capture-web https://www.hellointerview.com/learn/agentic-system-design/in-a-hurry/introduction \
   --prefix /learn/agentic-system-design/ --exclude vote --source "Hello Interview"
-uv run python -m agents tutor project create "Agentic system design"
-uv run python -m agents tutor ingest --project "Agentic system design" agents/tutor/data/web/hello-interview --source "Hello Interview"
+uv run python -m agents tutor ingest --project "Agentic system design" --user EMAIL \
+  agents/tutor/data/web/hello-interview --source "Hello Interview"   # one source for the folder, in your own project
 ```
 
 On the first run, when the start page sends the window to the site's sign-in page, sign in yourself in that window,
@@ -157,6 +172,7 @@ cost nothing (first run: `npx playwright install chromium`). The screenshots abo
 1. Once, and after upgrades: `uv run --env-file <main checkout>/.env python -m agents tutor migrate` (prints
    `tutor schema migrated`). It adds the transcript view, row security, the browser's grants, the agent's functions
    and role `tutor_agent` (granted to Supabase's `authenticator`); other commands never take those table locks. The
+   browser sees only its user's own projects and chats, and may call one function, `ensure_starter_projects()`. The
    CLI's `chat` needs those functions too, so run it once on a new database. It waits at most 5 s for locks, so
    retry if a turn was running.
 2. In Supabase → API settings, add `tutor` to the exposed schemas. **Do not run the `GRANT ALL ... TO anon,
@@ -274,8 +290,8 @@ cover something, it says so first and labels anything it adds from outside them.
 **Quizzes.** One question at a time, testing understanding (explain, why, compare, when), not trivia.
 
 - "Quiz me": picks from all the project's sources, favouring sections you haven't seen or keep missing.
-- "Quiz me on Hello Interview", "Quiz me on chapter 4" or "Quiz me on evaluation": limits it to a source, a chapter
-  or lesson, or a topic.
+- "Quiz me on Hello Interview", "Quiz me on chapter 4" or "Quiz me on evaluation": limits it to a source or a
+  collection of them (Hello Interview's lessons), a chapter or lesson, or a topic.
 - Answer in your own words. It grades 0 (missed), 1 (partial) or 2 (got it), says what you got right and what you
   missed with a citation, and saves the grade.
 - Mid-quiz you can ask a follow-up ("why is that?") and then say `next` for another question.
@@ -308,7 +324,8 @@ part.
 
 ```sh
 uv run python -m agents.tutor.evals [--kind retrieval|answer|all] [--project NAME]   # default all, "AI engineering"
-# answer and judged runs also need --user EMAIL (or env TUTOR_EVAL_USER); attempts they make are deleted again
+# every run needs --user EMAIL (or env TUTOR_EVAL_USER): it uses that user's project of that name, and attempts it
+# makes are deleted again
 uv run python -m agents.tutor.evals --kind judged --cases evals-agentic-judged.json [--calibrate]
 uv run python -m agents.tutor.evals --kind judged --cases evals-ai-engineering-judged.json [--calibrate]   # the book
 ```

@@ -1,7 +1,8 @@
 """Evals for the study bot: retrieval (does db.search find the right section?) and answer behaviour (cites, admits
 gaps, quizzes without grading early). Cases live in the gitignored data/evals-ai-engineering-retrieval.json; each
 run writes detail JSON to data/eval-runs/.
-Run: uv run python -m agents.tutor.evals [--kind retrieval|answer|all] [--project NAME]
+Run: uv run python -m agents.tutor.evals [--kind retrieval|answer|all] [--project NAME] --user EMAIL (the user's project
+of that name is searched; TUTOR_EVAL_USER is the default)
 
 The judged eval (--kind judged --cases FILE) grades fresh tutor answers with judge.py against each case's reference;
 --calibrate grades the references themselves (expect correct) and rotated wrong answers (expect wrong) instead.
@@ -166,7 +167,7 @@ def citation_hit(answer: str, case: dict) -> bool | None:
 async def run_judged(conn, user_id: uuid.UUID, cases: list[dict]) -> list[dict]:
     rows = []
     for project in dict.fromkeys(c["project"] for c in cases):
-        pid = db.project_id(conn, project)
+        pid = db.project_id(conn, project, user_id)
         for c in (c for c in cases if c["project"] == project):
             q, expected = c["question"], c.get("expected") or []
             paths = [h.node_path for h in db.search(conn, pid, q, await ingest.embed_query(q), k=K)]
@@ -304,8 +305,8 @@ async def main(kind: str, project: str | None, cases_file: str = DEFAULT_CASES, 
         conn = db.connect()
         db.init_db(conn)
         try:
-            pid = db.project_id(conn, project)
-            uid = _eval_user(conn, user) if kind in ("answer", "all") else None
+            uid = _eval_user(conn, user)  # projects are per user: theirs is the one searched
+            pid = db.project_id(conn, project, uid)
         except ValueError as e:
             print(e, file=sys.stderr)
             return 1
@@ -334,7 +335,7 @@ if __name__ == "__main__":
                         help=f"cases file, relative to data/ (default {DEFAULT_CASES})")
     parser.add_argument("--calibrate", action="store_true", help="judged only: grade references and wrong answers")
     parser.add_argument("--user", default=os.environ.get("TUTOR_EVAL_USER"), metavar="EMAIL",
-                        help="the account the tutor runs as (default: env TUTOR_EVAL_USER)")
+                        help="the account the tutor runs as, whose project is used (default: env TUTOR_EVAL_USER)")
     args = parser.parse_args()
     if args.calibrate and args.kind != "judged":
         parser.error("--calibrate needs --kind judged")

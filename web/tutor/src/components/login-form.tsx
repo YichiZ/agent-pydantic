@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { AuthHeader, authLinkClass } from '@/components/auth-shell'
+import { useCaptcha } from '@/components/captcha'
 import { oneLine } from '@/lib/chats'
 import { Link } from '@/components/link'
 import { PATHS } from '@/lib/route'
@@ -14,14 +15,22 @@ export function LoginForm({ sb }: { sb: SupabaseClient }) {
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const captcha = useCaptcha()
 
   async function submit(e: FormEvent) {
     e.preventDefault()
     setBusy(true)
     setError('')
     // On success App's onAuthStateChange sends the user to the app.
-    const { error } = await sb.auth.signInWithPassword({ email: email.trim(), password })
-    if (error) setError(oneLine(error.message))
+    const { error } = await sb.auth.signInWithPassword({
+      email: email.trim(),
+      password,
+      ...(captcha.option.captchaToken && { options: captcha.option }),
+    })
+    if (error) {
+      setError(oneLine(error.message))
+      captcha.reset()
+    }
     setBusy(false)
   }
 
@@ -43,8 +52,9 @@ export function LoginForm({ sb }: { sb: SupabaseClient }) {
             className="h-11 bg-white" onChange={(e) => setPassword(e.target.value)} />
         </div>
       </div>
+      {captcha.widget}
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-      <Button type="submit" disabled={busy} className="h-11 w-full">{busy ? 'Logging in…' : 'Log in'}</Button>
+      <Button type="submit" disabled={busy || !captcha.ready} className="h-11 w-full">{busy ? 'Logging in…' : 'Log in'}</Button>
       <p className="text-center text-sm text-graphite">
         Don&apos;t have an account? <Link to={PATHS.signup} className={authLinkClass}>Sign up</Link>
       </p>

@@ -5,6 +5,7 @@ Postgres functions (functions.sql) called through store.Store; the helpers here 
 import os
 import random
 import uuid
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Literal
 
@@ -23,28 +24,43 @@ EMBED_MODEL = "openai:text-embedding-3-small"
 CHAT_MODEL = os.environ.get("TUTOR_CHAT_MODEL", "openai-codex:gpt-6.1-terra")
 
 SCHEMA = """
-CREATE TABLE IF NOT EXISTS projects (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), name text NOT NULL UNIQUE,
+-- A project with no owner is a starter template (template_slug set); users get copies of it (§4.6). projects_owner,
+-- which says so, is added by migrate once the one-time data migration has run (DATA_MIGRATION).
+CREATE TABLE IF NOT EXISTS projects (id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id uuid DEFAULT auth.uid() REFERENCES auth.users ON DELETE CASCADE, name text NOT NULL,
+  template_slug text, template_id uuid REFERENCES projects ON DELETE SET NULL,
+  starter_prompts jsonb NOT NULL DEFAULT '[]' CHECK (jsonb_typeof(starter_prompts) = 'array'),
   created_at timestamptz NOT NULL DEFAULT now());
 CREATE TABLE IF NOT EXISTS sources (id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   project_id uuid NOT NULL REFERENCES projects ON DELETE CASCADE, name text NOT NULL,
   kind text NOT NULL CHECK (kind IN ('pdf', 'web')), origin text NOT NULL,
+  template_source_id uuid REFERENCES sources ON DELETE SET NULL,  -- set: a starter row copied from a template
+  status text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'indexing', 'ready', 'failed')),
+  byte_size bigint NOT NULL DEFAULT 0, db_bytes bigint NOT NULL DEFAULT 0,
+  version int NOT NULL DEFAULT 1,  -- which chunks search uses
+  job_started_at timestamptz, hidden_at timestamptz,
+  meta jsonb NOT NULL DEFAULT '{}',  -- {collection, sort_order, ...}
   ingested_at timestamptz NOT NULL DEFAULT now());
 CREATE UNIQUE INDEX IF NOT EXISTS sources_project_name ON sources (project_id, lower(name));
 CREATE TABLE IF NOT EXISTS chunks (id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  source_id uuid NOT NULL REFERENCES sources ON DELETE CASCADE, ord int NOT NULL, section_key text NOT NULL, url text,
+  source_id uuid NOT NULL REFERENCES sources ON DELETE CASCADE, version int NOT NULL DEFAULT 1, ord int NOT NULL,
+  section_key text NOT NULL, url text,
   node_path text NOT NULL, section_path text NOT NULL, chapter text NOT NULL, page_start int, page_end int,
   text text NOT NULL, embedding vector(1536) NOT NULL,
   tsv tsvector GENERATED ALWAYS AS (to_tsvector('english', text)) STORED);
 CREATE INDEX IF NOT EXISTS chunks_tsv ON chunks USING gin (tsv);
-CREATE UNIQUE INDEX IF NOT EXISTS chunks_source_ord ON chunks (source_id, ord);
--- No vector index: ~1,500 rows, an exact scan is fast.
+-- chunks_source_ver_ord is made by MIGRATION: on an old database `version` doesn't exist yet here.
+-- No vector index: a project is a few thousand rows, an exact scan is fast.
 CREATE TABLE IF NOT EXISTS chats (id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id uuid NOT NULL REFERENCES auth.users ON DELETE CASCADE,
   project_id uuid NOT NULL REFERENCES projects ON DELETE CASCADE, title text NOT NULL,
   history jsonb NOT NULL DEFAULT '[]', created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now(),
   busy_until timestamptz,  -- a turn is answering until then (claim_chat); NULL or past: free
-  turn_state jsonb NOT NULL DEFAULT '{}');  -- {mode, suggestions, quiz_section, hint_used}, saved with each turn
+  turn_state jsonb NOT NULL DEFAULT '{}',  -- {mode, suggestions, quiz_section, hint_used}, saved with each turn
+  kind text NOT NULL DEFAULT 'chat' CHECK (kind IN ('chat', 'learn')),  -- Learn sessions (step 4) are chats too
+  learn_source_id uuid REFERENCES sources ON DELETE CASCADE, learn jsonb,
+  CONSTRAINT chats_learn CHECK ((kind = 'learn') = (learn_source_id IS NOT NULL)));
 CREATE TABLE IF NOT EXISTS attempts (id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id uuid NOT NULL REFERENCES auth.users ON DELETE CASCADE,
   chat_id uuid REFERENCES chats ON DELETE SET NULL,  -- null for CLI attempts
@@ -76,6 +92,35 @@ DO $$ BEGIN
     ALTER TABLE attempts ADD CONSTRAINT attempts_chat_id_fkey FOREIGN KEY (chat_id) REFERENCES chats ON DELETE SET NULL;
   END IF;
 END $$;
+-- Per-user projects (§4.2 A, B). Sources that exist before this are indexed, so they start 'ready'; later ones
+-- default to 'pending'.
+ALTER TABLE projects ADD COLUMN IF NOT EXISTS user_id uuid DEFAULT auth.uid() REFERENCES auth.users ON DELETE CASCADE,
+  ADD COLUMN IF NOT EXISTS template_slug text,
+  ADD COLUMN IF NOT EXISTS template_id uuid REFERENCES projects ON DELETE SET NULL,
+  ADD COLUMN IF NOT EXISTS starter_prompts jsonb NOT NULL DEFAULT '[]'
+    CHECK (jsonb_typeof(starter_prompts) = 'array');
+ALTER TABLE projects DROP CONSTRAINT IF EXISTS projects_name_key;  -- names repeat now: one per user
+ALTER TABLE sources ADD COLUMN IF NOT EXISTS template_source_id uuid REFERENCES sources ON DELETE SET NULL,
+  ADD COLUMN IF NOT EXISTS status text NOT NULL DEFAULT 'ready'
+    CHECK (status IN ('pending', 'indexing', 'ready', 'failed')),
+  ADD COLUMN IF NOT EXISTS byte_size bigint NOT NULL DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS db_bytes bigint NOT NULL DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS version int NOT NULL DEFAULT 1,
+  ADD COLUMN IF NOT EXISTS job_started_at timestamptz,
+  ADD COLUMN IF NOT EXISTS hidden_at timestamptz,
+  ADD COLUMN IF NOT EXISTS meta jsonb NOT NULL DEFAULT '{}';
+ALTER TABLE sources ALTER COLUMN status SET DEFAULT 'pending';
+ALTER TABLE chunks ADD COLUMN IF NOT EXISTS version int NOT NULL DEFAULT 1;
+DROP INDEX IF EXISTS chunks_source_ord;  -- versions of one source would collide on it
+CREATE UNIQUE INDEX IF NOT EXISTS chunks_source_ver_ord ON chunks (source_id, version, ord);
+ALTER TABLE chats ADD COLUMN IF NOT EXISTS kind text NOT NULL DEFAULT 'chat' CHECK (kind IN ('chat', 'learn')),
+  ADD COLUMN IF NOT EXISTS learn_source_id uuid REFERENCES sources ON DELETE CASCADE,
+  ADD COLUMN IF NOT EXISTS learn jsonb;
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT FROM pg_constraint WHERE conname = 'chats_learn' AND conrelid = 'chats'::regclass) THEN
+    ALTER TABLE chats ADD CONSTRAINT chats_learn CHECK ((kind = 'learn') = (learn_source_id IS NOT NULL));
+  END IF;
+END $$;
 -- The browser's transcript: user prompts and assistant text from ModelMessagesTypeAdapter JSON, in order.
 -- security_invoker, so the caller's RLS on chats applies.
 CREATE OR REPLACE VIEW chat_messages WITH (security_invoker = true) AS
@@ -99,16 +144,27 @@ ALTER TABLE chunks ENABLE ROW LEVEL SECURITY;
 ALTER TABLE chats ENABLE ROW LEVEL SECURITY;
 ALTER TABLE attempts ENABLE ROW LEVEL SECURITY;
 ALTER TABLE activity_log ENABLE ROW LEVEL SECURITY;
-GRANT SELECT ON projects, chat_messages TO authenticated;
+GRANT SELECT ON chat_messages TO authenticated;
+-- Own projects only; templates (no owner) never show. No INSERT: projects come from the starter functions (and later
+-- create_project), which check allowances.
+GRANT SELECT, DELETE, UPDATE (name) ON projects TO authenticated;
 GRANT SELECT, INSERT, DELETE, UPDATE (title) ON chats TO authenticated;
 GRANT SELECT ON attempts TO authenticated;
-DROP POLICY IF EXISTS projects_read ON projects;
-CREATE POLICY projects_read ON projects FOR SELECT TO authenticated USING (true);
+DROP POLICY IF EXISTS projects_read ON projects;  -- before per-user projects: every row
+DROP POLICY IF EXISTS projects_select ON projects;
+CREATE POLICY projects_select ON projects FOR SELECT TO authenticated USING (user_id = auth.uid());
+DROP POLICY IF EXISTS projects_update ON projects;
+CREATE POLICY projects_update ON projects FOR UPDATE TO authenticated
+  USING (user_id = auth.uid()) WITH CHECK (user_id = auth.uid());
+DROP POLICY IF EXISTS projects_delete ON projects;
+CREATE POLICY projects_delete ON projects FOR DELETE TO authenticated USING (user_id = auth.uid());
 DROP POLICY IF EXISTS chats_select ON chats;
 CREATE POLICY chats_select ON chats FOR SELECT TO authenticated USING (user_id = auth.uid());
+-- A plain chat, empty, in one of the caller's own projects; history, turn state and Learn are the server's to write.
 DROP POLICY IF EXISTS chats_insert ON chats;
 CREATE POLICY chats_insert ON chats FOR INSERT TO authenticated
-  WITH CHECK (user_id = auth.uid() AND history = '[]' AND turn_state = '{}');
+  WITH CHECK (user_id = auth.uid() AND history = '[]' AND turn_state = '{}' AND kind = 'chat' AND learn IS NULL
+              AND EXISTS (SELECT FROM projects p WHERE p.id = chats.project_id AND p.user_id = auth.uid()));
 DROP POLICY IF EXISTS chats_update ON chats;
 CREATE POLICY chats_update ON chats FOR UPDATE TO authenticated
   USING (user_id = auth.uid()) WITH CHECK (user_id = auth.uid());
@@ -116,6 +172,80 @@ DROP POLICY IF EXISTS chats_delete ON chats;
 CREATE POLICY chats_delete ON chats FOR DELETE TO authenticated USING (user_id = auth.uid());
 DROP POLICY IF EXISTS attempts_select ON attempts;
 CREATE POLICY attempts_select ON attempts FOR SELECT TO authenticated USING (user_id = auth.uid());
+"""
+
+# The one-time move to per-user projects (§4.6 "Existing users", L7), run by migrate after FUNCTIONS_SQL (it calls
+# copy_template), in the same transaction. Guarded by the projects_owner check it adds last: once that exists it does
+# nothing, so a fresh database (no data) passes through it once and is done. Any surprise raises, which rolls the
+# whole migrate back.
+DATA_MIGRATION = """
+DO $$
+DECLARE
+  counts text := 'SELECT coalesce(jsonb_object_agg(u.id, jsonb_build_array(
+    (SELECT count(*) FROM chats c WHERE c.user_id = u.id), (SELECT count(*) FROM attempts a WHERE a.user_id = u.id))),
+    ''{}'') FROM auth.users u';
+  before jsonb; after jsonb; hi uuid; lesson record; new_sid uuid; usr record; tpl record; pid uuid; orphans text;
+BEGIN
+  IF EXISTS (SELECT FROM pg_constraint WHERE conname = 'projects_owner' AND conrelid = 'projects'::regclass) THEN
+    RETURN;
+  END IF;
+  EXECUTE counts INTO before;
+  -- 1. Today's two shared projects become the starter templates.
+  UPDATE projects SET template_slug = 'agentic-system-design' WHERE name = 'Agentic system design' AND user_id IS NULL;
+  UPDATE projects SET template_slug = 'ai-engineering' WHERE name = 'AI engineering' AND user_id IS NULL;
+  SELECT string_agg(name, ', ') INTO orphans FROM projects WHERE user_id IS NULL AND template_slug IS NULL;
+  IF orphans IS NOT NULL THEN RAISE EXCEPTION 'projects with no owner that are not templates: %', orphans; END IF;
+  -- 2. Hello Interview becomes one source per lesson (section_key, the lesson URL), named by the lesson title, in
+  --    course order (by the URL's last segment; one not listed goes after, in ingest order); passages and quiz
+  --    history move by section_key.
+  SELECT s.id INTO hi FROM sources s JOIN projects p ON p.id = s.project_id
+  WHERE p.template_slug = 'agentic-system-design' AND s.name = 'Hello Interview';
+  IF hi IS NOT NULL THEN
+    FOR lesson IN
+      SELECT c.section_key, (array_agg(c.chapter ORDER BY c.ord))[1] AS title,
+             row_number() OVER (ORDER BY array_position('{introduction,delivery,llm-fundamentals,
+                                  context-engineering,rag,agents-and-harnesses,evals,code-review-bot,support-agent,
+                                  incident-investigation-agent,personal-assistant}'::text[],
+                                  regexp_replace(rtrim(c.section_key, '/'), '^.*/', '')), min(c.ord)) AS n
+      FROM chunks c WHERE c.source_id = hi GROUP BY c.section_key
+    LOOP
+      INSERT INTO sources (project_id, name, kind, origin, status, meta)
+      SELECT s.project_id, lesson.title, 'web', lesson.section_key, 'ready',
+             jsonb_build_object('collection', 'Hello Interview', 'sort_order', lesson.n)
+      FROM sources s WHERE s.id = hi RETURNING id INTO new_sid;
+      UPDATE chunks SET source_id = new_sid WHERE source_id = hi AND section_key = lesson.section_key;
+      UPDATE attempts SET source_id = new_sid WHERE source_id = hi AND section_key = lesson.section_key;
+    END LOOP;
+    IF EXISTS (SELECT FROM attempts WHERE source_id = hi) THEN
+      RAISE EXCEPTION 'quiz history on Hello Interview sections with no passages; deleting the source would lose it';
+    END IF;
+    DELETE FROM sources WHERE id = hi;
+  END IF;
+  UPDATE sources s SET meta = s.meta || '{"collection": "AI Engineering", "sort_order": 1}'
+  FROM projects p WHERE p.id = s.project_id AND p.template_slug = 'ai-engineering' AND s.name = 'AI Engineering';
+  -- 3. Everyone starts seeded, with a full 45 days.
+  INSERT INTO activity_log (user_id, kind) SELECT u.id, k.kind FROM auth.users u, (VALUES ('seed'), ('visit')) k(kind);
+  -- 4. Every user gets their own copy of both templates, with their chats and quiz history moved into it.
+  FOR usr IN SELECT id FROM auth.users ORDER BY id LOOP
+    FOR tpl IN SELECT id, template_slug FROM projects WHERE template_slug IS NOT NULL ORDER BY template_slug LOOP
+      pid := copy_template(usr.id, tpl.template_slug);
+      UPDATE chats SET project_id = pid WHERE user_id = usr.id AND project_id = tpl.id;
+      UPDATE attempts a SET source_id = s.id FROM sources s
+      WHERE s.project_id = pid AND s.template_source_id = a.source_id AND a.user_id = usr.id;
+    END LOOP;
+  END LOOP;
+  IF EXISTS (SELECT FROM chats c JOIN projects p ON p.id = c.project_id WHERE p.user_id IS NULL)
+     OR EXISTS (SELECT FROM attempts a JOIN sources s ON s.id = a.source_id JOIN projects p ON p.id = s.project_id
+                WHERE p.user_id IS NULL) THEN
+    RAISE EXCEPTION 'chats or quiz history left in a template';
+  END IF;
+  EXECUTE counts INTO after;
+  IF after IS DISTINCT FROM before THEN
+    RAISE EXCEPTION 'per-user chat and attempt counts changed: % -> %', before, after;
+  END IF;
+  -- 5. Only templates have no owner.
+  ALTER TABLE projects ADD CONSTRAINT projects_owner CHECK ((user_id IS NULL) = (template_slug IS NOT NULL));
+END $$;
 """
 
 # Every agent shares one Postgres database, each in its own schema. Supabase installs extensions in schema
@@ -164,14 +294,15 @@ LOCK_TIMEOUT = "5s"  # fail fast rather than queue behind a live turn (and stall
 
 
 def migrate(conn: psycopg.Connection) -> None:
-    """init_db, then the locking DDL: old-table columns, the transcript view, browser grants and RLS, and the agent's
-    functions with role tutor_agent."""
+    """init_db, then the locking DDL: old-table columns, the transcript view, browser grants and RLS, the agent's
+    functions with role tutor_agent, and the one-time move to per-user projects. One transaction."""
     init_db(conn)
     with conn.transaction():
         conn.execute(f"SET LOCAL lock_timeout = '{LOCK_TIMEOUT}'")
         conn.execute(MIGRATION)
         conn.execute(RLS)
         conn.execute(FUNCTIONS_SQL)  # with its REVOKE, in this transaction
+        conn.execute(DATA_MIGRATION)  # after the functions: it calls copy_template
 
 
 def reset_schema(conn: psycopg.Connection) -> None:
@@ -182,39 +313,52 @@ def reset_schema(conn: psycopg.Connection) -> None:
 # --- projects and sources ---
 
 
-def create_project(conn: psycopg.Connection, name: str) -> uuid.UUID:
-    try:
-        return conn.execute("INSERT INTO projects (name) VALUES (%s) RETURNING id", (name,)).fetchone()[0]
-    except psycopg.errors.UniqueViolation:
-        raise ValueError(f"project {name!r} already exists") from None
+def create_project(conn: psycopg.Connection, name: str, user_id: uuid.UUID) -> uuid.UUID:
+    """A new empty project of the user's; names may repeat."""
+    return conn.execute("INSERT INTO projects (user_id, name) VALUES (%s, %s) RETURNING id", (user_id, name)).fetchone()[0]
 
 
-def list_projects(conn: psycopg.Connection) -> list[tuple[str, int]]:
-    """(name, source count) for every project, by name."""
+def template_id(conn: psycopg.Connection, slug: str, create: bool = False) -> uuid.UUID:
+    """The starter template with this slug; `create` makes it (named after the slug) when missing."""
+    row = conn.execute("SELECT id FROM projects WHERE template_slug = %s AND user_id IS NULL", (slug,)).fetchone()
+    if row:
+        return row[0]
+    if not create:
+        raise ValueError(f"no template {slug!r}")
+    return conn.execute("INSERT INTO projects (user_id, name, template_slug) VALUES (NULL, %s, %s) RETURNING id",
+                        (slug.replace("-", " ").capitalize(), slug)).fetchone()[0]
+
+
+def list_projects(conn: psycopg.Connection) -> list[tuple[str, str, int]]:
+    """(owner, name, source count) for every project: templates first (owner "template SLUG"), then by owner email."""
     return conn.execute(
-        "SELECT p.name, count(s.id)::int FROM projects p LEFT JOIN sources s ON s.project_id = p.id "
-        "GROUP BY p.id ORDER BY p.name").fetchall()
+        "SELECT coalesce(u.email, 'template ' || p.template_slug), p.name, count(s.id)::int FROM projects p "
+        "LEFT JOIN auth.users u ON u.id = p.user_id LEFT JOIN sources s ON s.project_id = p.id "
+        "GROUP BY p.id, u.email ORDER BY u.email NULLS FIRST, p.template_slug, p.name, p.created_at").fetchall()
 
 
-def project_id(conn: psycopg.Connection, name: str | None) -> uuid.UUID:
-    """The named project's id; None means the only project. Errors list the projects to choose from."""
-    rows = conn.execute("SELECT id, name FROM projects ORDER BY name").fetchall()
+def project_id(conn: psycopg.Connection, name: str | None, user_id: uuid.UUID) -> uuid.UUID:
+    """The user's project with this name; None means their only project. Errors list their projects."""
+    rows = conn.execute("SELECT id, name FROM projects WHERE user_id = %s ORDER BY name, created_at",
+                        (user_id,)).fetchall()
     names = ", ".join(n for _, n in rows) or "none yet"
     if name is None:
         if len(rows) == 1:
             return rows[0][0]
         raise ValueError(f"pick a project with --project; projects: {names}")
-    for id_, n in rows:
-        if n == name:
-            return id_
-    raise ValueError(f"no project named {name!r}; projects: {names}")
+    matches = [id_ for id_, n in rows if n == name]
+    if len(matches) == 1:
+        return matches[0]
+    raise ValueError(f"{'several projects' if matches else 'no project'} named {name!r}; projects: {names}")
 
 
 def upsert_source(conn: psycopg.Connection, project_id: uuid.UUID, name: str, kind: Literal["pdf", "web"],
                   origin: str) -> uuid.UUID:
-    """Create the source, or refresh origin and ingested_at of an existing one, keeping its id."""
+    """Create the source, or refresh origin and ingested_at of an existing one, keeping its id.
+    ponytail: ready from the start (searchable); a new one has no chunks until its ingest commits. The app's own
+    uploads (step 5) go through pending and indexing instead."""
     return conn.execute(
-        "INSERT INTO sources (project_id, name, kind, origin) VALUES (%s, %s, %s, %s) "
+        "INSERT INTO sources (project_id, name, kind, origin, status) VALUES (%s, %s, %s, %s, 'ready') "
         "ON CONFLICT (project_id, lower(name)) DO UPDATE SET origin = EXCLUDED.origin, ingested_at = now() RETURNING id",
         (project_id, name, kind, origin),
     ).fetchone()[0]
@@ -232,8 +376,8 @@ FUNCTIONS_SQL = (Path(__file__).parent / "functions.sql").read_text()
 
 
 def search(conn: psycopg.Connection, project_id: uuid.UUID, query: str, query_vec: list[float], k: int = 6, n: int = 30,
-           source_id: uuid.UUID | None = None, section_prefix: str | None = None) -> list[Hit]:
-    return local(conn).search(project_id, query, query_vec, k, n, source_id, section_prefix)
+           source_ids: Sequence[uuid.UUID] | None = None, section_prefix: str | None = None) -> list[Hit]:
+    return local(conn).search(project_id, query, query_vec, k, n, source_ids, section_prefix)
 
 
 def claim_chat(conn: psycopg.Connection, chat_id: uuid.UUID, user_id: uuid.UUID) -> Claim | Busy | None:
