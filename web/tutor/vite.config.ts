@@ -1,7 +1,7 @@
 import path from 'node:path'
 import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
-import { defineConfig } from 'vite'
+import { configDefaults, defineConfig } from 'vitest/config'
 
 // Local run (off by default): start with VITE_SUPABASE_URL=http://localhost:5173, TUTOR_SUPABASE=<project URL> and
 // TUTOR_LOCAL_FUNCTIONS=<local Edge Function server>. Auth and REST are proxied to the real project, /functions/v1/*
@@ -20,4 +20,6 @@ export default defineConfig({
           },
         }
       : undefined,
+  // e2e/ holds Playwright specs (npm run test:e2e).
+  test: { exclude: [...configDefaults.exclude, 'e2e/**'] },
 })

@@ -2,7 +2,8 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { chatTitle, createChat } from './chats'
 
 export type SendInput = { chatId: string | null; projectId: string; userId: string; text: string }
-export type SendDeps = { sb: SupabaseClient; onWaking?: () => void }
+/** `onCreated`: the first send made a chat (before its reply), so the chat list can show it at once. */
+export type SendDeps = { sb: SupabaseClient; onWaking?: () => void; onCreated?: (chatId: string) => void }
 export type SendResult = { chatId: string; reply: string }
 
 const WAKE_EVERY_MS = 10 * 60 * 1000
@@ -64,7 +65,10 @@ export class SendError extends Error {
 export async function sendMessage(input: SendInput, deps: SendDeps): Promise<SendResult> {
   let chatId = input.chatId
   try {
-    chatId ??= (await createChat(deps.sb, input.projectId, input.userId, chatTitle(input.text))).id
+    if (!chatId) {
+      chatId = (await createChat(deps.sb, input.projectId, input.userId, chatTitle(input.text))).id
+      deps.onCreated?.(chatId)
+    }
     return { chatId, reply: await turnWithWake(deps, chatId, input.text) }
   } catch (e) {
     throw new SendError((e as Error).message, chatId)

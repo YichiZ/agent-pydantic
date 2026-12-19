@@ -1,12 +1,13 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { Pencil, Trash2 } from 'lucide-react'
+import { Pencil, Plus, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { cn } from '@/lib/utils'
 import { deleteChat, listChats, renameChat, TITLE_MAX, type Chat } from '@/lib/chats'
 
 type Props = {
@@ -69,23 +70,30 @@ export function ChatList({ sb, projectId, selectedId, onSelect, refreshKey }: Pr
 
   return (
     <nav aria-label="Chats" className="flex flex-col gap-2">
-      <Button variant="outline" onClick={() => onSelect(null)}>+ New chat</Button>
+      <Button variant="outline" className="justify-start bg-white" onClick={() => onSelect(null)}><Plus />New chat</Button>
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-      {!error && chats.length === 0 && <p className="text-sm text-muted-foreground">No chats yet.</p>}
+      {!error && chats.length === 0 && <p className="px-2.5 py-1 text-sm text-muted-foreground">Your chats will appear here.</p>}
       <ul className="flex flex-col gap-1">
-        {chats.map((chat) => (
-          <li key={chat.id} className="group flex items-center gap-1">
-            <button type="button" onClick={() => onSelect(chat.id)} aria-current={chat.id === selectedId}
-              className={`min-w-0 flex-1 truncate rounded px-2 py-1 text-left text-sm hover:bg-muted ${
-                chat.id === selectedId ? 'bg-muted font-medium' : ''}`}>
-              {chat.title}
-            </button>
-            <Button size="icon-sm" variant="ghost" aria-label={`Rename ${chat.title}`}
-              onClick={() => open('rename', chat)}><Pencil /></Button>
-            <Button size="icon-sm" variant="ghost" aria-label={`Delete ${chat.title}`}
-              onClick={() => open('delete', chat)}><Trash2 /></Button>
-          </li>
-        ))}
+        {chats.map((chat) => {
+          const selected = chat.id === selectedId
+          // Row actions show on hover or keyboard focus; always for the selected row and on touch screens.
+          const actions = cn('text-graphite opacity-0 group-hover:opacity-100 group-focus-within:opacity-100',
+            '[@media(hover:none)]:opacity-100', selected && 'opacity-100')
+          return (
+            <li key={chat.id} className={cn('group flex items-center gap-0.5 rounded-md border pr-0.5 transition-colors',
+              selected ? 'border-border bg-white shadow-xs' : 'border-transparent hover:bg-muted/70')}>
+              <button type="button" onClick={() => onSelect(chat.id)} aria-current={selected}
+                className={cn('min-w-0 flex-1 truncate rounded-md px-2 py-1.5 text-left text-sm text-ink',
+                  'outline-none focus-visible:ring-2 focus-visible:ring-ring', selected && 'font-medium')}>
+                {chat.title}
+              </button>
+              <Button size="icon-sm" variant="ghost" aria-label={`Rename ${chat.title}`} className={actions}
+                onClick={() => open('rename', chat)}><Pencil /></Button>
+              <Button size="icon-sm" variant="ghost" aria-label={`Delete ${chat.title}`} className={actions}
+                onClick={() => open('delete', chat)}><Trash2 /></Button>
+            </li>
+          )
+        })}
       </ul>
 
       <Dialog open={pending !== null} onOpenChange={(o) => { if (!o) setPending(null) }}>

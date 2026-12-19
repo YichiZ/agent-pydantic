@@ -100,6 +100,14 @@ gitignored `agents/tutor/data/`.
 
 ## Web app
 
+Live at https://main.d1bdtuu1pmh5v9.amplifyapp.com.
+
+| Landing page | A cited answer |
+|---|---|
+| ![Landing page](docs/landing.png) | ![A chat answer with citation chips](docs/chat.png) |
+| **A graded quiz answer** | **On a phone** |
+| ![A quiz reply marked Partial 1/2](docs/quiz.png) | <img src="docs/phone.png" alt="The chat on a 390px phone screen" width="240"> |
+
 A React app (`web/tutor`) signs in with Supabase Auth and reads chats through PostgREST; each message goes through
 the `tutor-turn` Edge Function (which wakes the Daytona sandbox via `tutor-wake` when it sleeps) to this agent's HTTP
 server. Every query a chat runs is a plain Postgres function in schema `tutor` (`functions.sql`); what is done with
@@ -126,6 +134,16 @@ A signed-in visitor on any page but `/app` is sent to `/app`; a signed-out one o
 path goes to `/`. A password-reset link shows "Choose a new password" first, whatever the path. To look at the
 signed-out pages without a Supabase project, start the dev server with any placeholder values, e.g.
 `VITE_SUPABASE_URL=http://127.0.0.1:59999 VITE_SUPABASE_ANON_KEY=x npm run dev`.
+
+In a chat, citations show as short highlighter chips (the section, plus the page for a PDF; the full path on hover and
+for screen readers), and a quiz reply that opens with a bold score (`**1/2 — Partial.**` or `**Score: 0/2.**`) gets a
+Got it / Partial / Missed badge (`web/tutor/src/lib/answer.ts`). While a reply is pending the box stays usable;
+after 20 s the status says some answers take up to a minute, and a sleeping tutor says it's waking. On phones the chat
+list is a drawer behind the button at the top left.
+
+Tests: `npm test` runs the unit tests (Vitest); `npm run test:e2e` runs the Playwright tests in `web/tutor/e2e/`,
+which drive the real app in Chromium against a fake Supabase (`e2e/fake-supabase.ts`), so they need no account and
+cost nothing (first run: `npx playwright install chromium`). The screenshots above come from the same fake.
 
 1. Once, and after upgrades: `uv run --env-file <main checkout>/.env python -m agents tutor migrate` (prints
    `tutor schema migrated`). It adds the transcript view, row security, the browser's grants, the agent's functions
@@ -197,6 +215,7 @@ A CLI on an older checkout breaks the same way.
    and redirects add the single-page-app rule: source
    `</^[^.]+$|\.(?!(css|gif|ico|jpg|js|png|txt|svg|woff|woff2|ttf|map|json|webp)$)([^.]+$)/>`, target `/index.html`,
    type `200 (Rewrite)`. Without it, opening `/login`, `/signup` or `/app` directly (or from an email link) is a 404.
+   The live app is https://main.d1bdtuu1pmh5v9.amplifyapp.com (app id `d1bdtuu1pmh5v9`, region `us-east-1`).
    Every push to `main` builds and deploys. To check a deploy (after `aws login`):
    `aws amplify list-jobs --region us-east-1 --app-id <app id> --branch-name main --max-items 3` shows each job's
    commit and status; `aws amplify list-apps --region us-east-1` finds the app id.

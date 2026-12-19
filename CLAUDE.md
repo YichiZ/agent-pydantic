@@ -22,3 +22,11 @@ When working in a worktree:
 - Before merging the PR or removing the worktree, check the worktree for a real `.benchmark/` or `.reports/` and
   move anything in them to the main checkout. A merge does not carry gitignored files, and removing the worktree
   deletes them.
+
+## Tutor (`agents/tutor/`, `web/tutor/`)
+
+- Live web app: https://main.d1bdtuu1pmh5v9.amplifyapp.com (AWS Amplify app `d1bdtuu1pmh5v9`, `us-east-1`, branch
+  `main`). Every push to `main` deploys it. Check a deploy with
+  `aws amplify list-jobs --region us-east-1 --app-id d1bdtuu1pmh5v9 --branch-name main --max-items 3` (after
+  `aws login`).
+- A chat message on the live site costs real money (OpenAI API plus the Daytona sandbox). Keep test chats short.
