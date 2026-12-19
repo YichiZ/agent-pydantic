@@ -1,6 +1,7 @@
 """Evals for the study bot: retrieval (does db.search find the right section?) and answer behaviour (cites, admits
-gaps, quizzes without grading early). Cases live in the gitignored data/evals.json; each run writes detail JSON to
-data/eval-runs/. Run: uv run python -m agents.tutor.evals [--kind retrieval|answer|all] [--project NAME]
+gaps, quizzes without grading early). Cases live in the gitignored data/evals-ai-engineering-retrieval.json; each
+run writes detail JSON to data/eval-runs/.
+Run: uv run python -m agents.tutor.evals [--kind retrieval|answer|all] [--project NAME]
 
 The judged eval (--kind judged --cases FILE) grades fresh tutor answers with judge.py against each case's reference;
 --calibrate grades the references themselves (expect correct) and rotated wrong answers (expect wrong) instead.
@@ -32,6 +33,8 @@ EMBED_USD_PER_TOKEN = 0.02 / 1_000_000  # text-embedding-3-small
 K = 6
 # PDF [Source › path, p. N] / [Source › path, pp. N–M]; web [Source › path](url)
 CITATION = re.compile(r"\[([^\[\]]+?)(?:,\s*pp?\.\s*\d+|\]\(https?://)")
+
+DEFAULT_CASES = "evals-ai-engineering-retrieval.json"
 
 
 def hit_rank(paths: list[str], expected: list[str]) -> int | None:
@@ -275,7 +278,7 @@ def _eval_user(conn, email: str | None) -> uuid.UUID:
     return db.user_id_for(conn, email)
 
 
-async def main(kind: str, project: str | None, cases_file: str = "evals.json", calibrate: bool = False,
+async def main(kind: str, project: str | None, cases_file: str = DEFAULT_CASES, calibrate: bool = False,
                user: str | None = None) -> int:
     run: dict = {"started": datetime.now().isoformat(timespec="seconds"), "kind": kind, "cases": cases_file}
     if kind == "judged":
@@ -324,7 +327,8 @@ if __name__ == "__main__":
     parser.add_argument("--kind", choices=["retrieval", "answer", "all", "judged"], default="all")
     parser.add_argument("--project", default=db.DEFAULT_EVAL_PROJECT,
                         help=f"default {db.DEFAULT_EVAL_PROJECT!r}; judged cases name their own")
-    parser.add_argument("--cases", default="evals.json", help="cases file, relative to data/ (default evals.json)")
+    parser.add_argument("--cases", default=DEFAULT_CASES,
+                        help=f"cases file, relative to data/ (default {DEFAULT_CASES})")
     parser.add_argument("--calibrate", action="store_true", help="judged only: grade references and wrong answers")
     parser.add_argument("--user", default=os.environ.get("TUTOR_EVAL_USER"), metavar="EMAIL",
                         help="the account the tutor runs as (default: env TUTOR_EVAL_USER)")
