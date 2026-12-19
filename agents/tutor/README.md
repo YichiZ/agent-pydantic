@@ -123,6 +123,29 @@ the app runs on (`http://localhost:5173` now, the Amplify origin later) so confi
 the app. Supabase's built-in email sender only sends a few emails an hour; connect your own SMTP provider for real
 use.
 
+### Deploy
+
+After the branch is merged to `main` (the sandbox clones it from GitHub):
+
+1. **Agent server on Daytona.** With `DAYTONA_API_KEY` plus the four server variables in the main checkout's `.env`:
+   `uv run --group deploy --env-file <main checkout>/.env python -m agents.tutor.deploy.daytona create`. It builds an
+   image with the repo at `main`'s current commit (`--branch` picks another), starts a private sandbox that stops
+   after 15 idle minutes, waits for `/health` and prints `DAYTONA_SANDBOX_ID=…`. The server is the image's entrypoint,
+   so it comes back when the sandbox restarts. `status|start|stop|delete [ID]` manage it. New code needs a new
+   `create` (then `delete` the old sandbox and update the secret below).
+2. **Edge Functions.** `supabase secrets set --project-ref <ref> DAYTONA_API_KEY=… DAYTONA_SANDBOX_ID=…
+   TUTOR_SECRET=… ALLOWED_ORIGIN=https://main.<app id>.amplifyapp.com` (`TUTOR_SECRET` the same value as the
+   server's; `ALLOWED_ORIGIN` the Amplify origin, no trailing slash), then
+   `supabase functions deploy tutor-turn tutor-wake --project-ref <ref>`.
+3. **Web app on AWS Amplify Hosting.** Create an app from GitHub `YichiZ/agent-pydantic`, branch `main`, tick "My app
+   is a monorepo" with root `web/tutor`; the build spec is `amplify.yml` at the repo root. Environment variables:
+   `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` (read at build time; redeploy after changing them). Under Rewrites and
+   redirects add the single-page-app rule: source
+   `</^[^.]+$|\.(?!(css|gif|ico|jpg|js|png|txt|svg|woff|woff2|ttf|map|json|webp)$)([^.]+$)/>`, target `/index.html`,
+   type `200 (Rewrite)`.
+4. **Supabase Auth.** In Authentication → URL Configuration, set the Site URL to the Amplify origin and add it to the
+   redirect URLs, so confirmation and reset emails land on the deployed app.
+
 ## What you can ask
 
 Talk to it in plain English; it decides when to search the project's sources and when to quiz you. A chat is in one

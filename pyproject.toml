@@ -25,6 +25,9 @@ dependencies = [
 ]
 
 [dependency-groups]
+deploy = [
+    "daytona[v0-sdk]>=2.17.0",
+]
 dev = [
     "harbor==0.27.0",
     "httpx>=0.29.0",
