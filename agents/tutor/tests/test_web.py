@@ -2,9 +2,9 @@ import asyncio
 
 import pytest
 
-from agents.book_study import ingest, web
-from agents.book_study.tests.conftest import source_id
-from agents.book_study.tests.test_ingest import fake_embed
+from agents.tutor import ingest, web
+from agents.tutor.tests.conftest import source_id
+from agents.tutor.tests.test_ingest import fake_embed
 
 PAGE = "---\ntitle: Widget Basics\nurl: https://ex.test/learn/w/basics#top\ncaptured_at: 2026-12-18\n---\n" \
        "intro words\n\n## Gears\ngear words\n\n### Small gears\nsmall words\n\n#### Detail\ndetail words\n"

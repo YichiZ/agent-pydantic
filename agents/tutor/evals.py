@@ -1,6 +1,6 @@
 """Evals for the study bot: retrieval (does db.search find the right section?) and answer behaviour (cites, admits
 gaps, quizzes without grading early). Cases live in the gitignored data/evals.json; each run writes detail JSON to
-data/eval-runs/. Run: uv run python -m agents.book_study.evals [--kind retrieval|answer|all] [--project NAME]
+data/eval-runs/. Run: uv run python -m agents.tutor.evals [--kind retrieval|answer|all] [--project NAME]
 """
 
 import argparse
@@ -15,9 +15,9 @@ from pathlib import Path
 
 from pydantic_ai.messages import ToolCallPart, ToolReturnPart
 
-from agents.book_study import db, ingest
-from agents.book_study.agent import Deps, study_agent
-from agents.book_study.ingest import SEP
+from agents.tutor import db, ingest
+from agents.tutor.agent import Deps, study_agent
+from agents.tutor.ingest import SEP
 
 DATA = Path(__file__).parent / "data"
 EMBED_USD_PER_TOKEN = 0.02 / 1_000_000  # text-embedding-3-small

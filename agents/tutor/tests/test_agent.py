@@ -5,11 +5,11 @@ from pydantic_ai.messages import (ModelRequest, ModelResponse, TextPart, ToolCal
                                   UserPromptPart)
 from pydantic_ai.models.function import FunctionModel
 
-from agents.book_study import ingest
-from agents.book_study import db
-from agents.book_study.agent import KEEP_MESSAGES, Deps, keep_recent, start_quiz, study_agent
-from agents.book_study.db import record_attempt
-from agents.book_study.tests.conftest import source_id
+from agents.tutor import ingest
+from agents.tutor import db
+from agents.tutor.agent import KEEP_MESSAGES, Deps, keep_recent, start_quiz, study_agent
+from agents.tutor.db import record_attempt
+from agents.tutor.tests.conftest import source_id
 
 VEC = [0.0] * 1535 + [1.0]
 

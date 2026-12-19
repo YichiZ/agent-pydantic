@@ -3,9 +3,9 @@ import random
 import psycopg
 import pytest
 
-from agents.book_study import db
-from agents.book_study.db import Hit, Section, mastery, pick_section, record_attempt, rrf, search
-from agents.book_study.tests.conftest import source_id
+from agents.tutor import db
+from agents.tutor.db import Hit, Section, mastery, pick_section, record_attempt, rrf, search
+from agents.tutor.tests.conftest import source_id
 
 def test_init_db_creates_tables(conn):
     db.init_db(conn)  # idempotent on top of the fixture's reset
@@ -59,7 +59,7 @@ def test_remove_source_cascades(conn):
         db.remove_source(conn, pid, "Book")
 
 
-# Exact SCHEMA before projects (git show d031a46:agents/book_study/db.py).
+# Exact SCHEMA before projects (git show d031a46:agents/tutor/db.py).
 OLD_SCHEMA = """
 CREATE TABLE IF NOT EXISTS chunks (id serial PRIMARY KEY, node_path text NOT NULL, section_path text NOT NULL,
   chapter text NOT NULL, page_start int NOT NULL, page_end int NOT NULL, text text NOT NULL,

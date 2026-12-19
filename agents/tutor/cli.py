@@ -14,11 +14,11 @@ import pypdf
 from pydantic_ai.exceptions import ModelAPIError, ModelAuthenticationError, UnexpectedModelBehavior, UserError
 from pydantic_ai.providers.openai_codex import CredentialsRefreshError
 
-from agents.book_study import db
-from agents.book_study.db import mastery
-from agents.book_study.ingest import SEP
+from agents.tutor import db
+from agents.tutor.db import mastery
+from agents.tutor.ingest import SEP
 
-DB_DOWN = "Postgres not running: docker compose -f agents/book_study/docker-compose.yml up -d"
+DB_DOWN = "Postgres not running: docker compose -f agents/tutor/docker-compose.yml up -d"
 NO_KEY = "OPENAI_API_KEY is not set: run with `uv run --env-file <main checkout>/.env ...`"
 NO_SOURCES = "Nothing ingested yet: run `project create NAME`, then `ingest --project NAME PATH`."
 CODEX_AUTH = "Codex sign-in failed: run `codex login`, then try again."
@@ -63,7 +63,7 @@ def project_list(_args) -> int:
 
 
 def ingest(args) -> int:
-    from agents.book_study.ingest import ingest as run_ingest
+    from agents.tutor.ingest import ingest as run_ingest
 
     path = Path(args.path)
     if not path.exists():
@@ -111,7 +111,7 @@ def remove_source(args) -> int:
 def capture_web(args) -> int:
     from playwright.sync_api import Error as PlaywrightError
 
-    from agents.book_study import capture  # lazy: playwright is only needed here
+    from agents.tutor import capture  # lazy: playwright is only needed here
 
     slug = re.sub(r"[^a-z0-9]+", "-", args.source.lower()).strip("-")
     if not slug:
@@ -149,7 +149,7 @@ def _turn_failed(e: Exception) -> None:
 
 
 async def _repl(conn: psycopg.Connection, project_id: int) -> int:
-    from agents.book_study.agent import Deps, study_agent
+    from agents.tutor.agent import Deps, study_agent
 
     deps, history = Deps(conn, random.Random(), project_id), []
     while True:
@@ -248,7 +248,7 @@ def _positive(value: str) -> int:
 
 
 def main(argv: list[str]) -> int:
-    parser = argparse.ArgumentParser(prog="python -m agents book_study")
+    parser = argparse.ArgumentParser(prog="python -m agents tutor")
     sub = parser.add_subparsers(required=True)
 
     project = sub.add_parser("project", help="create or list projects").add_subparsers(required=True)

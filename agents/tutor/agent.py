@@ -12,9 +12,9 @@ from pydantic_ai import Agent, ModelRetry, RunContext
 from pydantic_ai.capabilities import ProcessHistory
 from pydantic_ai.messages import ModelMessage, ModelRequest, SystemPromptPart, UserPromptPart
 
-from agents.book_study import ingest
-from agents.book_study.db import CHAT_MODEL, Hit, pick_section, record_attempt, search
-from agents.book_study.ingest import SEP
+from agents.tutor import ingest
+from agents.tutor.db import CHAT_MODEL, Hit, pick_section, record_attempt, search
+from agents.tutor.ingest import SEP
 
 QUIZ_PASSAGES = 6
 RECENT_QUESTIONS = 3

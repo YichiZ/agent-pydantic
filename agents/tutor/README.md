@@ -1,4 +1,6 @@
-# book_study
+# tutor
+
+(Formerly `book_study`.)
 
 A terminal study partner for the material you're preparing from: your own PDF books and web pages you've saved
 locally. Material is grouped into **projects** (one per area of prep), each holding any number of **sources** (a PDF
@@ -9,7 +11,7 @@ question at a time, favouring the sections you know least across all the project
 ## Setup
 
 ```sh
-docker compose -f agents/book_study/docker-compose.yml up -d   # Postgres + pgvector on localhost:5434
+docker compose -f agents/tutor/docker-compose.yml up -d   # Postgres + pgvector on localhost:5434
 uv sync
 codex login                                                    # chat and grading run on your Codex subscription
 ```
@@ -23,14 +25,14 @@ Commands that embed or chat (`ingest`, `chat`) need `OPENAI_API_KEY`: write `uv 
 instead of `uv run` unless you symlinked `.env` (see Setup).
 
 ```sh
-uv run python -m agents book_study project create NAME       # start an empty project
-uv run python -m agents book_study project list              # projects and their source counts
-uv run python -m agents book_study ingest --project NAME [--source NAME] PATH   # PDF or capture folder; adds or replaces
-uv run python -m agents book_study remove-source --project NAME SOURCE          # deletes its chunks and quiz history
-uv run python -m agents book_study capture-web URL --source NAME [--prefix PATH] [--exclude SEG ...] [--single]
+uv run python -m agents tutor project create NAME       # start an empty project
+uv run python -m agents tutor project list              # projects and their source counts
+uv run python -m agents tutor ingest --project NAME [--source NAME] PATH   # PDF or capture folder; adds or replaces
+uv run python -m agents tutor remove-source --project NAME SOURCE          # deletes its chunks and quiz history
+uv run python -m agents tutor capture-web URL --source NAME [--prefix PATH] [--exclude SEG ...] [--single]
                                    [--max-pages N] [--replace]   # save web pages as Markdown (below)
-uv run python -m agents book_study chat [--project NAME]     # ask questions, or "quiz me on chapter 3"
-uv run python -m agents book_study progress [--project NAME] # mastery per source and section, weakest first
+uv run python -m agents tutor chat [--project NAME]     # ask questions, or "quiz me on chapter 3"
+uv run python -m agents tutor progress [--project NAME] # mastery per source and section, weakest first
 ```
 
 `--project` can be left off `chat` and `progress` when there is only one project. `--source` defaults to the PDF's
@@ -44,23 +46,23 @@ The first command you run on a database from before projects moves the book into
 it replaces the existing one instead of adding a second copy:
 
 ```sh
-uv run python -m agents book_study ingest --project "AI engineering" --source "AI Engineering" ai-engineering.pdf
+uv run python -m agents tutor ingest --project "AI engineering" --source "AI Engineering" ai-engineering.pdf
 ```
 
 ### Capturing web pages
 
 `capture-web` opens a real Chromium window with its own saved profile, follows links under a URL prefix one page at a
 time (about a second apart, at most `--max-pages`, default 50), and saves each page's main text as Markdown in
-`agents/book_study/data/web/<source-slug>/`. It doesn't ingest; look at the files, then run `ingest` on the folder.
+`agents/tutor/data/web/<source-slug>/`. It doesn't ingest; look at the files, then run `ingest` on the folder.
 Page text never goes to a model while capturing.
 
 The Agentic System Design track on Hello Interview:
 
 ```sh
-uv run python -m agents book_study capture-web https://www.hellointerview.com/learn/agentic-system-design/in-a-hurry/introduction \
+uv run python -m agents tutor capture-web https://www.hellointerview.com/learn/agentic-system-design/in-a-hurry/introduction \
   --prefix /learn/agentic-system-design/ --exclude vote --source "Hello Interview"
-uv run python -m agents book_study project create "Agentic system design"
-uv run python -m agents book_study ingest --project "Agentic system design" agents/book_study/data/web/hello-interview --source "Hello Interview"
+uv run python -m agents tutor project create "Agentic system design"
+uv run python -m agents tutor ingest --project "Agentic system design" agents/tutor/data/web/hello-interview --source "Hello Interview"
 ```
 
 On the first run, when the start page sends the window to the site's sign-in page, sign in yourself in that window,
@@ -76,7 +78,7 @@ sees your password.
   the same ("Hello Interview" and "hello-interview") share one folder.
 
 Captured pages, the browser profile (`data/browser-profile/`, which holds your login) and eval cases all stay in the
-gitignored `agents/book_study/data/`.
+gitignored `agents/tutor/data/`.
 
 ## What you can ask
 
@@ -127,11 +129,11 @@ part.
 ## Evals
 
 ```sh
-uv run python -m agents.book_study.evals [--kind retrieval|answer|all] [--project NAME]   # default all, "AI engineering"
+uv run python -m agents.tutor.evals [--kind retrieval|answer|all] [--project NAME]   # default all, "AI engineering"
 ```
 
-Cases are in `agents/book_study/data/evals.json` (gitignored: they are tailored to the book). Each run prints a
-summary and the failing case ids, and writes per-case detail to `agents/book_study/data/eval-runs/<timestamp>.json`.
+Cases are in `agents/tutor/data/evals.json` (gitignored: they are tailored to the book). Each run prints a
+summary and the failing case ids, and writes per-case detail to `agents/tutor/data/eval-runs/<timestamp>.json`.
 
 - **Retrieval** (20 cases): does `db.search` (hybrid, k=6) return a chunk from the expected section? Reports hit@1,
   hit@6 and MRR@6, overall and per style: `term` (names the book's term; tests the keyword leg), `paraphrase` (avoids
@@ -162,5 +164,5 @@ a06 fails because the model passes the scope as "chapter 6", which `start_quiz` 
 ## Your data stays local
 
 The Postgres volume (`book-study_pgdata`) holds your sources' text and your quiz history. Nothing derived from them
-goes in git: tests use invented text, and `agents/book_study/data/` (captured pages, the browser profile with your
+goes in git: tests use invented text, and `agents/tutor/data/` (captured pages, the browser profile with your
 login, eval cases and eval runs) is gitignored.

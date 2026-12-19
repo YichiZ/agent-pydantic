@@ -1,9 +1,9 @@
 import psycopg
 import pytest
 
-from agents.book_study import cli, db
-from agents.book_study.db import record_attempt
-from agents.book_study.tests.conftest import TEST_URL, source_id
+from agents.tutor import cli, db
+from agents.tutor.db import record_attempt
+from agents.tutor.tests.conftest import TEST_URL, source_id
 
 VEC = [0.0] * 1535 + [1.0]
 
@@ -41,7 +41,7 @@ def test_db_down_message(monkeypatch, capsys):
 
     monkeypatch.setattr(db, "connect", refuse)
     assert cli.main(["progress"]) == 1
-    assert "docker compose -f agents/book_study/docker-compose.yml up -d" in capsys.readouterr().err
+    assert "docker compose -f agents/tutor/docker-compose.yml up -d" in capsys.readouterr().err
 
 
 def test_progress_lists_weakest_first(test_db, capsys):
@@ -64,7 +64,7 @@ def test_chat_repl_runs_turns_and_reports_codex_auth(test_db, monkeypatch, capsy
     from pydantic_ai.messages import ModelResponse, TextPart
     from pydantic_ai.models.function import FunctionModel
 
-    from agents.book_study.agent import study_agent
+    from agents.tutor.agent import study_agent
 
     monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
     add_section(test_db, "Ch1 › Basics")
@@ -90,7 +90,7 @@ def test_chat_repl_survives_model_errors(test_db, monkeypatch, capsys):
     from pydantic_ai.messages import ModelResponse, TextPart
     from pydantic_ai.models.function import FunctionModel
 
-    from agents.book_study.agent import study_agent
+    from agents.tutor.agent import study_agent
 
     monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
     add_section(test_db, "Ch1 › Basics")
@@ -135,8 +135,8 @@ def test_ingest_missing_file_one_line(monkeypatch, capsys, tmp_path):
 def test_ingest_bad_openai_key_one_line(test_db, monkeypatch, capsys, tmp_path):
     from pydantic_ai.exceptions import ModelAuthenticationError
 
-    from agents.book_study import ingest
-    from agents.book_study.ingest import OutlineEntry
+    from agents.tutor import ingest
+    from agents.tutor.ingest import OutlineEntry
 
     class RejectingEmbedder:  # pydantic-ai wraps openai's 401 as ModelAuthenticationError
         async def embed_documents(self, _texts):
@@ -160,7 +160,7 @@ def test_ingest_bad_openai_key_one_line(test_db, monkeypatch, capsys, tmp_path):
 @pytest.fixture
 def fake_ingest(monkeypatch):
     """Replaces the real ingest (no PDF parsing, no embeddings); records calls, fails when told to."""
-    from agents.book_study import ingest
+    from agents.tutor import ingest
 
     calls, fail = [], []
 
@@ -279,7 +279,7 @@ def test_chat_uses_named_project(test_db, monkeypatch, capsys):
     from pydantic_ai.messages import ModelResponse, TextPart
     from pydantic_ai.models.function import FunctionModel
 
-    from agents.book_study.agent import study_agent
+    from agents.tutor.agent import study_agent
 
     monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
     add_section(test_db, "Ch1 › Basics")  # project "Test"
@@ -294,8 +294,8 @@ def test_chat_uses_named_project(test_db, monkeypatch, capsys):
 
 
 def test_capture_web(monkeypatch, capsys, tmp_path):
-    from agents.book_study import capture
-    from agents.book_study.capture import CaptureResult
+    from agents.tutor import capture
+    from agents.tutor.capture import CaptureResult
 
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)  # capture needs no key and no database
     monkeypatch.setattr(db, "connect", lambda *_a, **_k: pytest.fail("capture-web must not touch the database"))

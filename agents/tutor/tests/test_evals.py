@@ -1,4 +1,4 @@
-from agents.book_study.evals import admits_gap, citations, hit_rank, mrr, p95
+from agents.tutor.evals import admits_gap, citations, hit_rank, mrr, p95
 
 
 def test_hit_rank_matches_prefix():

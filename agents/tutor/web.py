@@ -6,7 +6,7 @@ from urllib.parse import urlsplit
 
 import yaml
 
-from agents.book_study.ingest import SEP, Node
+from agents.tutor.ingest import SEP, Node
 
 _HEADING = re.compile(r"^(#{1,3})\s+(.*)$")
 _FENCE = re.compile(r"^\s*(```|~~~)")

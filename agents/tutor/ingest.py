@@ -16,7 +16,7 @@ import pypdf
 import tiktoken
 from pydantic_ai import Embedder
 
-from agents.book_study.db import EMBED_MODEL
+from agents.tutor.db import EMBED_MODEL
 
 log = logging.getLogger(__name__)
 
@@ -226,7 +226,7 @@ async def ingest(conn: psycopg.Connection, source_id: int, path: Path, embed: Em
                  batch: int = 100) -> int:
     """Replace one source's chunks; other sources and all attempts are kept. Returns the chunk count."""
     if path.is_dir():
-        from agents.book_study import web  # lazy: web imports Node from here
+        from agents.tutor import web  # lazy: web imports Node from here
 
         nodes = web.read_nodes(path)
     elif path.suffix.lower() == ".pdf":

@@ -4,8 +4,8 @@ import threading
 
 import pytest
 
-from agents.book_study import web
-from agents.book_study.capture import capture, in_scope, is_signin_url, url_slug
+from agents.tutor import web
+from agents.tutor.capture import capture, in_scope, is_signin_url, url_slug
 
 P = "/learn/widgets/"
 
@@ -81,7 +81,7 @@ def site(tmp_path):
 @pytest.mark.browser
 def test_capture_local_site(site, tmp_path, monkeypatch):
     monkeypatch.setenv("BOOK_STUDY_HEADLESS", "1")
-    monkeypatch.setattr("agents.book_study.capture.PAUSE_S", 0)
+    monkeypatch.setattr("agents.tutor.capture.PAUSE_S", 0)
     out = tmp_path / "out"
     result = capture(f"{site}/learn/widgets/a.html", out, None, set(), False, 50, tmp_path / "profile",
                      wait_for_login=lambda: pytest.fail("no sign-in expected"))
@@ -126,7 +126,7 @@ def test_capture_skips_redirect_out_of_scope(site, tmp_path, monkeypatch):
 @pytest.mark.browser
 def test_capture_keeps_article_header_and_skips_duplicate_slug(site, tmp_path, monkeypatch):
     monkeypatch.setenv("BOOK_STUDY_HEADLESS", "1")
-    monkeypatch.setattr("agents.book_study.capture.PAUSE_S", 0)
+    monkeypatch.setattr("agents.tutor.capture.PAUSE_S", 0)
     result = capture(f"{site}/learn/widgets/c.html", tmp_path / "out", None, set(), False, 50, tmp_path / "profile")
     assert [p.name for p in result.saved] == ["c.md", "b.md"]
     assert result.skipped == [(f"{site}/learn/widgets/b", "duplicate slug")]

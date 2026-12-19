@@ -6,9 +6,9 @@ import pypdf
 import pytest
 import tiktoken
 
-from agents.book_study import db, ingest
-from agents.book_study.ingest import OutlineEntry, build_nodes, chunk_text
-from agents.book_study.tests.conftest import source_id
+from agents.tutor import db, ingest
+from agents.tutor.ingest import OutlineEntry, build_nodes, chunk_text
+from agents.tutor.tests.conftest import source_id
 
 PAGES = [
     "Alpha\nThe first chapter opens here.",

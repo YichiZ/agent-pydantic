@@ -48,4 +48,4 @@ raw/
 gmail_inbox/
 
 # Book study: the PDF and anything derived from it (never in git)
-agents/book_study/data/
+agents/tutor/data/
