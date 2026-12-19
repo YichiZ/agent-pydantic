@@ -80,6 +80,13 @@ describe('sendMessage', () => {
     expect(invoke).toHaveBeenCalledTimes(1)
   })
 
+  it('429 daily limit → throws its line, no wake, no resend', async () => {
+    const error = "the tutor has reached today's limit for everyone; it resets at midnight UTC"
+    const { sb, invoke } = fakeSb([{ status: 429, error }])
+    await expect(sendMessage(base, { sb })).rejects.toThrow(error)
+    expect(invoke).toHaveBeenCalledTimes(1)
+  })
+
   it('wake failure → throws its one line', async () => {
     const { sb } = fakeSb([{ status: 503, error: 'asleep' }, { status: 504, error: "the tutor didn't wake up" }])
     await expect(sendMessage(base, { sb })).rejects.toThrow("the tutor didn't wake up")

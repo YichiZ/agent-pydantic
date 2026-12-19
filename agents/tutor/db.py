@@ -49,6 +49,8 @@ CREATE TABLE IF NOT EXISTS attempts (id uuid PRIMARY KEY DEFAULT gen_random_uuid
   source_id uuid NOT NULL REFERENCES sources ON DELETE CASCADE, section_key text NOT NULL, section_path text NOT NULL,
   asked_at timestamptz NOT NULL DEFAULT clock_timestamp(), question text NOT NULL, user_answer text NOT NULL,
   score smallint NOT NULL CHECK (score BETWEEN 0 AND 2), feedback text NOT NULL);
+-- Answered web turns per UTC day, for the whole site (the server's daily limit). Browser has no access.
+CREATE TABLE IF NOT EXISTS usage (day date PRIMARY KEY, turns int NOT NULL DEFAULT 0);
 """
 
 # DDL that locks tables (ACCESS EXCLUSIVE): run only by `tutor migrate`, never on every CLI start or by the server.
@@ -84,6 +86,7 @@ ALTER TABLE sources ENABLE ROW LEVEL SECURITY;
 ALTER TABLE chunks ENABLE ROW LEVEL SECURITY;
 ALTER TABLE chats ENABLE ROW LEVEL SECURITY;
 ALTER TABLE attempts ENABLE ROW LEVEL SECURITY;
+ALTER TABLE usage ENABLE ROW LEVEL SECURITY;
 GRANT SELECT ON projects, chat_messages TO authenticated;
 GRANT SELECT, INSERT, DELETE, UPDATE (title) ON chats TO authenticated;
 GRANT SELECT ON attempts TO authenticated;
@@ -293,6 +296,22 @@ def load_chat(conn: psycopg.Connection, chat_id: uuid.UUID, user_id: uuid.UUID) 
 def save_history(conn: psycopg.Connection, chat_id: uuid.UUID, messages: list[ModelMessage]) -> None:
     conn.execute("UPDATE chats SET history = %s::jsonb, updated_at = now() WHERE id = %s",
                  (ModelMessagesTypeAdapter.dump_json(messages).decode(), chat_id))
+
+
+_TODAY = "(now() AT TIME ZONE 'utc')::date"
+
+
+def count_turn(conn: psycopg.Connection) -> int:
+    """Add one to today's site-wide turn count and return it. Call outside a transaction: it commits at once, so the
+    shared row is never locked across a model call."""
+    return conn.execute(f"INSERT INTO usage (day, turns) VALUES ({_TODAY}, 1) "
+                        "ON CONFLICT (day) DO UPDATE SET turns = usage.turns + 1 RETURNING turns").fetchone()[0]
+
+
+def uncount_turn(conn: psycopg.Connection) -> None:
+    """Take back a count_turn whose turn wasn't answered."""
+    # ponytail: a turn that spans midnight UTC takes its count back from the new day; pass the day if that matters.
+    conn.execute(f"UPDATE usage SET turns = turns - 1 WHERE day = {_TODAY}")
 
 
 # --- mastery ---

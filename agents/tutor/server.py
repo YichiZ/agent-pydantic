@@ -1,6 +1,7 @@
 """The study agent over HTTP: the tutor-turn Edge Function forwards each chat message here with a shared secret.
 
-Run with `python -m agents tutor serve`. Env: DATABASE_URL, TUTOR_SECRET, TUTOR_CHAT_MODEL and the model's key.
+Run with `python -m agents tutor serve`. Env: DATABASE_URL, TUTOR_SECRET, TUTOR_CHAT_MODEL and the model's key;
+optional TUTOR_DAILY_LIMIT (answered turns per UTC day for the whole site, default 1000).
 """
 
 import asyncio
@@ -30,6 +31,8 @@ NO_MODEL = "the tutor's model is unavailable; try again"  # fixed: auth errors c
 TURN_FAILED = "that turn failed; ask again"  # fixed: the detail goes to the log, not the browser
 TOO_SLOW = "the tutor took too long, so nothing was saved; ask again"
 BUSY = "this chat is still answering; try again in a moment"
+LIMIT_REACHED = "the tutor has reached today's limit for everyone; it resets at midnight UTC"
+DAILY_LIMIT = int(os.environ.get("TUTOR_DAILY_LIMIT", "1000"))  # every turn bills the owner's model key
 TURN_TIMEOUT_S = 120  # under the Edge Function's ~150 s wall clock, so the browser gets our error, not the platform's
 LOCK_TIMEOUT = "5s"  # a second turn on a busy chat fails fast instead of queueing behind the model call
 MODEL_ERRORS = (ModelAPIError, UserError, openai.OpenAIError, httpx.HTTPError)
@@ -78,8 +81,30 @@ async def turn(body: TurnIn, x_tutor_secret: str = Header("")):
     except (db.MissingDatabaseURL, psycopg.OperationalError):
         log.exception("cannot reach the database")
         return _error(502, NO_DB)
+    with conn:
+        try:
+            used = await run_in_threadpool(db.count_turn, conn)  # own committed statement: no shared lock held
+        except psycopg.Error:
+            log.exception("cannot count the turn")
+            return _error(502, NO_DB)
+        answered = False
+        try:
+            if used > DAILY_LIMIT:
+                return _error(429, LIMIT_REACHED)
+            out = await _answer(conn, body)
+            answered = not isinstance(out, JSONResponse)
+            return out
+        finally:
+            if not answered:  # only answered turns count
+                try:
+                    await run_in_threadpool(db.uncount_turn, conn)
+                except psycopg.Error:
+                    log.exception("cannot take back the count of an unanswered turn")
+
+
+async def _answer(conn: psycopg.Connection, body: TurnIn) -> dict | JSONResponse:
     try:
-        with conn, conn.transaction():  # lock held from load to save
+        with conn.transaction():  # lock held from load to save
             conn.execute("SELECT set_config('lock_timeout', %s, true)", (LOCK_TIMEOUT,))  # SET LOCAL
             chat = await run_in_threadpool(db.load_chat, conn, body.chat_id, body.user_id)
             if chat is None:

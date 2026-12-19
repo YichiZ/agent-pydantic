@@ -177,7 +177,11 @@ for (const status of [502, 504]) {
 }
 
 for (
-  const [status, error] of [[409, "this chat is still answering; try again in a moment"], [504, "too slow"]] as const
+  const [status, error] of [
+    [409, "this chat is still answering; try again in a moment"],
+    [429, "the tutor has reached today's limit for everyone; it resets at midnight UTC"],
+    [504, "too slow"],
+  ] as const
 ) {
   Deno.test(`turn: agent JSON ${status} passed through as-is`, async () => {
     const { fetch } = fakeFetch({ "/turn": [json(status, { error })] });

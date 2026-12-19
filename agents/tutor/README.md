@@ -111,6 +111,8 @@ server.
    sets the right grants.
 3. The agent server (in the sandbox, env `OPENAI_API_KEY`, `DATABASE_URL`, `TUTOR_SECRET`, `TUTOR_CHAT_MODEL`):
    `TUTOR_SECRET=… TUTOR_CHAT_MODEL=… uv run python -m agents tutor serve` (port 8000).
+   One daily cap is shared by the whole site: `TUTOR_DAILY_LIMIT` answered turns per UTC day (default 1000), then
+   every account gets a 429 until midnight UTC. The CLI and evals are not limited.
 4. Edge Functions, env `DAYTONA_API_KEY`, `DAYTONA_SANDBOX_ID`, `TUTOR_SECRET` (the same value), `ALLOWED_ORIGIN`
    (the web app's origin), and locally `AGENT_URL` (e.g. `http://host.docker.internal:8000`, skips Daytona):
    `supabase functions serve --env-file <file>`.
@@ -127,7 +129,8 @@ use.
 
 After the branch is merged to `main` (the sandbox clones it from GitHub):
 
-1. **Agent server on Daytona.** With `DAYTONA_API_KEY` plus the four server variables in the main checkout's `.env`:
+1. **Agent server on Daytona.** With `DAYTONA_API_KEY` plus the four server variables (and optionally
+   `TUTOR_DAILY_LIMIT`) in the main checkout's `.env`:
    `uv run --group deploy --env-file <main checkout>/.env python -m agents.tutor.deploy.daytona create`.
    `TUTOR_CHAT_MODEL` must be an `openai:` model such as `openai:gpt-6.1-terra` (the sandbox has no Codex login, so
    `create` refuses `openai-codex:`); the deployed chat is billed to `OPENAI_API_KEY` (see Cost). It builds an
@@ -195,6 +198,7 @@ part.
 - Chat and grading, locally: on your Codex subscription, no API charge.
 - Chat and grading in the deployed sandbox: on `OPENAI_API_KEY` (`openai:gpt-6.1-terra`, about $1 per million input
   and $5 per million output tokens). A turn is usually a few thousand input tokens, so well under a cent.
+  The server caps the whole site at `TUTOR_DAILY_LIMIT` answered turns per UTC day (default 1000).
 
 ## Evals
 

@@ -33,6 +33,7 @@ import urllib.request
 REPO = "https://github.com/YichiZ/agent-pydantic"
 PORT = 8000
 REQUIRED_ENV = ("OPENAI_API_KEY", "DATABASE_URL", "TUTOR_SECRET", "TUTOR_CHAT_MODEL")
+OPTIONAL_ENV = ("TUTOR_DAILY_LIMIT",)  # forwarded when set
 NO_CODEX = ("TUTOR_CHAT_MODEL is an openai-codex: model, but there is no Codex login in the sandbox; "
             "set an openai: model (billed to OPENAI_API_KEY), e.g. openai:gpt-6.1-terra")
 AUTO_STOP_MINUTES = 15
@@ -103,6 +104,11 @@ def wait_healthy(sandbox) -> None:
     sys.exit(f"sandbox {sandbox.id}: /health not ok after {HEALTH_TIMEOUT_S} s")
 
 
+def sandbox_env(env) -> dict[str, str]:
+    """The required variables plus any optional ones that are set."""
+    return {name: env[name] for name in (*REQUIRED_ENV, *OPTIONAL_ENV) if env.get(name)}
+
+
 def client():
     from daytona import Daytona
 
@@ -122,7 +128,7 @@ def create(args) -> None:
     sandbox = client().create(
         CreateSandboxFromImageParams(
             image=build_image(sha),
-            env_vars={name: os.environ[name] for name in REQUIRED_ENV},
+            env_vars=sandbox_env(os.environ),
             auto_stop_interval=AUTO_STOP_MINUTES,
             public=False,
             labels={"app": "tutor"},

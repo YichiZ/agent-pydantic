@@ -214,3 +214,56 @@ def test_busy_chat_fails_fast_with_409(client, conn, monkeypatch):
             r = turn(client, uid, chat, "Q1")
     assert r.status_code == 409 and r.json() == {"error": "this chat is still answering; try again in a moment"}
     assert chat_rows(conn, chat) == []
+
+
+def turns_today(conn) -> int:
+    row = conn.execute("SELECT turns FROM usage WHERE day = (now() AT TIME ZONE 'utc')::date").fetchone()
+    return row[0] if row else 0
+
+
+def test_daily_limit_is_shared_by_everyone(client, conn, monkeypatch):
+    from agents.tutor import server
+
+    monkeypatch.setattr(server, "DAILY_LIMIT", 2)
+    a, b = user(conn, "a@test"), user(conn, "b@test")
+    chat_a, chat_b = new_chat(conn, a), new_chat(conn, b)
+    with study_agent().override(model=FunctionModel(echo)):
+        assert turn(client, a, chat_a, "Q1").status_code == 200
+        assert turn(client, b, chat_b, "Q1").status_code == 200
+        r = turn(client, b, chat_b, "Q2")
+    assert r.status_code == 429 and r.json() == {"error": server.LIMIT_REACHED}
+    assert chat_rows(conn, chat_b) == [("user", "Q1"), ("assistant", "re: Q1")]
+    assert turns_today(conn) == 2  # the refused turn doesn't count
+
+
+def test_new_day_starts_at_zero(client, conn, monkeypatch):
+    from agents.tutor import server
+
+    monkeypatch.setattr(server, "DAILY_LIMIT", 1)
+    conn.execute("INSERT INTO usage (day, turns) VALUES ((now() AT TIME ZONE 'utc')::date - 1, 1)")
+    chat = new_chat(conn, uid := user(conn))
+    with study_agent().override(model=FunctionModel(echo)):
+        assert turn(client, uid, chat, "Q1").status_code == 200
+    assert turns_today(conn) == 1
+
+
+def test_unanswered_turns_dont_count(client, conn, monkeypatch):
+    from agents.tutor import server
+
+    chat = new_chat(conn, uid := user(conn))
+
+    def broken(_messages, _info):
+        raise RuntimeError("model down")
+
+    with study_agent().override(model=FunctionModel(broken)):
+        assert turn(client, uid, chat, "Q1").status_code == 502
+    monkeypatch.setattr(server, "TURN_TIMEOUT_S", 0.05)
+    with study_agent().override(model=FunctionModel(echo)):
+        assert turn(client, uid, chat, "Q1").status_code == 504
+        assert turn(client, uid, uuid.uuid4(), "Q1").status_code == 404
+    monkeypatch.setattr(server, "LOCK_TIMEOUT", "100ms")
+    with conn.transaction():
+        conn.execute("SELECT 1 FROM chats WHERE id = %s FOR UPDATE", (chat,))
+        with study_agent().override(model=FunctionModel(echo)):
+            assert turn(client, uid, chat, "Q1").status_code == 409
+    assert turns_today(conn) == 0

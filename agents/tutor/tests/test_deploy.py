@@ -45,3 +45,11 @@ def test_create_refuses_a_codex_chat_model(monkeypatch):
     with pytest.raises(SystemExit, match="no Codex login in the sandbox") as e:
         daytona.create(argparse.Namespace(branch="main"))
     assert "\n" not in str(e.value)
+
+
+def test_sandbox_env_forwards_daily_limit_only_when_set():
+    from agents.tutor.deploy import daytona
+
+    env = {name: "x" for name in daytona.REQUIRED_ENV}
+    assert daytona.sandbox_env(env) == env
+    assert daytona.sandbox_env({**env, "TUTOR_DAILY_LIMIT": "50"}) == {**env, "TUTOR_DAILY_LIMIT": "50"}

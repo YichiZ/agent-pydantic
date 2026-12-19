@@ -109,6 +109,13 @@ def test_rls_hides_other_users_rows(conn):
             conn.execute(f"SELECT count(*) FROM {table}")
 
 
+def test_browser_has_no_access_to_usage(conn):
+    assert conn.execute("SELECT relrowsecurity FROM pg_class WHERE oid = 'tutor.usage'::regclass").fetchone()[0]
+    for role in ("anon", "authenticated"):
+        for priv in ("SELECT", "INSERT", "UPDATE", "DELETE"):
+            assert not conn.execute("SELECT has_table_privilege(%s, 'tutor.usage', %s)", (role, priv)).fetchone()[0]
+
+
 def test_browser_cannot_write_history(conn):
     a, b = user(conn, "a@test"), user(conn, "b@test")
     own = new_chat(conn, b)
