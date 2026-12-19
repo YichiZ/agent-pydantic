@@ -47,12 +47,17 @@ export function useLinks(sources: Source[], usage: Usage | null) {
 
 const PHASE: Record<string, string> = { uploading: 'Adding…', indexing: 'Added, starting indexing…', done: 'Added · indexing' }
 
+/** Off with VITE_LINKS=off, e.g. while the agent's sandbox can't reach the open web (Daytona's lower tiers allow only
+ * a few hosts). */
+export const linksEnabled = import.meta.env.VITE_LINKS !== 'off'
+
 /** The textarea and, under it, every line with something to say (a refusal or its progress), with Try again on a
  * failed one. A valid line waiting for Add & Index is already readable in the box. */
 export function LinkInput({ links, onRetry, disabled }: {
   links: ReturnType<typeof useLinks>; onRetry: (url: string) => void; disabled?: boolean
 }) {
   const rows = links.rows.filter((r) => r.error || r.phase !== 'waiting')
+  if (!linksEnabled) return null
   return (
     <div className="flex flex-col gap-2">
       <div className="flex items-baseline justify-between gap-3">

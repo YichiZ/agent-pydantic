@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { Plus } from 'lucide-react'
-import { LinkInput, useLinks } from '@/components/kb/LinkInput'
+import { LinkInput, linksEnabled, useLinks } from '@/components/kb/LinkInput'
 import { PdfDrop, UploadList, usePdfUploads } from '@/components/kb/PdfUploads'
 import { Button } from '@/components/ui/button'
 import {
@@ -54,7 +54,7 @@ function AddSources({ sb, projectId, sources, usage, onDone, onCancel }: {
       <DialogHeader>
         <DialogTitle className="font-serif text-xl">Add Sources</DialogTitle>
         <DialogDescription>
-          PDFs and links are indexed in the background. You can close this once they're added.
+          {linksEnabled ? 'PDFs and links are' : 'PDFs are'} indexed in the background. You can close this once they're added.
         </DialogDescription>
       </DialogHeader>
       {usage && <p className="text-xs text-graphite tabular-nums">{kbLeft(usage.kb_bytes)} · {filesLeft(usage.file_bytes)}</p>}
