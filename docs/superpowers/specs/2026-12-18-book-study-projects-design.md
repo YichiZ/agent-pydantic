@@ -191,3 +191,24 @@ three measures (accuracy, time, cost), cases stay in gitignored `data/`.
 - Exact CLI flag names beyond those above, and whether migration runs in `init_db` or as a `migrate` command.
 - Chunk size for web pages (start with the PDF settings).
 - README update: projects, capture, and that captured content and the browser profile stay local.
+
+## Addendum (2026-12-18): name `tutor`, shared Supabase database
+
+User's decisions: the agent is renamed **`tutor`** (package `agents/tutor/`, command `python -m agents tutor …`).
+All agents in this repo will share one Supabase Postgres database (project `agent-pydantic`), each agent in its own
+schema named after it: this agent's tables live in schema **`tutor`**.
+
+Assistant's calls:
+- Connection: the shared `DATABASE_URL` in the main checkout's `.env` (other agents already read `DATABASE_URL`)
+  points at Supabase's session pooler or direct connection (port 5432; the transaction pooler does not keep a
+  connection's `search_path`). `connect()` sets `search_path` to `tutor, extensions, public` so the code's
+  unqualified table names resolve to the `tutor` schema and `vector` resolves wherever the extension lives
+  (`extensions` on Supabase). `init_db` creates the schema if missing; the `vector` extension is created only if it
+  is not installed anywhere.
+- Local Docker Postgres stays for tests (and as the source of the one-time copy). Its container, volume and database
+  names (`book-study`, `book_study`, `book_study_test`) are kept unchanged: the volume holds the only embedded copy
+  of the book.
+- Legacy data: `init_db` sees the old single-book tables in `public` and moves them into `tutor`
+  (`ALTER TABLE … SET SCHEMA`) before the single-book migration runs.
+- Copy to Supabase is a live, one-time step with standard tools (`pg_dump --schema=tutor` from the local container,
+  restored into Supabase), not code. Other agents moving to their schemas is separate work.

@@ -332,3 +332,44 @@ def test_capture_local_site(tmp_path):
   `ingest` the capture folder, then `evals --kind retrieval` on "AI engineering" must match the README baseline
   (hit@6 0.95). Record accuracy, time and cost in the README table.
 - [ ] **Step 6:** Full test suite → PASS; commit.
+
+### Task 9: Rename `book_study` to `tutor`
+
+**Files:** `git mv agents/book_study agents/tutor`; update every import, `prog=` string, the CLI dispatcher name,
+test imports, README and evals usage lines. Do not rename the Docker container, volume, or local database names
+(`docker-compose.yml` `name: book-study`, `book_study`, `book_study_test`) and do not touch `docs/superpowers/`.
+`.gitignore` entry becomes `agents/tutor/data/`. If `agents/book_study/data/` exists on disk (gitignored), move it to
+`agents/tutor/data/`.
+
+- [ ] **Step 1:** `grep -rn "book_study" --include=*.py --include=*.toml --include=*.md --include=*.yml . | grep -v docs/superpowers`
+  lists only the intentionally kept names (compose project/DB names, DATABASE_URL defaults) afterwards.
+- [ ] **Step 2:** `uv run python -m agents tutor --help` lists the commands; full suite PASS
+  (`pytest agents/tutor -q`).
+- [ ] **Step 3: Commit** `refactor: rename book_study to tutor`
+
+### Task 10: Tables in the `tutor` schema
+
+**Files:** Modify `agents/tutor/db.py`, `agents/tutor/tests/conftest.py`; Test `agents/tutor/tests/test_db.py`
+
+**Interfaces — Produces:** `SCHEMA_NAME = "tutor"`; `connect(url=None)` connects with
+`options="-c search_path=tutor,extensions,public"`; `init_db` runs `CREATE SCHEMA IF NOT EXISTS tutor`, creates the
+`vector` extension only when `pg_extension` has none (in schema `extensions` if that schema exists, else `public`),
+moves legacy `public.chunks`/`public.attempts` (old single-book tables) into `tutor` when `tutor.chunks` does not
+exist, then runs the existing migration and `SCHEMA`. `reset_schema` drops schema `tutor` cascade and re-inits.
+
+- [ ] **Step 1: Write failing tests**
+
+```python
+def test_tables_live_in_tutor_schema(conn):
+    rows = conn.execute("SELECT table_schema FROM information_schema.tables WHERE table_name = 'chunks'").fetchall()
+    assert ("tutor",) in rows and ("public",) not in rows
+
+def test_legacy_public_tables_moved_and_migrated(conn):
+    # drop schema tutor cascade; create old SCHEMA text (git show d031a46:agents/book_study/db.py) in public with
+    # 2 chunks + 1 attempt; db.init_db(conn); then tutor.chunks has 2 rows with source_id set, public.chunks is gone,
+    # project "AI engineering" exists.
+```
+- [ ] **Step 2:** Run → FAIL. **Step 3:** Implement. **Step 4:** full suite PASS.
+- [ ] **Step 5:** README: Supabase setup — `DATABASE_URL` (session pooler or direct, port 5432) in the main
+  checkout's `.env`, tables in schema `tutor`, Docker Postgres only for tests. **Commit** `feat: tutor tables in their
+  own schema`
