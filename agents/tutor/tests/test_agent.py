@@ -216,7 +216,8 @@ def lessons(conn) -> None:
 @pytest.mark.parametrize("hit, label", [
     (Hit("RAG › What Is RAG?", "RAG", None, None, "t", "RAG", "https://x.test/rag"),
      "[RAG › What Is RAG?](https://x.test/rag)"),  # a lesson: the title isn't repeated
-    (Hit("RAG", "RAG", None, None, "t", "RAG", "https://x.test/rag"), "[RAG](https://x.test/rag)"),
+    # a lesson's top passage keeps "RAG › RAG": the web app shows a link as a citation only if it has a " › "
+    (Hit("RAG", "RAG", None, None, "t", "RAG", "https://x.test/rag"), "[RAG › RAG](https://x.test/rag)"),
     (Hit("RAGged › X", "RAGged", None, None, "t", "RAG", "https://x.test/r"), "[RAG › RAGged › X](https://x.test/r)"),
     (Hit("1. Intro › A", "1. Intro › A", 3, 3, "t", "Book", None), "[Book › 1. Intro › A, p. 3]"),
 ])
