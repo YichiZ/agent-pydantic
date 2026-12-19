@@ -15,7 +15,8 @@ button turns, Learn level rules that fit the message limit, and a hardened clean
 - **Every source owns its passages; nothing is shared between users.** Starter content is copied into each user's
   passages. Space is not the bottleneck, and this is simpler than shared indexes. Template tables, the `source_chunks`
   `UNION` view and the `downloadable` flag/trigger/view from revision 3 are gone.
-- **Lean schema:** 3 new tables (`users`, `learn_sessions`, `activity_log`); starter content is ordinary template
+- **Lean schema:** 1 new table (`activity_log`, which also replaces `usage`), so still 6 tables; user state lives in
+  Supabase Auth; Learn sessions are chats; starter content is ordinary template
   projects; set-once metadata lives in `meta` jsonb columns. Full before-and-after schema in Appendix A.
 - **Starter files are no longer in Supabase Storage**, so there is nothing to leak (L1 holds by construction).
 - **Four user limits** (§4.5.1), sized for the Supabase Free plan: 100 messages a month, 2 new projects a month,
@@ -53,7 +54,7 @@ button turns, Learn level rules that fit the message limit, and a hardened clean
 | **L11** | **Recoverable starter content.** | Deleting a starter lesson hides it (quiz history kept); **Restore starter lessons** brings it back. A deleted starter project can be re-added from **New project → Start from …** (*Agentic System Design* for everyone; *AI Engineering* for users who had it at migration). |
 | **L12** | **No Storage keys on Daytona.** | The `tutor-index` Edge Function mints short-lived signed URLs for the user's own files; Daytona fetches and uploads through them. Links: `trafilatura` first, then a Playwright render and an agent crawl for pages that need them (§5.3); no Jina. |
 | **L13** | **Learn mode (Socratic mastery).** | A **Learn** page lists the project's chapters (a Hello Interview lesson, a PDF chapter, a link) with a mastery bar each. Picking one starts or resumes a learning session: diagnostic questions, a skill map of 4–10 subskills at levels 0–5, one question at a time until every subskill reaches the chosen goal (4/5 by default), then a final check with a teach-back. Based on the `socratic-tutor` skill. |
-| **L14** | **Stale accounts are deleted after 45 days.** | `tutor.users.last_active_at` is updated on every app load and activity. After 45 days without activity, and at least 6 days after a warning email, a free account is **deleted** (account, projects, chats, files, passages) to save space. **Premium** accounts and accounts marked `never_delete` (`test@example.com`) are never deleted. Users can also delete their account in Settings. (§4.7) |
+| **L14** | **Stale accounts are deleted after 45 days.** | Every app load and activity is recorded in `activity_log`. After 45 days without activity, and at least 6 days after a warning email, a free account is **deleted** (account, projects, chats, files, passages) to save space. **Premium** accounts and accounts marked `never_delete` (`test@example.com`) are never deleted. Users can also delete their account in Settings. (§4.7) |
 
 ---
 
@@ -401,7 +402,7 @@ flowchart LR
     end
     subgraph Supabase["Supabase (Free plan)"]
         Auth[Auth JWT<br/>CAPTCHA + email confirmation]
-        PG[(Postgres schema tutor:<br/>users, projects incl. templates, sources, chunks,<br/>chats, attempts, learn_sessions,<br/>activity_log, usage)]
+        PG[(Postgres schema tutor:<br/>projects incl. templates, sources, chunks,<br/>chats incl. Learn, attempts, activity_log)]
         PostgREST[PostgREST<br/>RLS + allow-listed RPCs for authenticated<br/>RPCs for tutor_agent]
         Storage[(Storage bucket kb-files<br/>user folders only)]
         EF[Edge Functions<br/>tutor-turn, tutor-wake, tutor-index, tutor-cleanup]
@@ -431,7 +432,8 @@ flowchart LR
 that is descriptive and set once (or rarely) goes in one `meta jsonb` per table. Every source owns its passages, as
 today (`chunks.source_id`, and the `id` search ranks by); nothing is shared between users.
 
-**New tables: 3** (`users`, `learn_sessions`, `activity_log`). Starter content needs no tables of its own.
+**New tables: 1** (`activity_log`), and today's `usage` goes, so the schema stays at 6 tables. Starter content needs no
+tables of its own, Learn sessions are chats, and user state lives in Supabase Auth (§4.2 C).
 
 #### A. Projects, sources, chunks
 
@@ -472,66 +474,59 @@ CREATE UNIQUE INDEX chunks_source_ver_ord ON tutor.chunks (source_id, version, o
   snapshot). The Storage policy and `tutor-index` both check it, so there is nothing to store or spoof. Starter rows
   have no file (L1).
 
-#### B. Chats and Learn
+#### B. Chats (including Learn)
 
 ```sql
--- Chips and quiz state for the latest reply (L5, L9), written only by the server
-ALTER TABLE tutor.chats ADD COLUMN turn_state jsonb NOT NULL DEFAULT '{}';
-  -- { "for_len": 14, "mode": "answer|quiz_question|quiz_grade|learn", "suggestions": [...],
-  --   "quiz_section": "Agents and Harnesses › Tool errors", "hint_used": false }
-  -- A quiz question is open when mode = 'quiz_question'.
-
--- Learn mode (L13): one session per user per chapter; a chat is a Learn chat when it has a row here
-CREATE TABLE tutor.learn_sessions (
-  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  user_id uuid NOT NULL REFERENCES auth.users ON DELETE CASCADE,
-  chat_id uuid NOT NULL REFERENCES tutor.chats ON DELETE CASCADE,
-  source_id uuid NOT NULL REFERENCES tutor.sources ON DELETE CASCADE,
-  chapter text,                       -- PDF chapter; NULL when the whole source is the chapter
-  state jsonb NOT NULL DEFAULT '{}',
-    -- { "goal_level": 4, "phase": "diagnostic|learning|final|mastered",
+ALTER TABLE tutor.chats
+  -- Chips and quiz state for the latest reply (L5, L9)
+  ADD COLUMN turn_state jsonb NOT NULL DEFAULT '{}',
+    -- { "for_len": 14, "mode": "answer|quiz_question|quiz_grade|learn", "suggestions": [...],
+    --   "quiz_section": "Agents and Harnesses › Tool errors", "hint_used": false }
+    -- A quiz question is open when mode = 'quiz_question'.
+  -- Learn mode (L13): a chat with learn_source_id set is a Learn session on that source's chapter
+  ADD COLUMN learn_source_id uuid REFERENCES tutor.sources ON DELETE CASCADE,
+  ADD COLUMN learn jsonb;
+    -- { "chapter": "6. RAG and Agents" | null, "goal_level": 4, "phase": "diagnostic|learning|final|mastered",
+    --   "mastered_at": "…",
     --   "subskills": [{ "name", "sections": [section_key…], "level",
     --                   "checks": [{ "result", "kind", "unprompted", "after_explanation", "difficulty", "at" }] }] }
-  mastered_at timestamptz,
-  updated_at timestamptz NOT NULL DEFAULT now()
-);
 ```
 
-#### C. Users and activity
+All three columns are written only by the server. The Chats thread list shows chats with `learn_source_id IS NULL`;
+the Learn page shows the rest. Deleting a source deletes its Learn chats.
+
+#### C. Activity and user state
 
 ```sql
--- One row per user: seeding gate, activity and deletion (L14), plan
-CREATE TABLE tutor.users (
-  user_id uuid PRIMARY KEY REFERENCES auth.users ON DELETE CASCADE,
-  plan text NOT NULL DEFAULT 'free' CHECK (plan IN ('free', 'premium')),  -- set by billing later
-  never_delete boolean NOT NULL DEFAULT false,  -- true for test@example.com; set by the owner
-  last_active_at timestamptz NOT NULL DEFAULT now(),
-  warned_at timestamptz,                         -- deletion warning sent; cleared by touch_activity()
-  seeded_at timestamptz
-);
--- A row is created for every auth user by an AFTER INSERT trigger on auth.users that only inserts this row
--- (ON CONFLICT DO NOTHING; it cannot fail a sign-up), and by the migration for existing users.
-
--- One row per turn or project creation: the monthly allowances and the metrics (§4.5.1, §8).
--- user_id has no foreign key, so rows (and retention numbers) survive account deletion; the clean-up job
--- keeps them, and they hold no content.
+-- One row per turn, project creation, visit, seeding or deletion request: the monthly allowances, the site-wide daily
+-- cap (replaces today's usage table), last activity and the metrics (§4.5.1, §4.7, §8).
+-- user_id has no foreign key, so rows (and retention numbers) survive account deletion; they hold no content.
 CREATE TABLE tutor.activity_log (
   id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   user_id uuid NOT NULL,
-  kind text NOT NULL CHECK (kind IN ('turn', 'project')),
-  counted boolean NOT NULL,          -- uses an allowance (false for free buttons and starter projects)
-  outcome text NOT NULL DEFAULT 'pending' CHECK (outcome IN ('pending', 'ok', 'failed', 'limit')),
+  kind text NOT NULL CHECK (kind IN ('turn', 'project', 'visit', 'seed', 'delete_request')),
+  counted boolean NOT NULL DEFAULT false,   -- uses a monthly allowance
+  outcome text NOT NULL DEFAULT 'ok' CHECK (outcome IN ('pending', 'ok', 'failed', 'limit')),
   chat_id uuid,
   created_at timestamptz NOT NULL DEFAULT now(),
   meta jsonb NOT NULL DEFAULT '{}'
     -- turns: { "via": "typed|starter|chip|button", "button": "idk|hint|…", "mode": "…",
     --          "latency_ms": 2400, "input_tokens": 1800, "output_tokens": 350 }
 );
+DROP TABLE tutor.usage;   -- the daily cap now counts today's 'turn' rows
 ```
+
+**User state lives in Supabase Auth, not a table of ours.** `auth.users.raw_app_meta_data` holds
+`{ "plan": "free|premium", "never_delete": true, "warned_at": "…" }`. Users can't edit it; billing, the owner (for
+`test@example.com`) and the clean-up job write it through the Admin API, and `SECURITY DEFINER` functions read it.
+Missing keys mean `free`, `false` and not warned. Last activity is the user's latest `activity_log` row; "seeded" is
+the existence of a `seed` row.
 
 - **Limit values** come from `tutor.limit_value(plan, name)`, a small immutable SQL function (`messages` 100,
   `projects` 2, `kb_bytes` 25 MB, `file_bytes` 25 MB for `free`). Changing a number is one line in a migration;
   premium is one more branch (§10).
+- **Per-user lock:** functions that check an allowance or a space limit first take
+  `pg_advisory_xact_lock(hashtextextended(uid::text, 0))`, so two parallel requests can't both take the last unit.
 
 `attempts` is unchanged: it keys on `(source_id, section_key)`, and each user has their own source rows.
 
@@ -543,8 +538,8 @@ would collide with it) and is what every search uses to find a project's passage
 | Add later | When |
 |---|---|
 | `activity_log (user_id, kind, created_at)` | Counting a user's monthly messages gets slow (tens of thousands of rows) |
-| `users (last_active_at)`, partial on free accounts | The daily clean-up query gets slow |
-| Unique `learn_sessions (user_id, source_id, chapter)` | Duplicate sessions appear (`start_learn_session` already takes the per-user lock and returns an existing session) |
+| `activity_log (created_at)` | The site-wide daily count or the daily clean-up query gets slow |
+| `chats (learn_source_id)` | Opening the Learn page or deleting a source gets slow |
 | HNSW on `chunks.embedding` | Search latency shows a need (§4.3) |
 
 ### 4.3 Search, Citations and Quizzes
@@ -609,17 +604,16 @@ them directly)
 | `projects` | `SELECT`, `UPDATE (name)`, `DELETE` on own rows | **No `INSERT`**: projects are created only by `create_project(name)` (checks the monthly allowance) and the starter functions. |
 | `sources` | `SELECT`; `INSERT (project_id, name, kind, origin, byte_size)`; `UPDATE (name)` and `DELETE` only where `template_source_id IS NULL`; all in own projects | Insert `WITH CHECK`: own project and `can_add_source(byte_size)` (pending-source cap, file storage for the declared size, knowledge base space left, §4.5.1). Every other column is set by defaults or server RPCs. Starter rows are hidden with `hide_source()`, never deleted or renamed. |
 | `chunks` | None | Only `SECURITY DEFINER` functions and `tutor_agent`. |
-| `chats` | `SELECT`; `INSERT (project_id, title)`; `UPDATE (title)`; `DELETE`; own rows, own project | `turn_state`, `busy_until` and `history` are written only by server RPCs. Learn chats are created by `start_learn_session()`. |
-| `learn_sessions` | `SELECT` own rows | Written only by `start_learn_session()` and the agent's RPCs, so a learner can't set their own levels. |
+| `chats` | `SELECT`; `INSERT (user_id, project_id, title)`; `UPDATE (title)`; `DELETE`; own rows, own project | `turn_state`, `learn_source_id`, `learn`, `busy_until` and `history` are written only by server RPCs, so a learner can't set their own levels. Learn chats are created by `start_learn_session()`. |
 | `attempts` | As today (`SELECT` own) | Unchanged. |
-| `users`, `activity_log` | None | Read through `my_usage()`. |
+| `activity_log` | None | Read through `my_usage()`. |
 
 **Functions the browser may call** (all `SECURITY DEFINER`, all take the caller from `auth.uid()` and never a user id
 argument, each with an explicit `GRANT EXECUTE … TO authenticated`; `functions.sql` revokes everything else from
 `authenticated`):
 `ensure_starter_projects()`, `create_project(name)`, `start_from_template(slug)`, `hide_source(source_id)`,
 `restore_starter_sources(project_id)`, `start_learn_session(source_id, chapter, goal_level)`, `my_usage()`,
-`delete_my_account()` (marks the account for the clean-up job to delete now, §4.7). Internal helpers such as
+`delete_my_account()` (writes a `delete_request` row; the clean-up job deletes the account at its next run, §4.7). Internal helpers such as
 `copy_template`, `use_allowance`, `can_add_source` and `limit_value` are not granted to `authenticated`. Everything
 the agent server calls stays granted to `tutor_agent` only.
 
@@ -644,7 +638,7 @@ Every limit belongs to one of four kinds, each with one counting rule. The four 
 | | Chat turn | 100 s | | |
 | | Hint | Once per open question | | |
 | | Chips / starter prompts | 3 / 2, each ≤ 80 characters | | |
-| **Site-wide backstop** | Turns per day | 1,000 (`TUTOR_DAILY_LIMIT`, existing; counts every turn that reached the model, even if it failed) | | |
+| **Site-wide backstop** | Turns per day | 1,000 (`TUTOR_DAILY_LIMIT`, existing; counts today's `turn` rows that reached the model, even failed ones; replaces the `usage` table) | | |
 | | Supabase capacity | Alert at 80%. At 95% of 1 GB Storage or 500 MB database, uploads and starter seeding pause and the owner is alerted (Supabase makes an over-limit Free database read-only, which would stop chat for everyone). New users then see "Starter content is temporarily unavailable" and get it from **Start from …** later. | | |
 | | Sign-ups | CAPTCHA and email confirmation (Supabase Auth), so throwaway accounts can't fill the database | | |
 
@@ -652,7 +646,7 @@ Every limit belongs to one of four kinds, each with one counting rule. The four 
 
 1. **Allowances are used only on success.** `use_allowance(kind)` inserts an `activity_log` row with
    `counted = true, outcome = 'pending'` when the work starts; the row becomes `ok` on success or `failed` on failure,
-   and only `pending` and `ok` rows count. It locks the user's `tutor.users` row (`FOR UPDATE`) first, so two parallel
+   and only `pending` and `ok` rows count. It takes the per-user advisory lock (§4.2 C) first, so two parallel
    requests can't both take the last message.
 2. **Deleting never refunds a monthly allowance** (the log stays); **deleting does free space** (space is computed
    from the sources that exist).
@@ -700,11 +694,11 @@ RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = tutor, pg_temp 
 DECLARE uid uuid := auth.uid();
 BEGIN
   IF uid IS NULL THEN RAISE EXCEPTION 'unauthenticated'; END IF;
-  INSERT INTO users (user_id) VALUES (uid) ON CONFLICT DO NOTHING;   -- normally created at sign-up already
   PERFORM touch_activity();                                          -- §4.7
   IF capacity_paused() THEN RETURN; END IF;                          -- §4.5.1; seeded on a later load
-  UPDATE users SET seeded_at = now() WHERE user_id = uid AND seeded_at IS NULL;
-  IF NOT FOUND THEN RETURN; END IF;                                  -- already seeded once
+  PERFORM pg_advisory_xact_lock(hashtextextended(uid::text, 0));    -- per-user lock (§4.2 C)
+  IF EXISTS (SELECT 1 FROM activity_log WHERE user_id = uid AND kind = 'seed') THEN RETURN; END IF;
+  INSERT INTO activity_log (user_id, kind) VALUES (uid, 'seed');
   PERFORM copy_template(uid, 'agentic-system-design');               -- the only starter for new users (L6)
 END $$;
 ```
@@ -720,8 +714,8 @@ the migration date, a constant in the function).
 1. Turn today's two shared projects into templates: set `template_slug` on each. Split Hello Interview's one source
    into **11 sources**, one per lesson, moving each passage by its `section_key` (the lesson URL as `web.py` stores
    it), with course order and collection in `meta`.
-2. Insert a `tutor.users` row for **every** `auth.users` user with `last_active_at = now()` and `seeded_at = now()`;
-   set `never_delete` for `test@example.com`.
+2. Insert a `seed` and a `visit` row in `activity_log` for **every** `auth.users` user, so everyone starts with a full
+   45 days. The owner sets `never_delete` in `test@example.com`'s `app_metadata` (Admin API or dashboard).
 3. For every existing user (including the owner): `copy_template` for both templates.
 4. Move each user's chats to their own copy of the project they were in.
 5. Re-point each user's `attempts`: from the old Hello Interview source to that user's lesson source whose passages
@@ -742,10 +736,9 @@ plan (500 MB database, 1 GB files) accounts that never come back would eventuall
 puts an over-limit Free database into read-only mode, which would stop chat for everyone.
 
 #### Recording activity
-- `tutor.touch_activity()` sets `users.last_active_at = now()` for the caller, writing only when the stored value is
-  more than an hour old, and clears `warned_at`.
-- Called on **every app load** (inside `ensure_starter_projects()`) and on **every activity** that reaches the
-  server: `claim_chat` (Chats and Learn turns), project and source RPCs, and `tutor-index`.
+- **Last activity** = the user's latest `activity_log` row (any kind), or `auth.users.created_at` if there is none.
+- Turns, project creations and seeding already write rows. `tutor.touch_activity()`, called on **every app load**
+  (inside `ensure_starter_projects()`), adds a `visit` row when the user's latest row is more than an hour old.
 - Supabase's `auth.users.last_sign_in_at` is not enough: a remembered session refreshes its token without a new
   sign-in.
 
@@ -754,14 +747,16 @@ puts an over-limit Free database into read-only mode, which would stop chat for 
 | State | Rule | What happens |
 |---|---|---|
 | **Active** | Activity in the last 45 days | Normal. At day 38 a warning email (below). |
-| **Stale → deleted** | 45 days or more without activity, `plan = 'free'`, `never_delete = false`, warned at least 6 days ago | The account and everything in it are deleted at the next daily run. |
+| **Stale → deleted** | 45 days or more without activity, plan `free`, not `never_delete`, warned at least 6 days ago with no activity since | The account and everything in it are deleted at the next daily run. |
 | **Premium** | Any | Never deleted. If premium ends, the account is free again and the 45-day clock counts from its last activity. |
-| **Deleted on request** | **Settings → Delete my account** | Same deletion, at the next run, no warning. |
+| **Deleted on request** | **Settings → Delete my account** (writes a `delete_request` row) | Same deletion, at the next run, no warning. |
 
 #### Warning email (day 38)
-- The daily `tutor-cleanup` run emails free accounts with 38–44 days of inactivity and `warned_at IS NULL`: "Your
-  Tutor account will be deleted on {date} because it hasn't been used. Sign in to keep it." It links to the app's
-  fixed URL (no sign-in token in the email). It sets `warned_at` and logs the send.
+- The daily `tutor-cleanup` run emails free accounts with 38–44 days of inactivity that have no `warned_at`, or one
+  older than their last activity (they came back since): "Your Tutor account will be deleted on {date} because it
+  hasn't been used. Sign in to keep it." It links to the app's fixed URL (no sign-in token in the email) and sets
+  `app_metadata.warned_at` through the Admin API. Coming back needs no write: any activity after `warned_at` cancels
+  the warning.
 - Sent through Resend: `RESEND_API_KEY` is an Edge Function secret; the owner verifies the sending domain once, with
   SPF, DKIM and DMARC. Supabase Auth's own emails move to the same provider (custom SMTP), since the built-in sender's
   low hourly limit would block sign-ups.
@@ -773,17 +768,17 @@ puts an over-limit Free database into read-only mode, which would stop chat for 
 - **Who can call it:** only the cron job, which sends a secret header the function checks (`verify_jwt` alone would let
   any signed-in user call it). Dry-run results go to the function log only.
 - **Steps:**
-  1. Select up to 50 users with `last_active_at < now() - interval '45 days' AND plan = 'free' AND NOT never_delete
-     AND warned_at < now() - interval '6 days'`, plus accounts that asked to be deleted.
+  1. Select up to 50 users who asked to be deleted, or whose plan is `free`, who aren't `never_delete`, whose last
+     activity is more than 45 days ago, and whose `warned_at` is more than 6 days ago and after their last activity.
   2. Re-check each one just before deleting (they may have come back).
-  3. Delete their Storage files: list `kb-files/{user_id}/` recursively, page by page, and remove every object. If any
-     removal fails, skip the user this run (Supabase won't delete an auth user who still owns Storage objects).
-  4. Delete the user with `auth.admin.deleteUser`. `ON DELETE CASCADE` removes their `tutor.users` row, projects,
-     sources, passages, chats, attempts and learn sessions; `activity_log` rows stay (no content, no foreign key).
+  3. Delete their Storage files: list `kb-files/{user_id}/`, page by page, and remove every object. If any removal
+     fails, skip the user this run (Supabase won't delete an auth user who still owns Storage objects).
+  4. Delete the user with `auth.admin.deleteUser`. `ON DELETE CASCADE` removes their projects, sources, passages,
+     chats (Learn included) and attempts; `activity_log` rows stay (no content, no foreign key).
   5. Log counts (users, bytes, passages removed).
 - **Safety:** at most 50 deletions per run. If more than 20 accounts **and** more than 20% of free accounts are
   eligible at once, the run stops and alerts the owner, who approves it by setting a flag (this catches a bug that
-  resets `last_active_at`). Premium and `never_delete` accounts are never selected.
+  loses activity rows). Premium and `never_delete` accounts are never selected.
 - The same run also removes orphans: Storage objects with no matching source, and sources stuck in `pending` for more
   than 30 minutes (with their files).
 - `test@example.com` is exempt through `never_delete`, not a hard-coded email, so other test or owner accounts can be
@@ -943,10 +938,10 @@ invalid ones become `[]` and never fail the turn. When `mode = quiz_question`, s
 
 ### 5.9 Learn Mode Agent (L13)
 
-- **Starting a session:** `start_learn_session(source_id, chapter, goal_level)` creates the Learn chat (`kind =
-  'learn'`) and the session, or returns the existing one (under the per-user lock, so two clicks can't create two). Chapters are keyed by `source_id` plus the PDF chapter title
-  (`NULL` for a lesson or link), so renaming a user source doesn't lose progress. Deleting a session (directly or by
-  cascade from its source) deletes its chat.
+- **Starting a session:** `start_learn_session(source_id, chapter, goal_level)` creates a chat with `learn_source_id`
+  and `learn` set, or returns the user's existing one for that chapter (under the per-user lock, so two clicks can't
+  create two). Chapters are keyed by `learn_source_id` plus `learn.chapter` (the PDF chapter title, or `null` for a
+  lesson or link), so renaming a user source doesn't lose progress. Deleting the source deletes its Learn chats.
 - **Separate system prompt** adapted from the `socratic-tutor` skill (teaching loop, strict evaluation, mastery).
   The skill's "confirm intent" step is dropped (picking a chapter is the intent) and so is "save state" (sessions are
   saved automatically).
@@ -975,8 +970,10 @@ invalid ones become `[]` and never fail the turn. When `mode = quiz_question`, s
 |---|---|---|
 | Starter content storage | **Copied into each user's passages (L6–L8)** | Shared indexes (earlier draft of rev 4): saves ~2 MB per user, but adds hashing, reuse, waiting jobs and clean-up of unused indexes. Space is not the bottleneck. Global read-only projects: users can't hide lessons or delete. |
 | Re-indexing | **Version number per source, swapped on commit** | Build a new shared index and repoint (dropped with shared indexes). Delete then re-insert: search sees an empty source mid-refresh. |
+| User state | **`auth.users.app_metadata` + `activity_log`** | A `tutor.users` table: a second user table to keep in sync with Auth, plus a sign-up trigger to create its rows. Adding columns to `auth.users`: Supabase manages that schema. |
+| Learn sessions | **Columns on `chats`** | A `learn_sessions` table: a session is always exactly one chat, so a second table only adds a join, RLS rules and grants. |
 | Starter download protection | **No starter files in Storage** | Flag + trigger + view + "no policy on templates/*" (rev 3): three rules that must agree. |
-| Seeding | **Idempotent RPC on app load; `users` row from a minimal sign-up trigger** | Copying starter content inside the `auth.users` trigger: a failure there blocks all sign-ups. |
+| Seeding | **Idempotent RPC on app load, gated by a `seed` row** | Copying starter content inside an `auth.users` trigger: a failure there blocks all sign-ups. |
 | Upload path | **Browser → Storage, single request** | Proxy through Edge Function: body limits, wakes Daytona first. TUS: non-goal. |
 | PDF parsing | **`pypdf` + page/heading fallback, in a subprocess** | Docling/Marker: heavy models on a CPU sandbox. Cloud PDF APIs: new vendor, user files leave. |
 | Link extraction | **`trafilatura`, then Playwright render, then an agent crawl (§5.3)** | Jina Reader: sends users' URLs to a third party. Firecrawl: paid. Playwright for every link: slow and heavy when most pages don't need it. |
@@ -1015,12 +1012,12 @@ invalid ones become `[]` and never fail the turn. When `mode = quiz_question`, s
 ### 8.1 Product Metrics
 
 All metrics come from existing tables plus `activity_log` (§4.2); no analytics vendor needed. Targets are starting
-guesses, to be reset after the first two weeks of data. A user's **first session** is the 24 hours after `seeded_at`.
+guesses, to be reset after the first two weeks of data. A user's **first session** is the 24 hours after their `seed` row.
 
 | Area | Metric | Source | Starting target |
 |---|---|---|---|
-| **Activation** | New users who send a message in their first session | `activity_log`, `users.seeded_at` | ≥ 60% |
-| **Retention** | Users who chat again within 7 days of their first message; accounts active in the last 45 days | `activity_log` (survives deletion), `users.last_active_at` | ≥ 25% return in 7 days |
+| **Activation** | New users who send a message in their first session | `activity_log` (`seed` and `turn` rows) | ≥ 60% |
+| **Retention** | Users who chat again within 7 days of their first message; accounts active in the last 45 days | `activity_log` (survives deletion), `activity_log` latest row | ≥ 25% return in 7 days |
 | **Account clean-up** | Accounts deleted per month; accounts that came back after the warning; warning emails that failed | `tutor-cleanup` logs (came back = warned − deleted) | Report |
 | **Learning** | Weekly active users who answer at least 1 quiz question | `attempts` | ≥ 30% |
 | **Quiz completion** | Quiz questions that get graded (not ended or abandoned) | `activity_log.meta` (mode, button) | ≥ 70% |
@@ -1031,8 +1028,8 @@ guesses, to be reset after the first two weeks of data. A user's **first session
 | **Turn latency** | p50 / p95 | `activity_log.meta.latency_ms` | No worse than today |
 | **Answer quality** | Existing judged evals (accuracy, time, cost) | `agents/tutor` evals | No drop |
 | **Cost** | Model + embedding cost per weekly active user | `activity_log.meta` tokens; embedding tokens estimated from passage counts | Set after week 1 |
-| **Learn** | Weekly active users who start a Learn session; chapters mastered per learner; median messages and minutes to mastery; sessions resumed after a break | `learn_sessions` (`mastered_at`, its chat's `created_at`), `activity_log` | Measure first |
-| **Depth** | Teach-back pass rate in final checks; spaced-review pass rate when a mastered chapter is revisited a week or more later | `learn_sessions.state` checks by `kind` | Measure first; review pass rate ≥ 70% |
+| **Learn** | Weekly active users who start a Learn session; chapters mastered per learner; median messages and minutes to mastery; sessions resumed after a break | Learn chats (`learn.mastered_at`, `created_at`), `activity_log` | Measure first |
+| **Depth** | Teach-back pass rate in final checks; spaced-review pass rate when a mastered chapter is revisited a week or more later | `chats.learn` checks by `kind` | Measure first; review pass rate ≥ 70% |
 | **Limits** | Users who hit each limit (messages, projects, knowledge base, files) | `activity_log.outcome = 'limit'`, `sources.meta.error` | Watch: many hits = pricing signal (§10) |
 | **Capacity** | Supabase Storage and database used vs Free limits; database used per account | Supabase usage | Alert at 80%; uploads and seeding pause at 95% |
 
@@ -1134,9 +1131,9 @@ Each step ships on its own, keeps the app working, and is checked against §8 be
 |---|---|---|---|
 | **0. Socratic eval prototype** (can start now, in its own session) | Personas, key-idea lists, tutor/learner/checker subagents on the real chapters (§8.2 Process, step 1). | Findings list with proposed prompt and rule changes, reviewed by Yichi. | Coverage, grounding, discrepancies |
 | **1. Chips and quiz mode** (on today's shared projects) | Spike: structured output vs trailing block. `/turn` returns `mode`, `suggestions`, `quiz_section`; button ids; `chats.turn_state`; `activity_log`; quiz look and buttons; prompt rules for Hint and I don't know. | Evals unchanged; chips hidden whenever a question is open; tests for every row of the §5.8 table. | Chip clicks, quiz completion, turn latency |
-| **2. Per-user projects** (backend) | Template projects, `projects.user_id`, RLS and the RPC allow-list, migration (L7) rehearsed on a copy, `ensure_starter_projects`, `tutor.users` with `touch_activity()`, CAPTCHA and email confirmation, in-app notice to existing users. UI keeps today's picker, showing the user's own projects. | Every existing user has both projects with their chats and quiz history; a new test user gets only Agentic System Design; two-user security tests pass; evals unchanged. | Activation (new users), errors |
+| **2. Per-user projects** (backend) | Template projects, `projects.user_id`, RLS and the RPC allow-list, migration (L7) rehearsed on a copy, `ensure_starter_projects`, `activity_log` with `touch_activity()`, CAPTCHA and email confirmation, in-app notice to existing users. UI keeps today's picker, showing the user's own projects. | Every existing user has both projects with their chats and quiz history; a new test user gets only Agentic System Design; two-user security tests pass; evals unchanged. | Activation (new users), errors |
 | **3. New shell** | Chats-first sidebar, Chats page, docked chat, Knowledge Base list, rename/delete projects, **Start from …**, hide/restore starter lessons, project starter prompts, Profile usage, and the per-user message limit with its UI. **New project** waits for step 5, since an empty project would have no way to add content. | e2e: new user lands on Chats; restore brings back a hidden lesson with its quiz history; the message limit shows and refuses correctly. | Activation, retention |
-| **4. Learn mode** | Learn page and chapter list, `learn_sessions`, Learn prompt (from the reviewed prototype), Learn tools, server-side level rules, skill map UI. | Socratic evals (§8.2) meet targets on both projects. | Learn starts, chapters mastered, messages to mastery |
+| **4. Learn mode** | Learn page and chapter list, `chats.learn_source_id` and `learn`, Learn prompt (from the reviewed prototype), Learn tools, server-side level rules, skill map UI. | Socratic evals (§8.2) meet targets on both projects. | Learn starts, chapters mastered, messages to mastery |
 | **5. PDF uploads** | `kb-files` bucket and policies, `tutor-index` with signed URLs, `/index` with the parser subprocess, no-bookmark fallback, both space limits, downloads, **New project**, starter-prompt refresh, uploads and seeding pause at 95% of capacity. | Upload → ready under target; limits refuse with clear messages; Daytona has no Storage key; two-user Storage tests pass. | Indexing success, speed, storage used |
 | **6. Links** | `trafilatura`, Playwright render and agent crawl, SSRF guard and browser proxy, snapshots, Refresh. | Link evals and SSRF tests pass (§8.2). | Indexing success for links, by `parse_mode` |
 | **7. Hardening** | `tutor-cleanup` (day-38 warning email, 45-day deletion, orphan files and stuck uploads), Resend and Auth custom SMTP, usage alerts, **Delete my account**. It must ship within 38 days of step 2, when the first warnings are due; the owner verifies the Resend domain early. | Clean-up never touches another user's folder; dry run matches expectations. | Capacity, accounts deleted |
@@ -1260,7 +1257,7 @@ Browser access today: `SELECT` on `projects` (all rows) and `chat_messages`; own
 
 ### A.2 After
 
-9 tables and 1 view: the 6 above, changed, plus `users`, `learn_sessions` and `activity_log`. Changes are marked
+6 tables and 1 view: the 5 above, changed, plus `activity_log` (`usage` is dropped). Changes are marked
 `-- new` or `-- changed`.
 
 ```sql
@@ -1319,6 +1316,8 @@ CREATE TABLE chats (
   title text NOT NULL,
   history jsonb NOT NULL DEFAULT '[]',
   turn_state jsonb NOT NULL DEFAULT '{}',                   -- new; for_len, mode, suggestions, quiz_section, hint_used
+  learn_source_id uuid REFERENCES sources ON DELETE CASCADE,                      -- new; set = Learn chat
+  learn jsonb,                                              -- new; chapter, goal_level, phase, subskills, mastered_at
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now(),
   busy_until timestamptz
@@ -1337,37 +1336,14 @@ CREATE TABLE attempts (                                                         
 );
 -- Browser: SELECT own rows.
 
-CREATE TABLE usage (day date PRIMARY KEY, turns int NOT NULL DEFAULT 0);        -- unchanged; site-wide daily cap
--- Browser: none.
-
-CREATE TABLE users (                                                              -- new
-  user_id uuid PRIMARY KEY REFERENCES auth.users ON DELETE CASCADE,
-  plan text NOT NULL DEFAULT 'free' CHECK (plan IN ('free', 'premium')),
-  never_delete boolean NOT NULL DEFAULT false,
-  last_active_at timestamptz NOT NULL DEFAULT now(),
-  warned_at timestamptz,
-  seeded_at timestamptz
-);
--- Browser: none (my_usage()). Row created by a sign-up trigger.
-
-CREATE TABLE learn_sessions (                                                     -- new
-  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  user_id uuid NOT NULL REFERENCES auth.users ON DELETE CASCADE,
-  chat_id uuid NOT NULL REFERENCES chats ON DELETE CASCADE,
-  source_id uuid NOT NULL REFERENCES sources ON DELETE CASCADE,
-  chapter text,
-  state jsonb NOT NULL DEFAULT '{}',                        -- goal_level, phase, subskills with levels and checks
-  mastered_at timestamptz,
-  updated_at timestamptz NOT NULL DEFAULT now()
-);
--- Browser: SELECT own rows.
+-- usage: dropped; the site-wide daily cap counts today's 'turn' rows in activity_log.
 
 CREATE TABLE activity_log (                                                       -- new
   id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   user_id uuid NOT NULL,                                    -- no FK: survives account deletion
-  kind text NOT NULL CHECK (kind IN ('turn', 'project')),
-  counted boolean NOT NULL,
-  outcome text NOT NULL DEFAULT 'pending' CHECK (outcome IN ('pending', 'ok', 'failed', 'limit')),
+  kind text NOT NULL CHECK (kind IN ('turn', 'project', 'visit', 'seed', 'delete_request')),
+  counted boolean NOT NULL DEFAULT false,
+  outcome text NOT NULL DEFAULT 'ok' CHECK (outcome IN ('pending', 'ok', 'failed', 'limit')),
   chat_id uuid,
   created_at timestamptz NOT NULL DEFAULT now(),
   meta jsonb NOT NULL DEFAULT '{}'                          -- via, button, mode, latency_ms, tokens
@@ -1376,31 +1352,24 @@ CREATE TABLE activity_log (                                                     
 
 -- View chat_messages: unchanged, unless the step 1 spike picks structured output (§5.8).
 
--- Sign-up trigger (new): only creates the users row, so it can never fail a sign-up.
-CREATE FUNCTION tutor.on_auth_user_created() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
-  SET search_path = tutor, pg_temp AS $$
-BEGIN
-  INSERT INTO users (user_id) VALUES (NEW.id) ON CONFLICT DO NOTHING;
-  RETURN NEW;
-END $$;
-CREATE TRIGGER tutor_user_created AFTER INSERT ON auth.users
-  FOR EACH ROW EXECUTE FUNCTION tutor.on_auth_user_created();
+-- User state (not a table): auth.users.raw_app_meta_data = { plan, never_delete, warned_at },
+-- written through the Supabase Admin API. Last activity = latest activity_log row; seeded = a 'seed' row exists.
 ```
 
 Storage (new): private bucket `kb-files`, 25 MB file limit, PDF and Markdown only; files at
 `{user_id}/{source_id}.pdf` or `.md`; policies in §4.4.
 
-Removed from today's schema: the global `UNIQUE` on `projects.name` and the `chunks (source_id, ord)` index (replaced
+Removed from today's schema: the `usage` table, the global `UNIQUE` on `projects.name`, and the `chunks (source_id, ord)` index (replaced
 by `chunks_source_ver_ord`). Indexes deliberately left out of v1, and when to add them, are listed in §4.2.
 
 ### A.3 Totals
 
 | | Today | After |
 |---|---|---|
-| Tables | 6 | 9 |
-| Columns (all tables) | 43 | 79 |
-| Columns added to existing tables | — | 14 (projects 4, sources 8, chunks 1, chats 1) |
+| Tables | 6 | 6 (`activity_log` added, `usage` dropped) |
+| Columns (all tables) | 43 | 65 |
+| Columns added to existing tables | — | 16 (projects 4, sources 8, chunks 1, chats 3) |
 | jsonb columns | 1 (`chats.history`) | 6 |
 | Indexes (besides primary keys) | 4 (`projects.name` unique, `sources_project_name`, `chunks_tsv`, `chunks_source_ord`) | 3 (`sources_project_name`, `chunks_tsv`, `chunks_source_ver_ord`) |
-| Triggers | 0 | 1 (`users` row on sign-up) |
+| Triggers | 0 | 0 |
 | Storage buckets | 0 | 1 (`kb-files`) |
