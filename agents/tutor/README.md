@@ -201,6 +201,22 @@ question, the reference answer, its key facts and the tutor's answer, but not th
 `--calibrate` first: it grades each reference answer (should be `correct`) and another case's answer (should be
 `wrong`) without running the tutor, so a judge that can't tell them apart is caught before its scores are trusted.
 
+Results (Supabase, Codex `gpt-6.1-terra` for tutor and judge). Calibration 2026-12-18: references → correct 35/35,
+swapped answers → wrong 34/35 (b08's swap was half on-topic; the judge said partial).
+
+| Date | Style | n | Score (c/p/w) | Cite | Retrieval hit@6 / MRR | Tutor mean / p95 | Judge mean / p95 | Cost | Wrong or partial |
+|------|-------|---|---------------|------|-----------------------|------------------|------------------|------|------------------|
+| 2026-12-18 | all | 35 | 0.89 (28/6/1) | 30/33 | 0.90 / 0.72 | 7.2 s / 11.4 s | 2.5 s / 3.4 s | $0.00003 embeddings; tutor 139k in / 9.8k out, judge 23k / 2.1k tokens, Codex $0 | b08, b04, a15, c01, a06, d01, c11 |
+| | cross | 3 | 0.67 (2/0/1) | 3/3 | 0.67 / 0.53 | 10.9 s / 15.7 s | 2.7 s / 3.5 s | | a15 (wrong) |
+| | deep | 11 | 0.95 (10/1/0) | 10/11 | 1.00 / 0.79 | 6.6 s / 9.2 s | 2.4 s / 3.3 s | | c11 |
+| | disambiguate | 7 | 0.93 (6/1/0) | 7/7 | 1.00 / 0.90 | 6.3 s / 9.2 s | 2.4 s / 3.0 s | | a06 |
+| | fact | 5 | 0.90 (4/1/0) | 5/5 | 1.00 / 0.76 | 5.8 s / 7.4 s | 2.3 s / 2.8 s | | c01 |
+| | not_covered | 2 | 1.00 (2/0/0) | n/a | n/a | 8.0 s / 9.2 s | 2.5 s / 2.6 s | | |
+| | paraphrase | 7 | 0.79 (4/3/0) | 5/7 | 0.71 / 0.60 | 8.3 s / 11.4 s | 2.5 s / 3.4 s | | b08, b04, d01 |
+
+Misses track retrieval: the three partials whose expected section was missing or at rank 6 (b08, b04, c11) are the
+three wrong citations. a15 found one of its two sections only at rank 6 and said the lesson didn't cover the second.
+
 ## Where your data lives
 
 Chunks of your sources' text, the source list and your quiz history live in the `tutor` schema of the Supabase
