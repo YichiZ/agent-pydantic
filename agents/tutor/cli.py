@@ -18,7 +18,6 @@ from agents.tutor import db
 from agents.tutor.db import mastery
 from agents.tutor.ingest import SEP
 
-DB_DOWN = "Postgres not running: docker compose -f agents/tutor/docker-compose.yml up -d"
 NO_KEY = "OPENAI_API_KEY is not set: run with `uv run --env-file <main checkout>/.env ...`"
 NO_SOURCES = "Nothing ingested yet: run `project create NAME`, then `ingest --project NAME PATH`."
 CODEX_AUTH = "Codex sign-in failed: run `codex login`, then try again."
@@ -75,7 +74,7 @@ def ingest(args) -> int:
         pid = db.project_id(conn, args.project)
     except ValueError as e:
         return _error(str(e))
-    row = conn.execute("SELECT id, kind FROM sources WHERE project_id = %s AND name = %s", (pid, name)).fetchone()
+    row = conn.execute("SELECT id, kind FROM sources WHERE project_id = %s AND lower(name) = lower(%s)", (pid, name)).fetchone()
     if row and row[1] != kind:
         return _error(f"source {name!r} is a {row[1]} source; pick another --source for a {kind}")
     # A new source exists only while its first ingest runs; an existing one is refreshed only after success.
@@ -290,5 +289,8 @@ def main(argv: list[str]) -> int:
         return _error(NO_KEY)
     try:
         return args.fn(args)
-    except psycopg.OperationalError:
-        return _error(DB_DOWN)
+    except db.MissingDatabaseURL as e:
+        return _error(str(e))
+    except psycopg.OperationalError as e:
+        first = str(e).strip().splitlines()[0] if str(e).strip() else type(e).__name__
+        return _error(f"cannot reach the database ({first}); check DATABASE_URL")

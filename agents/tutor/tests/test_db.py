@@ -22,6 +22,17 @@ def test_tables_live_in_tutor_schema(conn):
     assert rows == [("tutor",)]
 
 
+def test_connect_sets_search_path(conn):
+    # SET after connecting, so a pooler that drops startup options still lands tables in `tutor`
+    assert conn.execute("SHOW search_path").fetchone()[0] == "tutor, extensions, public"
+
+
+def test_connect_without_url_fails_clearly(monkeypatch):
+    monkeypatch.setattr(db, "DATABASE_URL", None)
+    with pytest.raises(db.MissingDatabaseURL, match="DATABASE_URL is not set"):
+        db.connect()
+
+
 # --- projects and sources ---
 
 
@@ -50,6 +61,15 @@ def test_upsert_source_keeps_id(conn):
     assert db.upsert_source(conn, pid, "Book", "pdf", "b.pdf") == a
     assert conn.execute("SELECT origin FROM sources WHERE id = %s", (a,)).fetchone()[0] == "b.pdf"
     assert db.list_projects(conn) == [("P", 1)]
+
+
+def test_source_names_unique_case_insensitively(conn):
+    pid = db.create_project(conn, "P")
+    a = db.upsert_source(conn, pid, "Hello Interview", "web", "a")
+    assert db.upsert_source(conn, pid, "hello interview", "web", "b") == a
+    assert conn.execute("SELECT name, origin FROM sources").fetchall() == [("Hello Interview", "b")]
+    db.remove_source(conn, pid, "HELLO INTERVIEW")
+    assert conn.execute("SELECT count(*) FROM sources").fetchone()[0] == 0
 
 
 def test_remove_source_cascades(conn):

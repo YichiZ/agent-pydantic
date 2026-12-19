@@ -14,8 +14,6 @@ def conn():
         c = db.connect(TEST_URL)
     except psycopg.OperationalError:
         pytest.skip("needs Postgres: docker compose -f agents/tutor/docker-compose.yml up -d")
-    # Tables from before the tutor schema, left in public by older test runs.
-    c.execute("DROP TABLE IF EXISTS public.chunks, public.attempts, public.sources, public.projects")
     db.reset_schema(c)
     yield c
     c.close()

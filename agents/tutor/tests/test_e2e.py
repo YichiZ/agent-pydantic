@@ -10,28 +10,37 @@ from agents.tutor import db
 
 pytestmark = pytest.mark.e2e
 
+# Its own URL, never the shared DATABASE_URL: point it at a database with an ingested PDF.
+E2E_URL = os.environ.get("TUTOR_E2E_DATABASE_URL")
+
 
 @pytest.fixture
-def book_conn():
+def book():
     if not os.environ.get("OPENAI_API_KEY"):
         pytest.skip("needs OPENAI_API_KEY (run with `uv run --env-file <main checkout>/.env ...`)")
+    if not E2E_URL:
+        pytest.skip("needs TUTOR_E2E_DATABASE_URL: a database with an ingested PDF")
     try:
-        conn = db.connect()
+        conn = db.connect(E2E_URL)
     except psycopg.OperationalError:
-        pytest.skip("needs Postgres: docker compose -f agents/tutor/docker-compose.yml up -d")
+        pytest.skip("cannot reach TUTOR_E2E_DATABASE_URL")
+    db.init_db(conn)
     try:
-        empty = conn.execute("SELECT 1 FROM chunks LIMIT 1").fetchone() is None
-    except psycopg.errors.UndefinedTable:
-        empty = True
-    if empty:
+        pid = db.project_id(conn, os.environ.get("TUTOR_E2E_PROJECT"))
+    except ValueError:
+        pid = None
+    if pid is None or conn.execute("SELECT 1 FROM chunks c JOIN sources s ON s.id = c.source_id "
+                                   "WHERE s.project_id = %s AND s.kind = 'pdf' LIMIT 1", (pid,)).fetchone() is None:
         conn.close()
-        pytest.skip("needs an ingested book: run `python -m agents tutor ingest <pdf>`")
-    yield conn
+        pytest.skip("needs an ingested PDF: run `python -m agents tutor ingest --project P --source NAME PATH` "
+                    "(set TUTOR_E2E_PROJECT when there are several projects)")
+    yield conn, pid
     conn.close()
 
 
-def test_live_answer_cites_book(book_conn):
+def test_live_answer_cites_book(book):
     from agents.tutor.agent import Deps, study_agent
 
-    result = asyncio.run(study_agent().run("What is RAG?", deps=Deps(book_conn, random.Random(0))))
+    conn, pid = book
+    result = asyncio.run(study_agent().run("What is RAG?", deps=Deps(conn, random.Random(0), pid)))
     assert re.search(r"\[[^\]]+, pp?\. \d+", result.output)

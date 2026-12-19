@@ -1,3 +1,6 @@
+import asyncio
+
+from agents.tutor import db, evals
 from agents.tutor.evals import admits_gap, citations, hit_rank, mrr, p95
 
 
@@ -33,3 +36,11 @@ def test_p95_nearest_rank():
     assert p95([float(i) for i in range(1, 21)]) == 19.0
     assert p95([3.0]) == 3.0
     assert p95([]) == 0.0
+
+
+def test_main_unknown_project_one_line(conn, monkeypatch, capsys):
+    from agents.tutor.tests.conftest import TEST_URL
+
+    monkeypatch.setattr(db, "DATABASE_URL", TEST_URL)
+    assert asyncio.run(evals.main("all", "Nope")) == 1
+    assert capsys.readouterr().err.strip() == "no project named 'Nope'; projects: none yet"

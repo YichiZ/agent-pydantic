@@ -5,8 +5,7 @@ from pydantic_ai.messages import (ModelRequest, ModelResponse, TextPart, ToolCal
                                   UserPromptPart)
 from pydantic_ai.models.function import FunctionModel
 
-from agents.tutor import ingest
-from agents.tutor import db
+from agents.tutor import db, ingest
 from agents.tutor.agent import KEEP_MESSAGES, Deps, keep_recent, start_quiz, study_agent
 from agents.tutor.db import record_attempt
 from agents.tutor.tests.conftest import source_id

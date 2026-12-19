@@ -15,7 +15,8 @@ from pgvector.psycopg import register_vector
 
 load_dotenv()
 
-DATABASE_URL = os.environ.get("DATABASE_URL", "postgresql://postgres:postgres@localhost:5434/book_study")
+DATABASE_URL = os.environ.get("DATABASE_URL")  # no default: it names the shared Supabase database
+NO_DATABASE_URL = "DATABASE_URL is not set: put the Supabase session pooler URL (port 5432) in the main checkout's .env"
 EMBED_MODEL = "openai:text-embedding-3-small"
 CHAT_MODEL = "openai-codex:gpt-6.1-terra"
 
@@ -25,7 +26,8 @@ CREATE TABLE IF NOT EXISTS projects (id serial PRIMARY KEY, name text NOT NULL U
 CREATE TABLE IF NOT EXISTS sources (id serial PRIMARY KEY,
   project_id int NOT NULL REFERENCES projects ON DELETE CASCADE, name text NOT NULL,
   kind text NOT NULL CHECK (kind IN ('pdf', 'web')), origin text NOT NULL,
-  ingested_at timestamptz NOT NULL DEFAULT now(), UNIQUE (project_id, name));
+  ingested_at timestamptz NOT NULL DEFAULT now());
+CREATE UNIQUE INDEX IF NOT EXISTS sources_project_name ON sources (project_id, lower(name));
 CREATE TABLE IF NOT EXISTS chunks (id serial PRIMARY KEY,
   source_id int NOT NULL REFERENCES sources ON DELETE CASCADE, section_key text NOT NULL, url text,
   node_path text NOT NULL, section_path text NOT NULL, chapter text NOT NULL, page_start int, page_end int,
@@ -42,7 +44,7 @@ CREATE TABLE IF NOT EXISTS attempts (id serial PRIMARY KEY,
 # Every agent shares one Postgres database, each in its own schema. Supabase installs extensions in schema
 # `extensions`; plain Postgres puts them in `public`. A schema on the search_path that does not exist is ignored.
 SCHEMA_NAME = "tutor"
-_SEARCH_PATH = f"{SCHEMA_NAME},extensions,public"
+_SEARCH_PATH = f"{SCHEMA_NAME}, extensions, public"
 
 # evals.py's default --project.
 DEFAULT_EVAL_PROJECT = "AI engineering"
@@ -56,8 +58,16 @@ def _ensure_vector(conn: psycopg.Connection) -> None:
     conn.execute(f"CREATE EXTENSION vector SCHEMA {'extensions' if has_ext_schema else 'public'}")
 
 
+class MissingDatabaseURL(RuntimeError):
+    pass
+
+
 def connect(url: str | None = None) -> psycopg.Connection:
-    conn = psycopg.connect(url or DATABASE_URL, autocommit=True, options=f"-c search_path={_SEARCH_PATH}")
+    url = url or DATABASE_URL
+    if not url:
+        raise MissingDatabaseURL(NO_DATABASE_URL)
+    conn = psycopg.connect(url, autocommit=True)
+    conn.execute(f"SET search_path TO {_SEARCH_PATH}")  # a SET, not a startup option: poolers may drop those
     _ensure_vector(conn)  # register_vector needs the type; a fresh database has no extension yet
     register_vector(conn)
     return conn
@@ -111,14 +121,14 @@ def upsert_source(conn: psycopg.Connection, project_id: int, name: str, kind: Li
     """Create the source, or refresh origin and ingested_at of an existing one, keeping its id."""
     return conn.execute(
         "INSERT INTO sources (project_id, name, kind, origin) VALUES (%s, %s, %s, %s) "
-        "ON CONFLICT (project_id, name) DO UPDATE SET origin = EXCLUDED.origin, ingested_at = now() RETURNING id",
+        "ON CONFLICT (project_id, lower(name)) DO UPDATE SET origin = EXCLUDED.origin, ingested_at = now() RETURNING id",
         (project_id, name, kind, origin),
     ).fetchone()[0]
 
 
 def remove_source(conn: psycopg.Connection, project_id: int, name: str) -> None:
     """Delete the source with its chunks and attempts (cascade)."""
-    if conn.execute("DELETE FROM sources WHERE project_id = %s AND name = %s", (project_id, name)).rowcount == 0:
+    if conn.execute("DELETE FROM sources WHERE project_id = %s AND lower(name) = lower(%s)", (project_id, name)).rowcount == 0:
         raise ValueError(f"no source named {name!r} in this project")
 
 

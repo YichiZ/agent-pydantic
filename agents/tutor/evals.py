@@ -9,6 +9,7 @@ import json
 import math
 import random
 import re
+import sys
 import time
 from datetime import datetime
 from pathlib import Path
@@ -127,10 +128,18 @@ def report_answer(rows: list[dict]) -> None:
     print("  failures:", ", ".join(f"{r['id']}({r['expect']})" for r in rows if not r["passed"]) or "none")
 
 
-async def main(kind: str, project: str) -> None:
-    cases = json.loads((DATA / "evals.json").read_text())
+async def main(kind: str, project: str) -> int:
     conn = db.connect()
-    pid = db.project_id(conn, project)
+    db.init_db(conn)
+    try:
+        pid = db.project_id(conn, project)
+    except ValueError as e:
+        print(e, file=sys.stderr)
+        return 1
+    if not (DATA / "evals.json").exists():
+        print(f"no eval cases: write {DATA / 'evals.json'}", file=sys.stderr)
+        return 1
+    cases = json.loads((DATA / "evals.json").read_text())
     run: dict = {"started": datetime.now().isoformat(timespec="seconds"), "kind": kind, "project": project}
     if kind in ("retrieval", "all"):
         run["retrieval"] = await run_retrieval(conn, pid, [c for c in cases if c["kind"] == "retrieval"])
@@ -142,6 +151,7 @@ async def main(kind: str, project: str) -> None:
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(run, indent=1, ensure_ascii=False))
     print(f"detail: {out}")
+    return 0
 
 
 if __name__ == "__main__":
@@ -149,4 +159,4 @@ if __name__ == "__main__":
     parser.add_argument("--kind", choices=["retrieval", "answer", "all"], default="all")
     parser.add_argument("--project", default=db.DEFAULT_EVAL_PROJECT, help=f"default {db.DEFAULT_EVAL_PROJECT!r}")
     args = parser.parse_args()
-    asyncio.run(main(args.kind, args.project))
+    sys.exit(asyncio.run(main(args.kind, args.project)))

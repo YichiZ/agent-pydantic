@@ -37,11 +37,20 @@ def test_missing_openai_key_message(monkeypatch, capsys):
 
 def test_db_down_message(monkeypatch, capsys):
     def refuse(*_a, **_k):
-        raise psycopg.OperationalError("connection refused")
+        raise psycopg.OperationalError('connection to server at "db.x.test", port 5432 failed: timeout\nDETAIL: more')
 
     monkeypatch.setattr(db, "connect", refuse)
     assert cli.main(["progress"]) == 1
-    assert "docker compose -f agents/tutor/docker-compose.yml up -d" in capsys.readouterr().err
+    err = capsys.readouterr().err
+    assert len(err.strip().splitlines()) == 1
+    assert 'port 5432 failed: timeout' in err and "DATABASE_URL" in err and "docker" not in err.lower()
+
+
+def test_missing_database_url_one_line(monkeypatch, capsys):
+    monkeypatch.setattr(db, "DATABASE_URL", None)
+    assert cli.main(["progress"]) == 1
+    assert capsys.readouterr().err.strip() == (
+        "DATABASE_URL is not set: put the Supabase session pooler URL (port 5432) in the main checkout's .env")
 
 
 def test_progress_lists_weakest_first(test_db, capsys):
@@ -204,6 +213,16 @@ def test_ingest_creates_then_replaces_source(test_db, fake_ingest, capsys, tmp_p
     assert calls[0][0] == calls[1][0]  # same source id both times
 
 
+def test_ingest_source_name_ignores_case(test_db, fake_ingest, capsys, tmp_path):
+    calls, _ = fake_ingest
+    db.create_project(test_db, "P")
+    assert cli.main(["ingest", "--project", "P", "--source", "Hello Interview", str(tmp_path)]) == 0
+    assert cli.main(["ingest", "--project", "P", "--source", "hello interview", str(tmp_path)]) == 0
+    assert capsys.readouterr().out.splitlines()[1] == "replaced source hello interview: 3 chunks"
+    assert calls[0][0] == calls[1][0]
+    assert [s[1] for s in sources(test_db)] == ["Hello Interview"]
+
+
 def test_ingest_folder_is_web_source_named_after_folder(test_db, fake_ingest, capsys, tmp_path):
     db.create_project(test_db, "P")
     folder = tmp_path / "invented-course"
@@ -298,6 +317,7 @@ def test_capture_web(monkeypatch, capsys, tmp_path):
     from agents.tutor.capture import CaptureResult
 
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)  # capture needs no key and no database
+    monkeypatch.setattr(db, "DATABASE_URL", None)
     monkeypatch.setattr(db, "connect", lambda *_a, **_k: pytest.fail("capture-web must not touch the database"))
     monkeypatch.setattr(cli, "DATA_DIR", tmp_path)
     seen = {}
