@@ -299,3 +299,8 @@ def test_pick_section_scope_matches_source_name(conn):
     rng = random.Random(0)
     assert {pick_section(conn, pid, "B", rng).source_id for _ in range(200)} == {b}
     assert {pick_section(conn, pid, "b › ch2", rng) for _ in range(50)} == {Section(b, "B", "Ch2 › Tuning", "Ch2 › Tuning")}
+
+
+def test_chunk_position_is_unique_per_source(conn):
+    rows = conn.execute("SELECT indexdef FROM pg_indexes WHERE indexname = 'chunks_source_ord'").fetchall()
+    assert rows and "UNIQUE" in rows[0][0] and "(source_id, ord)" in rows[0][0]
