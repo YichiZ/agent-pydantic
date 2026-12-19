@@ -3,9 +3,11 @@ import contextvars
 import threading
 import uuid
 
+import psycopg
 import pytest
 from fastapi.testclient import TestClient
 from pydantic_ai import models
+from pydantic_ai.exceptions import ModelHTTPError
 from pydantic_ai.messages import ModelResponse, TextPart, ToolCallPart, ToolReturnPart, UserPromptPart
 from pydantic_ai.models.function import FunctionModel
 
@@ -165,3 +167,26 @@ def test_long_chat_keeps_full_history(client, conn):
     assert len(rows) == 42
     assert rows[:2] == [("user", "old0"), ("assistant", "re: old0")]
     assert rows[-2:] == [("user", "new"), ("assistant", "re: new")]
+
+
+def test_mid_turn_db_error_hides_details(client, conn):
+    chat = new_chat(conn, uid := user(conn))
+
+    def db_down(_messages, _info):
+        raise psycopg.OperationalError('connection to server at "pooler.example" failed: FATAL: user "secretuser"')
+
+    with study_agent().override(model=FunctionModel(db_down)):
+        r = turn(client, uid, chat, "Q1")
+    assert r.status_code == 502 and r.json() == {"error": "the tutor can't reach its database; try again"}
+
+
+def test_model_auth_error_hides_details(client, conn):
+    chat = new_chat(conn, uid := user(conn))
+
+    def bad_key(_messages, _info):
+        raise ModelHTTPError(401, "gpt", {"message": "Incorrect API key provided: sk-ab***wxyz"})
+
+    with study_agent().override(model=FunctionModel(bad_key)):
+        r = turn(client, uid, chat, "Q1")
+    assert r.status_code == 502 and r.json() == {"error": "the tutor's model is unavailable; try again"}
+    assert chat_rows(conn, chat) == []

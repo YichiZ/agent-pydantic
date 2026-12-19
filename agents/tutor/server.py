@@ -10,18 +10,23 @@ import random
 from contextlib import asynccontextmanager
 from uuid import UUID
 
+import httpx
+import openai
 import psycopg
 from fastapi import FastAPI, Header, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
+from pydantic_ai.exceptions import ModelAPIError, UserError
 
 from agents.tutor import db
 from agents.tutor.agent import Deps, study_agent, turn_failed
 
 NO_SECRET = "TUTOR_SECRET is not set: the server needs the secret the Edge Function sends as X-Tutor-Secret"
 NO_DB = "the tutor can't reach its database; try again"  # fixed: connect errors name the host and user
+NO_MODEL = "the tutor's model is unavailable; try again"  # fixed: auth errors can echo part of the key
+MODEL_ERRORS = (ModelAPIError, UserError, openai.OpenAIError, httpx.HTTPError)
 log = logging.getLogger(__name__)
 
 
@@ -77,5 +82,9 @@ async def turn(body: TurnIn, x_tutor_secret: str = Header("")):
             db.save_history(conn, chat.id, [*chat.history, *result.new_messages()])  # all_messages() is trimmed
     except Exception as e:  # the transaction rolled back: history and grades as before the turn
         log.exception("turn failed for chat %s", body.chat_id)
+        if isinstance(e, psycopg.Error):
+            return _error(502, NO_DB)
+        if isinstance(e, MODEL_ERRORS):
+            return _error(502, NO_MODEL)
         return _error(502, turn_failed(e))
     return {"reply": result.output, "chat_id": str(chat.id)}

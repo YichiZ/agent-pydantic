@@ -144,6 +144,22 @@ Deno.test("turn: Daytona proxy non-JSON error → 503 asleep", async () => {
   assertEquals(await res.json(), { error: "asleep" });
 });
 
+Deno.test("turn: non-JSON 500 (the agent crashed) → 502 bad reply, not asleep", async () => {
+  const { fetch } = fakeFetch({ "/turn": [() => new Response("Internal Server Error", { status: 500 })] });
+  const res = await turn(LOCAL, fetch, "u1", BODY);
+  assertEquals(res.status, 502);
+  assertEquals(await res.json(), { error: "the tutor sent a bad reply" });
+});
+
+for (const status of [404, 502, 503, 504]) {
+  Deno.test(`turn: proxy non-JSON ${status} → 503 asleep`, async () => {
+    const { fetch } = fakeFetch({ "/turn": [() => new Response("<html>no sandbox</html>", { status })] });
+    const res = await turn(LOCAL, fetch, "u1", BODY);
+    assertEquals(res.status, 503);
+    assertEquals(await res.json(), { error: "asleep" });
+  });
+}
+
 Deno.test("turn: agent 401 (wrong TUTOR_SECRET) → 500 misconfigured", async () => {
   const { fetch } = fakeFetch({ "/turn": [json(401, { error: "bad secret" })] });
   const res = await turn(LOCAL, fetch, "u1", BODY);

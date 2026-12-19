@@ -138,7 +138,8 @@ export async function turn(env: Env, fetch: Fetch, userId: string, body: unknown
     return jsonResponse(500, { error: "the tutor is misconfigured" });
   }
   if (!res.ok && typeof error === "string") return jsonResponse(res.status, { error });
-  if (res.ok) return jsonResponse(502, { error: "the tutor sent a bad reply" });
+  // A bare 500 is the agent's own server crashing (it's up, so not asleep); other non-JSON errors are the proxy's.
+  if (res.ok || res.status === 500) return jsonResponse(502, { error: "the tutor sent a bad reply" });
   return jsonResponse(503, { error: ASLEEP });
 }
 
