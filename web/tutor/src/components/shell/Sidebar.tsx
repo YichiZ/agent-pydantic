@@ -64,11 +64,7 @@ export function Sidebar({ page, chatId, email, rail, onToggleRail, onNavigate, s
 
       <nav aria-label="Main" className="flex flex-col gap-0.5">
         {nav(chatPath(chatId), page === 'chats', <MessagesSquare />, 'Chats')}
-        <span aria-disabled="true" title={rail ? 'Learn (coming soon)' : undefined}
-          aria-label={rail ? 'Learn (coming soon)' : undefined}
-          className={cn(ITEM, 'cursor-default text-graphite/70 hover:bg-transparent hover:text-graphite/70', rail && 'justify-center px-0')}>
-          <GraduationCap />{!rail && <span>Learn</span>}<Soon rail={rail} />
-        </span>
+        {nav('/app/learn', page === 'learn', <GraduationCap />, 'Learn')}
         {nav('/app/kb', page === 'kb', <LibraryBig />, 'Knowledge Base')}
         {nav('/app/plan', page === 'plan', <RouteIcon />, 'Plan', true)}
       </nav>

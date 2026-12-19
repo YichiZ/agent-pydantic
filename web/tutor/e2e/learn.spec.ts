@@ -1,0 +1,136 @@
+import { expect, test, type Page } from '@playwright/test'
+import {
+  fakeSupabase, LEARN_DIAGNOSTIC, LEARN_HINT, LEARN_QUESTION, LESSONS, logIn, type LearnPreset,
+} from './fake-supabase'
+
+const box = (page: Page) => page.getByRole('textbox', { name: 'Message' })
+const chapters = (page: Page, group: string) => page.getByRole('region', { name: group })
+const row = (page: Page, name: string | RegExp) => page.getByRole('button', { name })
+const skillMap = (page: Page) => page.getByRole('region', { name: 'Skill map' }).first()
+const actions = (page: Page) => page.getByRole('group', { name: 'Learn actions' })
+
+const LEARNING: LearnPreset = {
+  lesson: 'LLM Fundamentals', phase: 'learning', levels: [3, 2, 1, 0],
+  messages: [['user', "Let's begin."], ['assistant', LEARN_DIAGNOSTIC[0]], ['user', 'A piece of a word.'], ['assistant', LEARN_QUESTION]],
+}
+const MASTERED: LearnPreset = {
+  lesson: 'Introduction', phase: 'mastered', levels: [5, 4, 4, 4],
+  messages: [['user', "Let's begin."], ['assistant', LEARN_DIAGNOSTIC[0]], ['user', 'Tokens.'], ['assistant', 'Mastered. Well argued.']],
+}
+
+async function openLearn(page: Page) {
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Learn' }).click()
+  await expect(page).toHaveURL('/app/learn')
+}
+
+test('Learn lists the chapters by collection with progress, mastered and not-started rows', async ({ page }) => {
+  await fakeSupabase(page, { learnSessions: [LEARNING, MASTERED] })
+  await logIn(page)
+  await openLearn(page)
+  await expect(page.getByRole('heading', { name: 'Learn', level: 1 })).toBeVisible()
+  await expect(chapters(page, 'Hello Interview').getByRole('listitem')).toHaveCount(LESSONS.length)
+  await expect(chapters(page, 'Added by you').getByRole('listitem')).toHaveCount(2)
+  await expect(row(page, 'Introduction, mastered')).toBeVisible()
+  await expect(row(page, 'LLM Fundamentals, 38% to goal')).toBeVisible()  // (3+2+1+0) / (4 × 4)
+  await expect(row(page, 'Tool Use, not started')).toBeVisible()
+  await expect(row(page, '1. Caching, not started')).toContainText('My notes.pdf')
+})
+
+test('start a chapter: goal, Start, a diagnostic question with buttons and a skill map; resumes after a reload', async ({ page }) => {
+  const store = await fakeSupabase(page)
+  await logIn(page)
+  await openLearn(page)
+  await row(page, 'Tool Use, not started').click()
+  await expect(page.getByRole('heading', { name: 'Tool Use' }).first()).toBeVisible()
+  await expect(page.getByRole('radio', { name: /Solid/ })).toBeChecked()
+  await page.getByRole('radio', { name: /Full mastery/ }).check()
+  await page.getByRole('button', { name: 'Start', exact: true }).click()
+
+  await expect(page).toHaveURL(/\/app\/learn\/learn-\d+$/)
+  await expect(page.getByText(LEARN_DIAGNOSTIC[0])).toBeVisible()
+  await expect(actions(page).getByRole('button')).toHaveText(["I don't know", 'Hint', 'Just tell me', ''])
+  await expect(skillMap(page)).toContainText('Diagnostic · 0 answered')
+  await expect(skillMap(page).getByRole('listitem')).toHaveCount(4)
+  await expect(skillMap(page).getByRole('listitem', { name: 'Sampling: not placed yet' })).toBeVisible()
+  expect(store.bodies[0]).toEqual({ chat_id: expect.any(String), text: "Let's begin.", via: 'starter' })
+
+  await box(page).fill('Roughly four characters; you pay per token.')
+  await box(page).press('Enter')
+  await expect(page.getByText(LEARN_DIAGNOSTIC[1])).toBeVisible()
+  await expect(skillMap(page)).toContainText('Diagnostic · 1 answered')
+  await expect(skillMap(page).getByRole('listitem', { name: 'Tokens and context: level 2 of 5, can follow along' })).toBeVisible()
+  await expect(row(page, /^Tool Use, \d+% to goal$/)).toBeVisible()
+
+  await page.reload()
+  await expect(page.getByText(LEARN_DIAGNOSTIC[1])).toBeVisible()
+  await expect(skillMap(page)).toContainText('Diagnostic · 1 answered')
+  await expect(actions(page)).toBeVisible()
+  await expect(row(page, 'Tool Use, 10% to goal')).toHaveAttribute('aria-current', 'true')  // 2 / (4 × 5)
+})
+
+test('Hint once per question, I don\'t know, and Start over back to the Start state', async ({ page }) => {
+  const store = await fakeSupabase(page, { learnSessions: [LEARNING] })
+  await logIn(page)
+  await openLearn(page)
+  await row(page, /^LLM Fundamentals/).click()
+  await expect(page.getByText(LEARN_QUESTION)).toBeVisible()
+  await expect(skillMap(page)).toContainText('Learning')
+  await expect(skillMap(page)).toContainText('38%')
+
+  await actions(page).getByRole('button', { name: 'Hint' }).click()
+  await expect(page.getByText(LEARN_HINT)).toBeVisible()
+  await expect(actions(page).getByRole('button', { name: 'Hint' })).toHaveAttribute('aria-disabled', 'true')
+  await actions(page).getByRole('button', { name: "I don't know" }).click()
+  await expect(page.getByText("I don't know.")).toBeVisible()
+  await expect(actions(page).getByRole('button', { name: 'Hint' })).not.toHaveAttribute('aria-disabled')
+  expect(store.bodies.map((b) => b.button)).toEqual(['hint', 'idk'])
+
+  await actions(page).getByRole('button', { name: 'More Learn actions' }).click()
+  await page.getByRole('menuitem', { name: 'Start over…' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Start over' }).click()
+  await expect(page.getByRole('button', { name: 'Start', exact: true })).toBeVisible()
+  await expect(page.getByText('Goal: Solid (4/5)')).toBeVisible()
+  await expect(page.getByText(LEARN_QUESTION)).toHaveCount(0)
+  await page.getByRole('button', { name: 'Start', exact: true }).click()
+  await expect(page.getByText(LEARN_DIAGNOSTIC[0])).toBeVisible()
+  await expect(skillMap(page)).toContainText('Diagnostic · 0 answered')
+})
+
+test('a mastered chapter: no input, and Review brings it back', async ({ page }) => {
+  await fakeSupabase(page, { learnSessions: [MASTERED] })
+  await logIn(page)
+  await openLearn(page)
+  await row(page, 'Introduction, mastered').click()
+  const note = page.getByRole('status').filter({ hasText: 'Mastered.' })
+  await expect(note).toBeVisible()
+  await expect(box(page)).toHaveCount(0)
+  await expect(skillMap(page)).toContainText('100%')
+
+  await note.getByRole('button', { name: 'Review this chapter' }).click()
+  await expect(page.getByText(LEARN_QUESTION)).toBeVisible()
+  await expect(box(page)).toBeVisible()
+  await expect(note).toHaveCount(0)
+
+})
+
+test('Next chapter from a mastered chapter opens the next one in the list', async ({ page }) => {
+  await fakeSupabase(page, { learnSessions: [MASTERED] })
+  await logIn(page)
+  await openLearn(page)
+  await row(page, 'Introduction, mastered').click()
+  await page.getByRole('button', { name: 'Next chapter' }).click()
+  await expect(page).toHaveURL('/app/learn')
+  await expect(page.getByRole('heading', { name: 'LLM Fundamentals' }).first()).toBeVisible()
+  await expect(page.getByRole('radio', { name: /Solid/ })).toBeChecked()
+})
+
+test('Learn chats are not in the Chats thread list', async ({ page }) => {
+  await fakeSupabase(page, {
+    learnSessions: [LEARNING],
+    chats: [{ id: 'c1', title: 'Caching basics', messages: [['user', 'hi'], ['assistant', 'hello']] }],
+  })
+  await logIn(page)
+  const threads = page.getByRole('navigation', { name: 'Threads' })
+  await expect(threads.getByRole('button', { name: 'Caching basics', exact: true })).toBeVisible()
+  await expect(threads.getByText('LLM Fundamentals')).toHaveCount(0)
+})

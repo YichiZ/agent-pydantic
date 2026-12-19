@@ -1,11 +1,11 @@
 import { CornerDownRight, Lightbulb } from 'lucide-react'
 import { HINT_TEXT, type TurnState } from '@/lib/chats'
-import type { QuizButton, Via } from '@/lib/send'
+import type { QuizButton, TurnButton, Via } from '@/lib/send'
 import { cn } from '@/lib/utils'
 import { FOCUS } from '@/pages/landing/styles'
 
 /** A turn to send: `text` is what the user bubble shows while it's in flight (for a button, what the server writes). */
-export type Outgoing = { text: string; via: Via; button?: QuizButton }
+export type Outgoing = { text: string; via: Via; button?: TurnButton }
 
 const QUIZ_BUTTONS: { id: QuizButton; label: string; text: string }[] = [
   { id: 'idk', label: "I don't know", text: "I don't know." },
@@ -15,12 +15,12 @@ const QUIZ_BUTTONS: { id: QuizButton; label: string; text: string }[] = [
 const MAX_CHIPS = 3
 
 // Quiet pills, a step smaller than the Welcome starters; 40px tall on phones, 32px with a fine pointer's room.
-const PILL = cn('inline-flex min-h-10 max-w-full items-center gap-1.5 rounded-full border border-border bg-white px-3',
+export const PILL = cn('inline-flex min-h-10 max-w-full items-center gap-1.5 rounded-full border border-border bg-white px-3',
   'py-1.5 text-left text-[13px] leading-snug text-ink transition-colors sm:min-h-8 sm:py-1',
   'hover:border-pine/40 hover:bg-accent', FOCUS)
-const QUIET = cn('inline-flex min-h-10 items-center rounded-full px-3 text-[13px] text-graphite underline-offset-4',
+export const QUIET = cn('inline-flex min-h-10 items-center rounded-full px-3 text-[13px] text-graphite underline-offset-4',
   'decoration-border transition-colors hover:text-ink hover:underline sm:min-h-8', FOCUS)
-const ENTER = 'animate-in fade-in-0 duration-300 ease-out'
+export const ENTER = 'animate-in fade-in-0 duration-300 ease-out'
 
 /** What the latest reply offers: follow-up chips, or the quiz buttons while a question is open. */
 export function TurnActions({ state, onSend }: { state: TurnState; onSend: (out: Outgoing) => void }) {

@@ -1,19 +1,25 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { chatTitle, createChat, parseTurnState, type TurnMode } from './chats'
+import { parseLearnView, type LearnView } from './learn'
 import { limitMessage, parseLimit, type LimitHit } from './limits'
 
 export type Via = 'typed' | 'starter' | 'chip' | 'button'
 export type QuizButton = 'idk' | 'hint' | 'end_quiz'
+/** Learn buttons (§5.7): `review` and `just_tell_me`, `harder`, `easier` use a message; `start_over` makes no model call. */
+export type LearnButton = 'idk' | 'hint' | 'just_tell_me' | 'harder' | 'easier' | 'review' | 'start_over'
+export type TurnButton = QuizButton | LearnButton
 /** Exactly one of `text` or `button`: a button sends its id and the server writes the message. */
 export type SendInput = { chatId: string | null; projectId: string; userId: string; via: Via }
-  & ({ text: string; button?: undefined } | { button: QuizButton; text?: undefined })
+  & ({ text: string; button?: undefined } | { button: TurnButton; text?: undefined })
 /** `onCreated`: the first send made a chat (before its reply), so the chat list can show it at once. */
 export type SendDeps = { sb: SupabaseClient; onWaking?: () => void; onCreated?: (chatId: string) => void }
 export type SendResult = {
   chatId: string; reply: string; mode: TurnMode; suggestions: string[]; quizSection: string | null
+  /** Set in a Learn chat only. */
+  learn: LearnView | null
 }
-type TurnBody = { chat_id: string; via: Via; text?: string; button?: QuizButton }
-type TurnReply = { reply: string; mode?: unknown; suggestions?: unknown; quiz_section?: unknown }
+type TurnBody = { chat_id: string; via: Via; text?: string; button?: TurnButton }
+type TurnReply = { reply: string; mode?: unknown; suggestions?: unknown; quiz_section?: unknown; learn?: unknown }
 
 const WAKE_EVERY_MS = 10 * 60 * 1000
 let lastWake = 0
@@ -94,7 +100,7 @@ export async function sendMessage(input: SendInput, deps: SendDeps): Promise<Sen
     const out = await turnWithWake(deps, body)
     // An unknown mode reads as a plain answer, with no chips.
     const { mode = 'answer', suggestions = [], quizSection = null } = parseTurnState(out)
-    return { chatId, reply: out.reply, mode, suggestions, quizSection }
+    return { chatId, reply: out.reply, mode, suggestions, quizSection, learn: parseLearnView(out.learn) }
   } catch (e) {
     throw new SendError((e as Error).message, chatId, e instanceof FunctionFailure ? e.limit : null)
   }

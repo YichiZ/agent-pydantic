@@ -65,6 +65,7 @@ describe('listChats', () => {
     expect(calls).toContainEqual(['schema', 'tutor'])
     expect(calls).toContainEqual(['from', 'chats'])
     expect(calls).toContainEqual(['eq', 'project_id', 'p1'])
+    expect(calls).toContainEqual(['eq', 'kind', 'chat'])
     expect(calls).toContainEqual(['order', 'updated_at', { ascending: false }])
     const select = calls.find((c) => c[0] === 'select')!
     expect(String(select[1])).not.toContain('history')
