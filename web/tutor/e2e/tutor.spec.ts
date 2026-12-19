@@ -5,7 +5,7 @@ import {
 } from './fake-supabase'
 
 const box = (page: Page) => page.getByRole('textbox', { name: 'Message' })
-const sidebar = (page: Page) => page.getByRole('navigation', { name: 'Chats' })
+const sidebar = (page: Page) => page.getByRole('navigation', { name: 'Threads' })
 
 async function ask(page: Page, question: string) {
   await box(page).fill(question)
@@ -36,14 +36,14 @@ test('signed out, /app redirects to /login', async ({ page }) => {
 test('logging in through the form lands on the dashboard', async ({ page }) => {
   await fakeSupabase(page)
   await logIn(page)
-  await expect(page.getByRole('combobox', { name: 'Project' })).toHaveText(PROJECT.name)
+  await expect(page.getByRole('button', { name: `Project: ${PROJECT.name}` })).toBeVisible()
   await expect(page.getByRole('heading', { name: `Ask about ${PROJECT.name}` })).toBeVisible()
 })
 
 test('a new user with no projects lands on their seeded starter project', async ({ page }) => {
   const store = await fakeSupabase(page, { newUser: true })
   await logIn(page)
-  await expect(page.getByRole('combobox', { name: 'Project' })).toHaveText(STARTER_PROJECT.name)
+  await expect(page.getByRole('button', { name: `Project: ${STARTER_PROJECT.name}` })).toBeVisible()
   await expect(page.getByRole('heading', { name: `Ask about ${STARTER_PROJECT.name}` })).toBeVisible()
   await expect(page.getByText('Starter content is temporarily unavailable')).toHaveCount(0)
   expect(store.ensures).toBeGreaterThanOrEqual(1)
@@ -183,18 +183,19 @@ test.describe('phone', () => {
     await logIn(page)
     await expect(page.getByRole('heading', { name: `Ask about ${PROJECT.name}` })).toBeVisible()
     await expect(sidebar(page)).toBeHidden()
-    await page.getByRole('button', { name: 'Chats' }).click()
-    const drawer = page.getByRole('dialog', { name: 'Chats' })
+    await page.getByRole('button', { name: 'Threads' }).click()
+    const drawer = page.getByRole('dialog', { name: 'Threads' })
     await drawer.getByRole('button', { name: 'Caching basics', exact: true }).click()
     await expect(drawer).toBeHidden()
     await expect(page.getByText('hello there')).toBeVisible()
   })
 })
 
-test('log out returns to the landing page', async ({ page }) => {
+test('signing out from Profile returns to the landing page', async ({ page }) => {
   await fakeSupabase(page)
   await logIn(page)
-  await page.getByRole('button', { name: 'Log out' }).click()
+  await page.getByRole('link', { name: /^Profile/ }).click()
+  await page.getByRole('button', { name: 'Sign out' }).click()
   await expect(page).toHaveURL('/')
   await expect(page.getByRole('banner').getByRole('link', { name: 'Log in' })).toBeVisible()
 })

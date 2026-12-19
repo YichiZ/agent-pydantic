@@ -2,9 +2,42 @@ import type { Page, Route } from '@playwright/test'
 import { SUPABASE_URL } from '../playwright.config'
 
 export const USER = { id: 'user-1', email: 'learner@example.com' }
-export const PROJECT = { id: 'proj-1', name: 'System Design' }
+export const PROJECT_PROMPTS = ['How do I design a support agent end to end?', 'When should a cache be write-through?']
+export const PROJECT = {
+  id: 'proj-1', name: 'System Design', template_id: null, starter_prompts: PROJECT_PROMPTS, created_at: '2026-11-01T00:00:00Z',
+}
 /** What `ensure_starter_projects` seeds for a new user. */
-export const STARTER_PROJECT = { id: 'proj-starter', name: 'Agentic system design' }
+export const STARTER_PROMPTS = ['What is the agent loop?', 'How do agents recover from tool errors?']
+export const STARTER_PROJECT = {
+  id: 'proj-starter', name: 'Agentic system design', template_id: 'tmpl-asd', starter_prompts: STARTER_PROMPTS,
+  created_at: '2026-12-01T00:00:00Z',
+}
+const TEMPLATE_PROJECTS: Record<string, { name: string; prompts: string[] }> = {
+  'agentic-system-design': { name: 'Agentic system design', prompts: STARTER_PROMPTS },
+  'ai-engineering': { name: 'AI engineering', prompts: ['What makes a good eval?', 'How does RAG fail?'] },
+}
+
+/** The starter lessons every copy of Agentic system design gets, in course order. */
+export const LESSONS = [
+  'Introduction', 'LLM Fundamentals', 'Agents and Harnesses', 'Tool Use', 'Planning and Reasoning', 'Retrieval',
+  'Memory', 'Multi-Agent Systems', 'Evaluation', 'Guardrails and Safety', 'Deployment and Cost',
+]
+const SOURCE_COLUMNS = 'id,project_id,name,kind,origin,status,byte_size,db_bytes,hidden_at,meta,template_source_id,created_at'
+type Source = {
+  id: string; project_id: string; name: string; kind: 'web' | 'pdf'; origin: string | null; status: string
+  byte_size: number | null; db_bytes: number; hidden_at: string | null
+  meta: { collection: string; sort_order: number; passages: number }; template_source_id: string | null; created_at: string
+}
+function lessons(projectId: string): Source[] {
+  return LESSONS.map((name, i) => ({
+    id: `${projectId}-src-${i + 1}`, project_id: projectId, name, kind: 'web',
+    origin: `https://www.hellointerview.com/learn/agentic/${name.toLowerCase().replace(/\W+/g, '-')}`,
+    status: 'ready', byte_size: null, db_bytes: 0, hidden_at: null,
+    meta: { collection: 'Hello Interview', sort_order: i + 1, passages: 12 + ((i * 7) % 15) },
+    template_source_id: `tmpl-src-${i + 1}`, created_at: '2026-12-01T00:00:00Z',
+  }))
+}
+const MAX_BYTES = 26_214_400
 
 export const WEB_CITE = 'Hello Interview › Support Agent › High-Level Design'
 export const PDF_CITE = 'Interview Handbook › Caching › Write policies, p. 112'
@@ -19,11 +52,12 @@ export const END_QUIZ_REPLY = 'Quiz ended. Ask anything, or start another quiz.'
 
 type TurnState = { mode?: string; suggestions?: string[]; quiz_section?: string | null; hint_used?: boolean }
 type Chat = { id: string; project_id: string; title: string; updated_at: string; turn_state: TurnState }
+type Project = typeof PROJECT | typeof STARTER_PROJECT
 type Msg = { chat_id: string; ord: number; role: 'user' | 'assistant'; text: string }
 type FnReply = { status: number; json: unknown }
 
 export type Options = {
-  chats?: { id: string; title: string; messages?: [Msg['role'], string][] }[]
+  chats?: { id: string; title: string; messages?: [Msg['role'], string][]; turn_state?: TurnState; project_id?: string }[]
   /** Answer for the n-th tutor-turn call (from 1); undefined = success with `reply`. */
   turn?: (n: number) => FnReply | undefined
   reply?: string
@@ -32,6 +66,10 @@ export type Options = {
   quiz?: boolean
   /** A brand-new user: no projects until `ensure_starter_projects` seeds the starter one. */
   newUser?: boolean
+  /** Messages used this month (of 100); at 100 a typed turn gets the 429 limit reply. */
+  messagesUsed?: number
+  /** Template slugs from `my_usage().templates`; by default an existing user also has `ai-engineering` (migrated). */
+  templates?: string[]
 }
 
 const BUTTON_TEXT: Record<string, string> = { idk: "I don't know.", hint: 'Give me a hint.', end_quiz: 'End quiz.' }
@@ -77,11 +115,21 @@ export async function fakeSupabase(page: Page, opts: Options = {}) {
   const chats: Chat[] = []
   const messages: Msg[] = []
   for (const c of opts.chats ?? []) {
-    chats.push({ id: c.id, project_id: PROJECT.id, title: c.title, updated_at: now(), turn_state: {} })
+    chats.push({ id: c.id, project_id: c.project_id ?? PROJECT.id, title: c.title, updated_at: now(), turn_state: c.turn_state ?? {} })
     c.messages?.forEach(([role, text], ord) => messages.push({ chat_id: c.id, ord, role, text }))
   }
-  const projects = opts.newUser ? [] : [PROJECT]
-  const store = { chats, messages, projects, seeded: !opts.newUser, ensures: 0, turns: 0, wakes: 0, bodies: [] as Record<string, unknown>[] }
+  const projects: Project[] = opts.newUser ? [] : [PROJECT]
+  const sources: Source[] = opts.newUser ? [] : lessons(PROJECT.id)
+  const store = {
+    chats, messages, projects, sources, seeded: !opts.newUser, ensures: 0, turns: 0, wakes: 0,
+    bodies: [] as Record<string, unknown>[], messagesUsed: opts.messagesUsed ?? 0,
+  }
+  const usage = () => ({
+    plan: 'free', messages: { used: store.messagesUsed, max: 100, resets_on: '2027-01-01' },
+    projects: { used: 0, max: 2, resets_on: '2027-01-01' },
+    kb_bytes: { used: 0, max: MAX_BYTES }, file_bytes: { used: 0, max: MAX_BYTES },
+    templates: opts.templates ?? (opts.newUser ? ['agentic-system-design'] : ['agentic-system-design', 'ai-engineering']),
+  })
 
   await page.route(`${SUPABASE_URL}/**`, async (route: Route) => {
     const req = route.request()
@@ -102,11 +150,56 @@ export async function fakeSupabase(page: Page, opts: Options = {}) {
       case 'POST /auth/v1/logout':
         return send(204)
       case 'GET /rest/v1/projects':
-        return send(200, projects)
+        return send(200, projects.toSorted((a, b) => a.name.localeCompare(b.name)))
+      case 'PATCH /rest/v1/projects': {
+        const i = projects.findIndex((p) => p.id === eq(url, 'id'))
+        if (i >= 0) projects[i] = { ...projects[i], ...body }
+        return send(204)
+      }
+      case 'DELETE /rest/v1/projects': {
+        const id = eq(url, 'id')
+        const i = projects.findIndex((p) => p.id === id)
+        if (i >= 0) projects.splice(i, 1)
+        for (const list of [chats, sources] as { project_id: string }[][]) {
+          for (let j = list.length - 1; j >= 0; j--) if (list[j].project_id === id) list.splice(j, 1)
+        }
+        return send(204)
+      }
       case 'POST /rest/v1/rpc/ensure_starter_projects':  // idempotent: seeds once
         store.ensures++
-        if (!store.seeded) { store.seeded = true; projects.push(STARTER_PROJECT) }
+        if (!store.seeded) { store.seeded = true; projects.push(STARTER_PROJECT); sources.push(...lessons(STARTER_PROJECT.id)) }
         return send(204)
+      case 'GET /rest/v1/sources': {
+        // Like the real table: only named columns (no select=*).
+        const cols = url.searchParams.get('select') ?? '*'
+        if (cols.split(',').some((c) => !SOURCE_COLUMNS.split(',').includes(c.trim()))) {
+          return send(401, { message: `fake-supabase: sources select=${cols} refused` })
+        }
+        return send(200, sources.filter((x) => x.project_id === eq(url, 'project_id')))
+      }
+      case 'POST /rest/v1/rpc/hide_source': {
+        const row = sources.find((x) => x.id === body.source)
+        if (!row) return send(403, { message: 'not allowed' })
+        row.hidden_at = now()
+        return send(204)
+      }
+      case 'POST /rest/v1/rpc/restore_starter_sources': {
+        const hidden = sources.filter((x) => x.project_id === body.project && x.template_source_id && x.hidden_at)
+        hidden.forEach((x) => { x.hidden_at = null })
+        return send(200, hidden.length)
+      }
+      case 'POST /rest/v1/rpc/start_from_template': {
+        const tpl = TEMPLATE_PROJECTS[body.slug]
+        if (!tpl) return send(403, { message: 'not allowed' })
+        const have = projects.find((p) => p.template_id === `tmpl-${body.slug}`)
+        if (have) return send(200, have.id)
+        const id = `proj-${body.slug}`
+        projects.push({ id, name: tpl.name, template_id: `tmpl-${body.slug}`, starter_prompts: tpl.prompts, created_at: now() })
+        sources.push(...lessons(id))
+        return send(200, id)
+      }
+      case 'POST /rest/v1/rpc/my_usage':
+        return send(200, usage())
       case 'GET /rest/v1/chats':
         if (eq(url, 'id')) {  // getTurnState: one chat's turn_state
           const chat = chats.find((c) => c.id === eq(url, 'id'))
@@ -138,6 +231,9 @@ export async function fakeSupabase(page: Page, opts: Options = {}) {
       case 'POST /functions/v1/tutor-turn': {
         const forced = opts.turn?.(++store.turns)
         if (forced) return send(forced.status, forced.json)
+        if (!body.button && store.messagesUsed >= 100) {
+          return send(429, { error: 'limit', limit: 'messages', used: store.messagesUsed, max: 100, resets_on: '2027-01-01' })
+        }
         store.bodies.push(body)
         const chat = chats.find((c) => c.id === body.chat_id)
         const out = fakeTurn(opts, chat?.turn_state ?? {}, body)
@@ -146,6 +242,7 @@ export async function fakeSupabase(page: Page, opts: Options = {}) {
         messages.push({ chat_id: body.chat_id, ord, role: 'user', text: body.button ? BUTTON_TEXT[body.button] : body.text },
           { chat_id: body.chat_id, ord: ord + 1, role: 'assistant', text: out.reply })
         if (chat) Object.assign(chat, { updated_at: now(), turn_state: out.state })
+        if (!body.button) store.messagesUsed++
         const { mode = 'answer', suggestions = [], quiz_section = null } = out.state
         return send(200, { reply: out.reply, chat_id: body.chat_id, mode, suggestions, quiz_section })
       }

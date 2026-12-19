@@ -4,20 +4,20 @@
 -- only port 443. Run by `tutor migrate` in one transaction, so a function never exists without the REVOKE.
 --
 -- SECURITY DEFINER: they run as their owner (the migrating role), so tutor_agent has no table grants at all. Each
--- chat or attempt function takes the user's id (`uid`) and filters on it. The browser may call only
--- ensure_starter_projects, which takes the user from the JWT (auth.uid()), never an argument.
+-- chat or attempt function takes the user's id (`uid`) and filters on it. The browser's functions (bottom) take the
+-- user from the JWT (auth.uid()), never an argument.
 -- Searchable sources: status 'ready' and not hidden, and only their current version of chunks (§4.3).
 -- search_path ends in pg_temp so a session's temp tables can't shadow ours (Postgres docs, SECURITY DEFINER).
 -- Parameter names are the REST API's argument names. In a SQL function a column wins over a parameter of the same
 -- name, so parameters are named unlike any column, or written function.parameter where they share one.
 
--- Every run drops and recreates them (and retired ones: search, load_chat, bump_turns), so a changed signature or return type
--- just works. All in migrate's transaction: callers see the old set until it commits.
+-- Every run drops every function in the schema and recreates the ones below, so a changed signature or return type
+-- just works and a retired one goes away. No list to keep in step: parallel branches each add functions without
+-- touching shared lines. Trigger functions are left alone (nothing here makes one). All in migrate's transaction:
+-- callers see the old set until it commits.
 DO $$ DECLARE f regprocedure; BEGIN
-  FOR f IN SELECT oid::regprocedure FROM pg_proc WHERE pronamespace = 'tutor'::regnamespace AND proname = ANY (
-    '{catalog,search_candidates,mastery,quiz_material,section_ref,record_attempt,claim_chat,release_chat,
-      append_history,begin_turn,finish_turn,bump_turns,search,load_chat,copy_template,ensure_starter_projects,
-      touch_activity,capacity_paused}'::text[]) LOOP
+  FOR f IN SELECT oid::regprocedure FROM pg_proc
+           WHERE pronamespace = 'tutor'::regnamespace AND prokind = 'f' AND prorettype <> 'trigger'::regtype LOOP
     EXECUTE format('DROP FUNCTION %s', f);
   END LOOP;
 END $$;
@@ -156,13 +156,21 @@ $$;
 
 -- {"id", "today"}: logs a pending turn and returns today's (UTC) site-wide count of turns that reached or are reaching
 -- the model (pending, ok or failed; end_quiz never does), this one included. The server settles it with finish_turn.
+-- `counts`: the turn uses the user's monthly message allowance (everything but the free buttons); at the limit it
+-- returns use_allowance's {"error": "limit", ...} instead and nothing reaches the model.
 -- ponytail: concurrent turns can each see the other as uncounted and overshoot the cap by a few; it is a backstop.
-CREATE FUNCTION tutor.begin_turn(uid uuid, chat uuid, turn_meta jsonb) RETURNS jsonb
+CREATE FUNCTION tutor.begin_turn(uid uuid, chat uuid, turn_meta jsonb, counts boolean DEFAULT false) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = tutor, extensions, public, pg_temp AS $$
-DECLARE new_id bigint; n int;
+DECLARE new_id bigint; n int; taken jsonb;
 BEGIN
-  INSERT INTO activity_log (user_id, kind, outcome, chat_id, meta) VALUES (uid, 'turn', 'pending', chat, turn_meta)
-  RETURNING id INTO new_id;
+  IF counts THEN
+    taken := use_allowance(uid, 'turn', chat, turn_meta);
+    IF taken ? 'error' THEN RETURN taken; END IF;
+    new_id := (taken->>'id')::bigint;
+  ELSE
+    INSERT INTO activity_log (user_id, kind, outcome, chat_id, meta) VALUES (uid, 'turn', 'pending', chat, turn_meta)
+    RETURNING id INTO new_id;
+  END IF;
   SELECT count(*) INTO n FROM activity_log a
   WHERE a.kind = 'turn' AND a.outcome IN ('pending', 'ok', 'failed')
     AND a.meta->>'button' IS DISTINCT FROM 'end_quiz' AND a.created_at >= date_trunc('day', now(), 'UTC');
@@ -175,6 +183,50 @@ CREATE FUNCTION tutor.finish_turn(turn bigint, result text, turn_meta jsonb) RET
 LANGUAGE sql SECURITY DEFINER SET search_path = tutor, extensions, public, pg_temp AS $$
   UPDATE activity_log a SET outcome = result, meta = a.meta || turn_meta WHERE a.id = turn AND a.outcome = 'pending'
 $$;
+
+-- --- Monthly allowances (§4.5.1) ---
+
+-- The plan's value for one of the four user limits: messages and projects a month, kb_bytes and file_bytes in total.
+-- NULL for an unknown plan or name. Internal.
+CREATE FUNCTION tutor.limit_value(plan text, what text) RETURNS bigint
+LANGUAGE sql IMMUTABLE SECURITY DEFINER SET search_path = tutor, extensions, public, pg_temp AS $$
+  SELECT CASE WHEN plan = 'free' THEN
+    CASE what WHEN 'messages' THEN 100 WHEN 'projects' THEN 2
+              WHEN 'kb_bytes' THEN 25 * 1024 * 1024 WHEN 'file_bytes' THEN 25 * 1024 * 1024 END
+  END::bigint
+$$;
+
+-- {"limit", "used", "max", "resets_on"} of the user's monthly allowance for activity kind 'turn' (limit "messages")
+-- or 'project' ("projects"): this month's (UTC) counted rows that are pending or ok. Internal.
+-- ponytail: every user is on the free plan; read raw_app_meta_data->>'plan' when premium exists (§10).
+CREATE FUNCTION tutor.allowance(uid uuid, what text) RETURNS jsonb
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = tutor, extensions, public, pg_temp AS $$
+  SELECT jsonb_build_object('limit', l.name,
+    'used', (SELECT count(*) FROM activity_log a
+             WHERE a.user_id = uid AND a.kind = what AND a.counted AND a.outcome IN ('pending', 'ok')
+               AND a.created_at >= date_trunc('month', now(), 'UTC')),
+    'max', limit_value('free', l.name),
+    'resets_on', to_char(date_trunc('month', now() AT TIME ZONE 'UTC') + interval '1 month', 'YYYY-MM-DD'))
+  FROM (SELECT CASE what WHEN 'turn' THEN 'messages' WHEN 'project' THEN 'projects' END AS name) l
+$$;
+
+-- {"id"} of a new counted, pending row of this kind ('turn' or 'project') when the user has allowance left, else
+-- {"error": "limit", "limit", "used", "max", "resets_on"} (the 429 body) and a row with outcome 'limit', not counted.
+-- Under the per-user lock, so parallel requests can't both take the last unit. Settled with finish_turn. Internal.
+CREATE FUNCTION tutor.use_allowance(uid uuid, what text, chat uuid, turn_meta jsonb) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = tutor, extensions, public, pg_temp AS $$
+DECLARE left_ jsonb; new_id bigint;
+BEGIN
+  PERFORM pg_advisory_xact_lock(hashtextextended(uid::text, 0));
+  left_ := allowance(uid, what);
+  IF (left_->>'used')::bigint >= (left_->>'max')::bigint THEN
+    INSERT INTO activity_log (user_id, kind, outcome, chat_id, meta) VALUES (uid, what, 'limit', chat, turn_meta);
+    RETURN jsonb_build_object('error', 'limit') || left_;
+  END IF;
+  INSERT INTO activity_log (user_id, kind, counted, outcome, chat_id, meta)
+  VALUES (uid, what, true, 'pending', chat, turn_meta) RETURNING id INTO new_id;
+  RETURN jsonb_build_object('id', new_id);
+END $$;
 
 -- --- Starter projects (§4.6) ---
 
@@ -191,7 +243,10 @@ BEGIN
   SELECT uid, p.name, p.id, p.starter_prompts FROM projects p WHERE p.id = tmpl RETURNING id INTO copied;
   WITH copies AS (
     INSERT INTO sources (project_id, name, kind, origin, template_source_id, status, meta)
-    SELECT copied, s.name, s.kind, s.origin, s.id, 'ready', s.meta FROM sources s
+    SELECT copied, s.name, s.kind, s.origin, s.id, 'ready',
+           s.meta || jsonb_build_object('passages', (SELECT count(*) FROM chunks c
+                                                     WHERE c.source_id = s.id AND c.version = s.version))
+    FROM sources s
     WHERE s.project_id = tmpl AND s.status = 'ready' AND s.hidden_at IS NULL
     RETURNING id, template_source_id
   )
@@ -234,6 +289,76 @@ BEGIN
   PERFORM copy_template(uid, 'agentic-system-design');
 END $$;
 
+-- The template slugs the user may Start from: Agentic System Design for everyone, AI Engineering for legacy users
+-- (those migrated in step 2, marked by a 'legacy' row). Internal.
+CREATE FUNCTION tutor.allowed_templates(uid uuid) RETURNS text[]
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = tutor, extensions, public, pg_temp AS $$
+  SELECT CASE WHEN EXISTS (SELECT FROM activity_log a WHERE a.user_id = uid AND a.kind = 'legacy')
+    THEN '{agentic-system-design,ai-engineering}'::text[] ELSE '{agentic-system-design}'::text[] END
+$$;
+
+-- --- The browser's functions: the caller is auth.uid() ---
+
+-- The id of the caller's copy of the template: the one they have, else a new copy (Start from …). Doesn't use the
+-- monthly project allowance. Raises for a template they may not start from, and while capacity is paused.
+CREATE FUNCTION tutor.start_from_template(slug text) RETURNS uuid
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = tutor, extensions, public, pg_temp AS $$
+DECLARE uid uuid := auth.uid(); existing uuid;
+BEGIN
+  IF uid IS NULL THEN RAISE EXCEPTION 'unauthenticated'; END IF;
+  IF NOT coalesce(slug = ANY (allowed_templates(uid)), false) THEN
+    RAISE EXCEPTION 'you can''t start from %', slug USING ERRCODE = 'insufficient_privilege';
+  END IF;
+  PERFORM pg_advisory_xact_lock(hashtextextended(uid::text, 0));  -- one copy, even from parallel clicks
+  SELECT p.id INTO existing FROM projects p JOIN projects t ON t.id = p.template_id
+  WHERE p.user_id = uid AND t.template_slug = slug ORDER BY p.created_at LIMIT 1;
+  IF existing IS NOT NULL THEN RETURN existing; END IF;
+  IF capacity_paused() THEN RAISE EXCEPTION 'Starter content is temporarily unavailable'; END IF;
+  RETURN copy_template(uid, slug);
+END $$;
+
+-- Nothing: hides one of the caller's starter rows (Knowledge Base "Hide"); its passages and quiz history stay, and
+-- restore_starter_sources brings it back. Anything else (a user's own source, someone else's row) raises.
+CREATE FUNCTION tutor.hide_source(source uuid) RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = tutor, extensions, public, pg_temp AS $$
+BEGIN
+  UPDATE sources s SET hidden_at = coalesce(s.hidden_at, now()) FROM projects p
+  WHERE s.id = source AND p.id = s.project_id AND p.user_id = auth.uid() AND s.template_source_id IS NOT NULL;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'not one of your starter sources' USING ERRCODE = 'insufficient_privilege';
+  END IF;
+END $$;
+
+-- How many of the caller's hidden starter rows in the project it showed again (0 for someone else's project).
+CREATE FUNCTION tutor.restore_starter_sources(project uuid) RETURNS int
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = tutor, extensions, public, pg_temp AS $$
+DECLARE uid uuid := auth.uid(); n int;
+BEGIN
+  IF uid IS NULL THEN RAISE EXCEPTION 'unauthenticated'; END IF;
+  UPDATE sources s SET hidden_at = NULL FROM projects p
+  WHERE s.project_id = project AND p.id = s.project_id AND p.user_id = uid
+    AND s.template_source_id IS NOT NULL AND s.hidden_at IS NOT NULL;
+  GET DIAGNOSTICS n = ROW_COUNT;
+  RETURN n;
+END $$;
+
+-- The caller's plan, allowances, space and Start from … choices (Profile, chat input, Knowledge Base header):
+-- {"plan", "messages": {used, max, resets_on}, "projects": {…}, "kb_bytes": {used, max}, "file_bytes": {used, max},
+--  "templates": [slug]}. Space counts the caller's own sources, not starter rows.
+CREATE FUNCTION tutor.my_usage() RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = tutor, extensions, public, pg_temp AS $$
+DECLARE uid uuid := auth.uid(); kb bigint; files bigint;
+BEGIN
+  IF uid IS NULL THEN RAISE EXCEPTION 'unauthenticated'; END IF;
+  SELECT coalesce(sum(s.db_bytes), 0), coalesce(sum(s.byte_size), 0) INTO kb, files
+  FROM sources s JOIN projects p ON p.id = s.project_id WHERE p.user_id = uid AND s.template_source_id IS NULL;
+  RETURN jsonb_build_object('plan', 'free',
+    'messages', allowance(uid, 'turn') - 'limit', 'projects', allowance(uid, 'project') - 'limit',
+    'kb_bytes', jsonb_build_object('used', kb, 'max', limit_value('free', 'kb_bytes')),
+    'file_bytes', jsonb_build_object('used', files, 'max', limit_value('free', 'file_bytes')),
+    'templates', to_jsonb(allowed_templates(uid)));
+END $$;
+
 -- Least privilege: Postgres grants EXECUTE to PUBLIC by default, and the browser's roles (anon, authenticated) can
 -- reach schema tutor; a SECURITY DEFINER function they could call would read anyone's chats. Only tutor_agent (the
 -- server's JWT role, switched to by PostgREST's `authenticator`) may execute them.
@@ -252,8 +377,21 @@ END $$;
 -- ponytail: until then it has PUBLIC's EXECUTE. Postgres can't revoke that default for one schema (per-schema
 -- default privileges only add), only database-wide for the creating role, which would reach other agents' functions.
 REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA tutor FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION tutor.catalog, tutor.search_candidates, tutor.mastery, tutor.quiz_material,
-  tutor.section_ref, tutor.record_attempt, tutor.claim_chat, tutor.release_chat, tutor.append_history,
-  tutor.begin_turn, tutor.finish_turn TO tutor_agent;
--- The browser's only function. copy_template, touch_activity and capacity_paused are internal: no one's.
+GRANT EXECUTE ON FUNCTION tutor.catalog TO tutor_agent;
+GRANT EXECUTE ON FUNCTION tutor.search_candidates TO tutor_agent;
+GRANT EXECUTE ON FUNCTION tutor.mastery TO tutor_agent;
+GRANT EXECUTE ON FUNCTION tutor.quiz_material TO tutor_agent;
+GRANT EXECUTE ON FUNCTION tutor.section_ref TO tutor_agent;
+GRANT EXECUTE ON FUNCTION tutor.record_attempt TO tutor_agent;
+GRANT EXECUTE ON FUNCTION tutor.claim_chat TO tutor_agent;
+GRANT EXECUTE ON FUNCTION tutor.release_chat TO tutor_agent;
+GRANT EXECUTE ON FUNCTION tutor.append_history TO tutor_agent;
+GRANT EXECUTE ON FUNCTION tutor.begin_turn TO tutor_agent;
+GRANT EXECUTE ON FUNCTION tutor.finish_turn TO tutor_agent;
+-- The browser's functions, one line each. copy_template, touch_activity, capacity_paused, limit_value, allowance, use_allowance and
+-- allowed_templates are internal: no one's.
 GRANT EXECUTE ON FUNCTION tutor.ensure_starter_projects TO authenticated;
+GRANT EXECUTE ON FUNCTION tutor.start_from_template TO authenticated;
+GRANT EXECUTE ON FUNCTION tutor.hide_source TO authenticated;
+GRANT EXECUTE ON FUNCTION tutor.restore_starter_sources TO authenticated;
+GRANT EXECUTE ON FUNCTION tutor.my_usage TO authenticated;

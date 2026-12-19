@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Session, SupabaseClient } from '@supabase/supabase-js'
 
@@ -8,19 +8,28 @@ vi.mock('@/lib/chats', async (load) => ({
   ensureStarterProjects: vi.fn(),
   listProjects: vi.fn(),
 }))
+vi.mock('@/lib/projects', async (load) => ({
+  ...await load<typeof import('@/lib/projects')>(),
+  myUsage: vi.fn().mockRejectedValue(new Error('no usage in tests')),
+}))
 vi.mock('@/components/ChatPane', () => ({ ChatPane: ({ projectName }: { projectName?: string }) => <h2>Ask about {projectName}</h2> }))
-vi.mock('@/components/ChatList', () => ({ ChatList: () => null }))
+vi.mock('@/lib/chat-state', () => ({
+  useChatState: () => ({ chatId: null, select: () => {}, chats: [], active: null, refresh: async () => {}, error: '' }),
+}))
 
-import { Dashboard } from './Dashboard'
+import { Shell as Dashboard } from './Shell'
 import { ensureStarterProjects, listProjects } from '@/lib/chats'
+import type { Usage } from '@/lib/limits'
+import { myUsage } from '@/lib/projects'
 
 const sb = {} as SupabaseClient
 const session = { user: { id: 'u', email: 'a@b.co' } } as Session
 const SEEDED = { id: 'p1', name: 'Agentic system design' }
 
 afterEach(() => { cleanup(); vi.unstubAllEnvs(); vi.restoreAllMocks(); localStorage.clear() })
+vi.spyOn(console, 'warn').mockImplementation(() => {})
 
-describe('Dashboard starter projects', () => {
+describe('Shell starter projects', () => {
   it('seeds before listing, so a new user lands on their seeded project', async () => {
     const order: string[] = []
     let seeded = false
@@ -63,5 +72,56 @@ describe('Dashboard starter projects', () => {
     render(<Dashboard sb={sb} session={session} />)
     expect(await screen.findByText('Starter content is temporarily unavailable. Try again later.')).toBeTruthy()
     await waitFor(() => expect(screen.queryByRole('link', { name: 'Contact the founder' })).toBeNull())
+  })
+})
+
+describe('Shell limits notice', () => {
+  const usage = (templates: string[]): Usage => ({
+    plan: 'free', messages: { used: 0, max: 100, resets_on: '2027-01-01' }, projects: { used: 0, max: 2, resets_on: '2027-01-01' },
+    kb_bytes: { used: 0, max: 1 }, file_bytes: { used: 0, max: 1 }, templates,
+  })
+  const EXISTING = usage(['agentic-system-design', 'ai-engineering'])
+  const notice = () => screen.queryByRole('region', { name: "What's new" })
+
+  async function load(u: Usage) {
+    vi.mocked(ensureStarterProjects).mockResolvedValue(undefined)
+    vi.mocked(listProjects).mockResolvedValue([SEEDED])
+    vi.mocked(myUsage).mockResolvedValue(u)
+    const view = render(<Dashboard sb={sb} session={session} />)
+    await screen.findByRole('heading', { name: 'Ask about Agentic system design' })
+    await waitFor(() => expect(myUsage).toHaveBeenCalled())
+    return view
+  }
+
+  it('shows an existing user the new limits and the 45-day rule', async () => {
+    await load(EXISTING)
+    const region = await screen.findByRole('region', { name: "What's new" })
+    expect(region.textContent).toContain('Each account gets 100 messages a month (quiz buttons are free)')
+    expect(region.textContent).toContain('Accounts with no activity for 45 days are deleted, after an email warning a week before.')
+  })
+
+  it('never shows a new user the notice', async () => {
+    await load(usage(['agentic-system-design']))
+    await new Promise((r) => setTimeout(r, 20))
+    expect(notice()).toBeNull()
+  })
+
+  it('Got it hides it, and it stays hidden on reload', async () => {
+    const view = await load(EXISTING)
+    fireEvent.click(await screen.findByRole('button', { name: 'Got it' }))
+    expect(notice()).toBeNull()
+    expect(localStorage.getItem('tutor.notice.limits-v1')).toBe('1')
+    view.unmount()
+    await load(EXISTING)
+    await new Promise((r) => setTimeout(r, 20))
+    expect(notice()).toBeNull()
+  })
+
+  it('See your usage opens the profile and dismisses it', async () => {
+    await load(EXISTING)
+    fireEvent.click(await screen.findByRole('link', { name: 'See your usage' }))
+    expect(window.location.pathname).toBe('/app/profile')
+    expect(notice()).toBeNull()
+    expect(localStorage.getItem('tutor.notice.limits-v1')).toBe('1')
   })
 })

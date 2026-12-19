@@ -1,5 +1,5 @@
 import { CornerDownRight, Lightbulb } from 'lucide-react'
-import type { TurnState } from '@/lib/chats'
+import { HINT_TEXT, type TurnState } from '@/lib/chats'
 import type { QuizButton, Via } from '@/lib/send'
 import { cn } from '@/lib/utils'
 import { FOCUS } from '@/pages/landing/styles'
@@ -9,7 +9,7 @@ export type Outgoing = { text: string; via: Via; button?: QuizButton }
 
 const QUIZ_BUTTONS: { id: QuizButton; label: string; text: string }[] = [
   { id: 'idk', label: "I don't know", text: "I don't know." },
-  { id: 'hint', label: 'Hint', text: 'Give me a hint.' },
+  { id: 'hint', label: 'Hint', text: HINT_TEXT },
   { id: 'end_quiz', label: 'End quiz', text: 'End quiz.' },
 ]
 const MAX_CHIPS = 3

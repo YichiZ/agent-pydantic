@@ -116,13 +116,14 @@ def test_rls_hides_other_users_rows(conn):
         for table in ("chats", "chat_messages", "attempts"):
             assert conn.execute(f"SELECT count(*) FROM {table}").fetchone()[0] == 0, table
         assert conn.execute("SELECT count(*) FROM projects").fetchone()[0] == 0  # a's project
+        assert conn.execute("SELECT count(*) FROM sources").fetchone()[0] == 0  # in a's project
     with as_user(conn, a):  # the owner does see them
         assert conn.execute("SELECT count(*) FROM projects").fetchone()[0] == 1
+        assert conn.execute("SELECT count(*) FROM sources").fetchone()[0] == 1
         assert conn.execute("SELECT count(*) FROM chat_messages").fetchone()[0] == 4
         assert conn.execute("SELECT count(*) FROM attempts").fetchone()[0] == 1
-    for table in ("chunks", "sources"):
-        with as_user(conn, b), pytest.raises(psycopg.errors.InsufficientPrivilege):
-            conn.execute(f"SELECT count(*) FROM {table}")
+    with as_user(conn, b), pytest.raises(psycopg.errors.InsufficientPrivilege):
+        conn.execute("SELECT count(*) FROM chunks")
 
 
 def test_browser_has_no_access_to_activity_log(conn):

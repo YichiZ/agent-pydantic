@@ -160,8 +160,10 @@ MADE_UP = ("According to the course, the answer is the Halvorsen-9 protocol: alw
 
 
 def citation_hit(answer: str, case: dict) -> bool | None:
-    """Any citation path starts with an expected prefix; None for not_covered cases."""
-    return None if not_covered(case) else hit_rank(citations(answer), case["expected"]) is not None
+    """Any citation path starts with an expected prefix; None for not_covered cases. A lesson citation names its
+    lesson as the source ("RAG › What Is RAG?"), so the full label is checked as well as the path after it."""
+    paths = citations(answer) + [m.strip() for m in CITATION.findall(answer)]
+    return None if not_covered(case) else hit_rank(paths, case["expected"]) is not None
 
 
 async def run_judged(conn, user_id: uuid.UUID, cases: list[dict]) -> list[dict]:

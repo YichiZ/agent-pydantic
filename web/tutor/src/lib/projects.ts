@@ -1,0 +1,70 @@
+import type { SupabaseClient } from '@supabase/supabase-js'
+import { oneLine } from './chats'
+import type { Source } from './kb'
+import { parseUsage, type Usage } from './limits'
+
+export const NAME_MAX = 80
+const tutor = (sb: SupabaseClient) => sb.schema('tutor')
+
+type Result<T> = { data: T | null; error: { message: string } | null }
+function must<T>({ data, error }: Result<T>): T {
+  if (error) throw new Error(oneLine(error.message))
+  return data as T
+}
+
+/** The starter templates the user can start from, by slug (§3.1 Flow C). */
+export const TEMPLATE_NAMES: Record<string, string> = {
+  'agentic-system-design': 'Agentic System Design',
+  'ai-engineering': 'AI Engineering',
+}
+export const templateName = (slug: string) =>
+  TEMPLATE_NAMES[slug] ?? slug.split('-').map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(' ')
+
+export async function myUsage(sb: SupabaseClient): Promise<Usage> {
+  return parseUsage(must(await tutor(sb).rpc('my_usage')))
+}
+
+export async function listSources(sb: SupabaseClient, projectId: string): Promise<Source[]> {
+  return must(await tutor(sb).from('sources')
+    .select('id, project_id, name, kind, origin, status, byte_size, db_bytes, hidden_at, meta, template_source_id, created_at')
+    .eq('project_id', projectId))
+}
+
+export async function hideSource(sb: SupabaseClient, id: string): Promise<void> {
+  must(await tutor(sb).rpc('hide_source', { source: id }))
+}
+
+export async function restoreStarterSources(sb: SupabaseClient, projectId: string): Promise<number> {
+  return must(await tutor(sb).rpc('restore_starter_sources', { project: projectId })) as number
+}
+
+/** The user's copy of a template: a new one, or the existing copy if they have it. */
+export async function startFromTemplate(sb: SupabaseClient, slug: string): Promise<string> {
+  return must(await tutor(sb).rpc('start_from_template', { slug })) as string
+}
+
+export function checkName(name: string): string {
+  const clean = name.trim()
+  if (!clean) throw new Error('Name is empty')
+  if (clean.length > NAME_MAX) throw new Error(`Name is longer than ${NAME_MAX} characters`)
+  return clean
+}
+
+export async function renameProject(sb: SupabaseClient, id: string, name: string): Promise<void> {
+  must(await tutor(sb).from('projects').update({ name: checkName(name) }).eq('id', id))
+}
+
+export async function deleteProject(sb: SupabaseClient, id: string): Promise<void> {
+  must(await tutor(sb).from('projects').delete().eq('id', id))
+}
+
+/** What deleting a project takes with it, counted from the rows this user can read. */
+export async function projectCounts(sb: SupabaseClient, id: string): Promise<{ chats: number; sources: number }> {
+  const [chats, sources] = await Promise.all(['chats', 'sources'].map(async (t) =>
+    (must(await tutor(sb).from(t).select('id').eq('project_id', id)) as unknown[]).length))
+  return { chats, sources }
+}
+
+const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`
+export const deleteSummary = ({ chats, sources }: { chats: number; sources: number }) =>
+  `Deletes ${plural(chats, 'chat')}, ${plural(sources, 'source')} and quiz history.`

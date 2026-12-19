@@ -39,8 +39,8 @@ CREATE TABLE IF NOT EXISTS sources (id uuid PRIMARY KEY DEFAULT gen_random_uuid(
   byte_size bigint NOT NULL DEFAULT 0, db_bytes bigint NOT NULL DEFAULT 0,
   version int NOT NULL DEFAULT 1,  -- which chunks search uses
   job_started_at timestamptz, hidden_at timestamptz,
-  meta jsonb NOT NULL DEFAULT '{}',  -- {collection, sort_order, ...}
-  ingested_at timestamptz NOT NULL DEFAULT now());
+  meta jsonb NOT NULL DEFAULT '{}',  -- {collection, sort_order, passages (chunks of the current version), ...}
+  ingested_at timestamptz NOT NULL DEFAULT now(), created_at timestamptz NOT NULL DEFAULT now());
 CREATE UNIQUE INDEX IF NOT EXISTS sources_project_name ON sources (project_id, lower(name));
 CREATE TABLE IF NOT EXISTS chunks (id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   source_id uuid NOT NULL REFERENCES sources ON DELETE CASCADE, version int NOT NULL DEFAULT 1, ord int NOT NULL,
@@ -67,11 +67,11 @@ CREATE TABLE IF NOT EXISTS attempts (id uuid PRIMARY KEY DEFAULT gen_random_uuid
   source_id uuid NOT NULL REFERENCES sources ON DELETE CASCADE, section_key text NOT NULL, section_path text NOT NULL,
   asked_at timestamptz NOT NULL DEFAULT clock_timestamp(), question text NOT NULL, user_answer text NOT NULL,
   score smallint NOT NULL CHECK (score BETWEEN 0 AND 2), feedback text NOT NULL);
--- One row per turn (later also project creation, visit, seeding or deletion request): the site-wide daily cap counts
--- today's 'turn' rows. user_id has no foreign key, so rows survive account deletion; they hold no content. Browser has
+-- One row per turn (later also project creation), visit, seeding, legacy mark (may Start from AI Engineering) or
+-- deletion request: the site-wide daily cap counts today's 'turn' rows, the monthly allowances this month's counted ones. user_id has no foreign key, so rows survive account deletion; they hold no content. Browser has
 -- no access.
 CREATE TABLE IF NOT EXISTS activity_log (id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, user_id uuid NOT NULL,
-  kind text NOT NULL CHECK (kind IN ('turn', 'project', 'visit', 'seed', 'delete_request')),
+  kind text NOT NULL CHECK (kind IN ('turn', 'project', 'visit', 'seed', 'delete_request', 'legacy')),
   counted boolean NOT NULL DEFAULT false,  -- uses a monthly allowance
   outcome text NOT NULL DEFAULT 'ok' CHECK (outcome IN ('pending', 'ok', 'failed', 'limit')),
   chat_id uuid, created_at timestamptz NOT NULL DEFAULT now(),
@@ -121,6 +121,20 @@ DO $$ BEGIN
     ALTER TABLE chats ADD CONSTRAINT chats_learn CHECK ((kind = 'learn') = (learn_source_id IS NOT NULL));
   END IF;
 END $$;
+-- Step 3: the browser lists sources by when they were added (ingested_at moves on a re-ingest); the legacy mark.
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT FROM pg_attribute WHERE attrelid = 'sources'::regclass AND attname = 'created_at'
+                 AND NOT attisdropped) THEN
+    ALTER TABLE sources ADD COLUMN created_at timestamptz NOT NULL DEFAULT now();
+    UPDATE sources SET created_at = ingested_at;
+  END IF;
+  IF NOT EXISTS (SELECT FROM pg_constraint WHERE conname = 'activity_log_kind_check'
+                 AND conrelid = 'activity_log'::regclass AND pg_get_constraintdef(oid) LIKE '%legacy%') THEN
+    ALTER TABLE activity_log DROP CONSTRAINT IF EXISTS activity_log_kind_check,
+      ADD CONSTRAINT activity_log_kind_check
+        CHECK (kind IN ('turn', 'project', 'visit', 'seed', 'delete_request', 'legacy'));
+  END IF;
+END $$;
 -- The browser's transcript: user prompts and assistant text from ModelMessagesTypeAdapter JSON, in order.
 -- security_invoker, so the caller's RLS on chats applies.
 CREATE OR REPLACE VIEW chat_messages WITH (security_invoker = true) AS
@@ -145,6 +159,13 @@ ALTER TABLE chats ENABLE ROW LEVEL SECURITY;
 ALTER TABLE attempts ENABLE ROW LEVEL SECURITY;
 ALTER TABLE activity_log ENABLE ROW LEVEL SECURITY;
 GRANT SELECT ON chat_messages TO authenticated;
+-- Sources of own projects, read-only (uploads come in step 5); version, job lease and ingested_at stay the server's.
+-- Column grants: the browser must name its columns (PostgREST select=* is refused).
+GRANT SELECT (id, project_id, name, kind, origin, status, byte_size, db_bytes, hidden_at, meta, template_source_id,
+              created_at) ON sources TO authenticated;
+DROP POLICY IF EXISTS sources_select ON sources;
+CREATE POLICY sources_select ON sources FOR SELECT TO authenticated
+  USING (EXISTS (SELECT FROM projects p WHERE p.id = sources.project_id AND p.user_id = auth.uid()));
 -- Own projects only; templates (no owner) never show. No INSERT: projects come from the starter functions (and later
 -- create_project), which check allowances.
 GRANT SELECT, DELETE, UPDATE (name) ON projects TO authenticated;
@@ -248,6 +269,31 @@ BEGIN
 END $$;
 """
 
+# Step 3's backfills, run by migrate after DATA_MIGRATION (the legacy step reads the copies it made), every time; each
+# statement is guarded so a re-run changes nothing.
+STARTER_DATA = """
+-- meta.passages: the chunk count of each source's current version (copy_template and ingest keep it after this).
+UPDATE sources s SET meta = s.meta || jsonb_build_object('passages', n.passages)
+FROM (SELECT s2.id, (SELECT count(*) FROM chunks c WHERE c.source_id = s2.id AND c.version = s2.version) AS passages
+      FROM sources s2) n
+WHERE n.id = s.id AND s.meta->'passages' IS DISTINCT FROM to_jsonb(n.passages);
+-- Project starter prompts (§3.6.1), on the templates and every copy of them that has none.
+UPDATE projects p SET starter_prompts = x.prompts
+FROM (VALUES ('agentic-system-design', '["Walk me through the delivery framework",
+                "How should an agent recover from a failing tool?"]'::jsonb),
+             ('ai-engineering', '["When should I fine-tune instead of prompting?",
+                "How do I evaluate open-ended model outputs?"]'::jsonb)) x(slug, prompts)
+WHERE p.template_slug = x.slug AND p.starter_prompts = '[]';
+UPDATE projects p SET starter_prompts = t.starter_prompts FROM projects t
+WHERE p.template_id = t.id AND p.starter_prompts = '[]' AND t.starter_prompts <> '[]';
+-- Legacy users (may Start from AI Engineering, §3.1 Flow C): whoever owns a copy of it, which only step 2's data
+-- migration made; one row each.
+INSERT INTO activity_log (user_id, kind)
+SELECT DISTINCT p.user_id, 'legacy' FROM projects p JOIN projects t ON t.id = p.template_id
+WHERE t.template_slug = 'ai-engineering'
+  AND NOT EXISTS (SELECT FROM activity_log a WHERE a.user_id = p.user_id AND a.kind = 'legacy');
+"""
+
 # Every agent shares one Postgres database, each in its own schema. Supabase installs extensions in schema
 # `extensions`; plain Postgres puts them in `public`. A schema on the search_path that does not exist is ignored.
 SCHEMA_NAME = "tutor"
@@ -295,7 +341,7 @@ LOCK_TIMEOUT = "5s"  # fail fast rather than queue behind a live turn (and stall
 
 def migrate(conn: psycopg.Connection) -> None:
     """init_db, then the locking DDL: old-table columns, the transcript view, browser grants and RLS, the agent's
-    functions with role tutor_agent, and the one-time move to per-user projects. One transaction."""
+    functions with role tutor_agent, the one-time move to per-user projects and step 3's backfills. One transaction."""
     init_db(conn)
     with conn.transaction():
         conn.execute(f"SET LOCAL lock_timeout = '{LOCK_TIMEOUT}'")
@@ -303,6 +349,7 @@ def migrate(conn: psycopg.Connection) -> None:
         conn.execute(RLS)
         conn.execute(FUNCTIONS_SQL)  # with its REVOKE, in this transaction
         conn.execute(DATA_MIGRATION)  # after the functions: it calls copy_template
+        conn.execute(STARTER_DATA)
 
 
 def reset_schema(conn: psycopg.Connection) -> None:

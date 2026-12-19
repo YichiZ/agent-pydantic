@@ -154,3 +154,21 @@ describe('getTurnState', () => {
     await expect(getTurnState(client, 'c1')).rejects.toThrow(/^no row$/)
   })
 })
+
+describe('quizQuestionOrd', () => {
+  const m = (ord: number, role: 'user' | 'assistant', text: string) => ({ ord, role, text })
+  it('is the latest reply when the question was just asked', async () => {
+    const { quizQuestionOrd } = await import('./chats')
+    expect(quizQuestionOrd([m(0, 'user', 'Quiz me'), m(1, 'assistant', 'Q?')])).toBe(1)
+  })
+  it('stays on the question after a Hint, not on the hint reply', async () => {
+    const { quizQuestionOrd, HINT_TEXT } = await import('./chats')
+    const rows = [m(0, 'user', 'Quiz me'), m(1, 'assistant', 'Q?'), m(2, 'user', HINT_TEXT), m(3, 'assistant', 'Hint: …')]
+    expect(quizQuestionOrd(rows)).toBe(1)
+  })
+  it('is null without a reply', async () => {
+    const { quizQuestionOrd } = await import('./chats')
+    expect(quizQuestionOrd([m(0, 'user', 'hi')])).toBeNull()
+    expect(quizQuestionOrd([])).toBeNull()
+  })
+})

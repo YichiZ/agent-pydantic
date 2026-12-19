@@ -1143,8 +1143,9 @@ Each step ships on its own, keeps the app working, and is checked against §8 be
 
 ### 9.1 Time Estimate (built with Claude Code)
 
-> **Revised after step 1 (2026-12-19):** step 1 took about an hour instead of 2–3 days. The revised total is about
-> 6–10 working days; see the estimate in [the implementation plan](implementation-plan-projects-kb.md).
+> **Revised after steps 1 and 2 (2026-12-19):** each took one to two hours instead of days. The remaining steps are
+> estimated at about 2–3 working days; see [the implementation plan](implementation-plan-projects-kb.md), which is
+> kept current.
 
 Assumes one person driving Claude Code, reviewing every PR, and the existing test and eval setup. Days are working
 days of wall-clock time, including review, fixes, deploys and eval runs; review and live checks are the bottleneck,

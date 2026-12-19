@@ -189,16 +189,16 @@ def test_migration_gives_every_user_their_own_copies(conn):
     by_title = {path: title for path, title, _ in LESSONS}
     assert [(r[1], r[2], r[3], r[4], r[5]) for r in lessons] == [
         ("web", HI + next(p for p, t in by_title.items() if t == title), "ready",
-         {"collection": "Hello Interview", "sort_order": n},
+         {"collection": "Hello Interview", "sort_order": n, "passages": next(c for _, t, c in LESSONS if t == title)},
          next(c for _, t, c in LESSONS if t == title)) for n, title in enumerate(COURSE_ORDER, start=1)]
     assert conn.execute("SELECT name, status, meta FROM sources WHERE project_id = %s", (old["aie"],)).fetchall() == [
-        ("AI Engineering", "ready", {"collection": "AI Engineering", "sort_order": 1})]
+        ("AI Engineering", "ready", {"collection": "AI Engineering", "sort_order": 1, "passages": 3})]
     assert conn.execute("SELECT DISTINCT version FROM chunks").fetchall() == [(1,)]
 
     # every user owns a copy of both, with their chats and quiz history moved in
     for email, uid in old["users"].items():
         assert owned(conn, uid) == [("Agentic system design", ASD, 5, 6), ("AI engineering", AIE, 1, 3)], email
-        assert activity(conn, uid) == ["seed", "visit"]
+        assert activity(conn, uid) == ["seed", "visit", "legacy"]  # legacy: may Start from AI Engineering (step 3)
     a, b = old["users"]["a@test"], old["users"]["b@test"]
     assert dict(conn.execute(
         "SELECT p.name, count(*) FROM chats c JOIN projects p ON p.id = c.project_id AND p.user_id = c.user_id "
@@ -267,7 +267,7 @@ def test_new_user_gets_their_own_copy_of_agentic_system_design_only(conn):
     (pid, prompts), = conn.execute("SELECT id, starter_prompts FROM projects WHERE user_id = %s", (uid,)).fetchall()
     assert prompts == ["What is RAG?"]
     copies = conn.execute(
-        "SELECT s.name, s.status, s.db_bytes, s.byte_size, s.version, s.meta = t.meta, t.project_id "
+        "SELECT s.name, s.status, s.db_bytes, s.byte_size, s.version, s.meta = t.meta || '{\"passages\": 2}', t.project_id "
         "FROM sources s JOIN sources t ON t.id = s.template_source_id WHERE s.project_id = %s ORDER BY s.name",
         (pid,)).fetchall()
     assert copies == [("Introduction", "ready", 0, 0, 1, True, tpl[ASD]), ("RAG", "ready", 0, 0, 1, True, tpl[ASD])]

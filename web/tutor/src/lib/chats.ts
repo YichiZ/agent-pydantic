@@ -2,7 +2,9 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 
 export const TITLE_MAX = 60
 
-export type Project = { id: string; name: string }
+export type Project = {
+  id: string; name: string; template_id?: string | null; starter_prompts?: string[]; created_at?: string
+}
 export type Chat = { id: string; title: string; updated_at: string }
 export type Message = { ord: number; role: 'user' | 'assistant'; text: string }
 
@@ -34,7 +36,7 @@ export async function ensureStarterProjects(sb: SupabaseClient): Promise<void> {
 }
 
 export async function listProjects(sb: SupabaseClient): Promise<Project[]> {
-  return must(await tutor(sb).from('projects').select('id, name').order('name', { ascending: true }))
+  return must(await tutor(sb).from('projects').select('id, name, template_id, starter_prompts, created_at').order('name', { ascending: true }))
 }
 
 export async function listChats(sb: SupabaseClient, projectId: string): Promise<Chat[]> {
@@ -85,4 +87,16 @@ export function parseTurnState(raw: unknown): TurnState {
 export async function getTurnState(sb: SupabaseClient, chatId: string): Promise<TurnState> {
   const row = must(await tutor(sb).from('chats').select('turn_state').eq('id', chatId).single()) as { turn_state?: unknown }
   return parseTurnState(row?.turn_state)
+}
+
+/** What the server writes for the Hint button (TurnActions shows it while the turn is in flight). */
+export const HINT_TEXT = 'Give me a hint.'
+
+/** The open quiz question's message: the latest reply, skipping back over Hint turns (a hint keeps the question
+ * open, so the quiz look stays on the question). ponytail: a typed follow-up mid-quiz still moves it; a stored
+ * question ord on turn_state would fix that. */
+export function quizQuestionOrd(rows: Message[]): number | null {
+  let i = rows.length - 1
+  while (i >= 2 && rows[i].role === 'assistant' && rows[i - 1].role === 'user' && rows[i - 1].text === HINT_TEXT) i -= 2
+  return rows[i]?.role === 'assistant' ? rows[i].ord : null
 }
