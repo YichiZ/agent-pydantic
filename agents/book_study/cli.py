@@ -2,6 +2,8 @@ import argparse
 import asyncio
 import os
 import random
+import re
+import shutil
 import sys
 from pathlib import Path
 
@@ -18,9 +20,10 @@ from agents.book_study.ingest import SEP
 
 DB_DOWN = "Postgres not running: docker compose -f agents/book_study/docker-compose.yml up -d"
 NO_KEY = "OPENAI_API_KEY is not set: run with `uv run --env-file <main checkout>/.env ...`"
-NO_BOOK = "No book ingested yet: run `ingest <pdf>` first."
+NO_SOURCES = "Nothing ingested yet: run `project create NAME`, then `ingest --project NAME PATH`."
 CODEX_AUTH = "Codex sign-in failed: run `codex login`, then try again."
 BAD_KEY = "OpenAI rejected OPENAI_API_KEY: check the key in your .env."
+DATA_DIR = Path(__file__).parent / "data"  # gitignored: captured pages and the browser profile
 
 
 def _error(msg: str) -> int:
@@ -34,33 +37,109 @@ def _connect() -> psycopg.Connection:
     return conn
 
 
+def _plural(n: int, word: str) -> str:
+    return f"{n} {word}{'' if n == 1 else 's'}"
+
+
+def project_create(args) -> int:
+    name = args.name.strip()
+    if not name:
+        return _error("a project needs a name")
+    try:
+        db.create_project(_connect(), name)
+    except ValueError as e:
+        return _error(str(e))
+    print(f"created project {name}")
+    return 0
+
+
+def project_list(_args) -> int:
+    rows = db.list_projects(_connect())
+    if not rows:
+        print("no projects yet: run `project create NAME`")
+    for name, n in rows:
+        print(f"{name} ({_plural(n, 'source')})")
+    return 0
+
+
 def ingest(args) -> int:
     from agents.book_study.ingest import ingest as run_ingest
 
-    pdf = Path(args.pdf)
-    if not pdf.is_file():
-        return _error(f"could not read PDF: {pdf}")
+    path = Path(args.path)
+    if not path.exists():
+        return _error(f"no such file or folder: {path}")
+    kind = "web" if path.is_dir() else "pdf"
+    name = args.source or (path.name if path.is_dir() else path.stem)
     conn = _connect()
-    # interim: replaced in Task 7 — the only project; the migrated book is replaced rather than duplicated.
-    if conn.execute("SELECT 1 FROM projects LIMIT 1").fetchone() is None:
-        db.create_project(conn, db.MIGRATED_PROJECT)
     try:
-        pid = db.project_id(conn, None)
+        pid = db.project_id(conn, args.project)
     except ValueError as e:
         return _error(str(e))
-    migrated = conn.execute("SELECT 1 FROM sources WHERE project_id = %s AND name = %s",
-                            (pid, db.MIGRATED_SOURCE)).fetchone()
-    sid = db.upsert_source(conn, pid, db.MIGRATED_SOURCE if migrated else pdf.stem, "pdf", str(pdf))
+    row = conn.execute("SELECT id, kind FROM sources WHERE project_id = %s AND name = %s", (pid, name)).fetchone()
+    if row and row[1] != kind:
+        return _error(f"source {name!r} is a {row[1]} source; pick another --source for a {kind}")
+    # A new source exists only while its first ingest runs; an existing one is refreshed only after success.
+    sid = row[0] if row else db.upsert_source(conn, pid, name, kind, str(path))
+    ok = False
     try:
-        count = asyncio.run(run_ingest(conn, sid, pdf))
+        count = asyncio.run(run_ingest(conn, sid, path))
+        ok = True
     except (pypdf.errors.PdfReadError, FileNotFoundError):
-        return _error(f"could not read PDF: {pdf}")
+        return _error(f"could not read PDF: {path}")
     except ModelAuthenticationError:
         return _error(BAD_KEY)
-    except ValueError as e:  # e.g. a PDF without bookmarks
-        return _error(f"Cannot ingest {pdf}: {e}")
-    print(f"ingested {count} chunks")
+    except ValueError as e:  # e.g. a PDF without bookmarks, a folder without captured pages
+        return _error(f"Cannot ingest {path}: {e}")
+    finally:
+        if not ok and row is None:
+            db.remove_source(conn, pid, name)
+    db.upsert_source(conn, pid, name, kind, str(path))
+    print(f"{'replaced' if row else 'created'} source {name}: {_plural(count, 'chunk')}")
     return 0
+
+
+def remove_source(args) -> int:
+    conn = _connect()
+    try:
+        db.remove_source(conn, db.project_id(conn, args.project), args.name)
+    except ValueError as e:
+        return _error(str(e))
+    print(f"removed source {args.name} with its chunks and quiz history")
+    return 0
+
+
+def capture_web(args) -> int:
+    from playwright.sync_api import Error as PlaywrightError
+
+    from agents.book_study import capture  # lazy: playwright is only needed here
+
+    slug = re.sub(r"[^a-z0-9]+", "-", args.source.lower()).strip("-")
+    if not slug:
+        return _error(f"--source {args.source!r} needs a letter or digit to name its folder")
+    out = DATA_DIR / "web" / slug
+    if args.replace and out.exists():
+        shutil.rmtree(out)
+    try:
+        result = capture.capture(args.url, out, args.prefix, set(args.exclude), args.single, args.max_pages,
+                                 DATA_DIR / "browser-profile")
+    except PlaywrightError as e:
+        return _error(f"capture failed: {str(e).strip().splitlines()[0] if str(e).strip() else type(e).__name__}")
+    print(f"saved {_plural(len(result.saved), 'page')} to {out}")
+    for url, reason in result.skipped:
+        print(f"skipped {url}: {reason}")
+    print(f'next: ingest --project PROJECT --source "{args.source}" {out}')
+    return 0
+
+
+def _study_project(conn: psycopg.Connection, name: str | None) -> int:
+    """The project to chat about or report on. ValueError (one line) when it can't be picked or holds nothing."""
+    if name is None and conn.execute("SELECT 1 FROM projects LIMIT 1").fetchone() is None:
+        raise ValueError(NO_SOURCES)
+    pid = db.project_id(conn, name)
+    if conn.execute("SELECT 1 FROM chunks c JOIN sources s ON s.id = c.source_id WHERE s.project_id = %s LIMIT 1",
+                    (pid,)).fetchone() is None:
+        raise ValueError(NO_SOURCES)
+    return pid
 
 
 def _turn_failed(e: Exception) -> None:
@@ -69,10 +148,10 @@ def _turn_failed(e: Exception) -> None:
     print(f"That turn failed ({type(e).__name__}: {detail}); ask again.", file=sys.stderr)
 
 
-async def _repl(conn: psycopg.Connection) -> int:
+async def _repl(conn: psycopg.Connection, project_id: int) -> int:
     from agents.book_study.agent import Deps, study_agent
 
-    deps, history = Deps(conn, random.Random(), db.project_id(conn, None)), []  # interim: replaced in Task 7
+    deps, history = Deps(conn, random.Random(), project_id), []
     while True:
         try:
             line = input("you> ").strip()
@@ -104,41 +183,108 @@ async def _repl(conn: psycopg.Connection) -> int:
         print(result.output)
 
 
-def chat(_args) -> int:
+def chat(args) -> int:
     conn = _connect()
-    if conn.execute("SELECT 1 FROM chunks LIMIT 1").fetchone() is None:
-        return _error(NO_BOOK)
     try:
-        return asyncio.run(_repl(conn))  # one event loop for the session: the cached model client binds to it
+        pid = _study_project(conn, args.project)
+    except ValueError as e:
+        return _error(str(e))
+    try:
+        return asyncio.run(_repl(conn, pid))  # one event loop for the session: the cached model client binds to it
     except KeyboardInterrupt:
         return 0
 
 
-def progress(_args) -> int:
+SECTIONS_SQL = """
+SELECT s.name, s.kind, c.source_id, c.section_key, c.section_path, c.chapter, min(c.id) AS first
+FROM chunks c JOIN sources s ON s.id = c.source_id WHERE s.project_id = %s
+GROUP BY s.name, s.kind, c.source_id, c.section_key, c.section_path, c.chapter ORDER BY first
+"""
+
+
+def _weakest(m: float | None) -> tuple[bool, float]:
+    return m is not None, m or 0.0  # unseen counts as weakest
+
+
+def _score(m: float | None) -> str:
+    return "unseen" if m is None else f"{m:.1f}"
+
+
+def _print_source(kind: str, chapters: dict[str, list[tuple[str, float | None]]]) -> None:
+    """PDF chapters in book order, web lessons weakest first; sections weakest first within each."""
+    groups = list(chapters.items())
+    if kind == "web":
+        groups.sort(key=lambda g: (min(_weakest(m) for _, m in g[1]), g[0]))
+    for chapter, sections in groups:
+        if [p for p, _ in sections] == [chapter]:  # a lesson, or a chapter without sections
+            print(f"  {chapter}: {_score(sections[0][1])}")
+            continue
+        print(f"  {chapter}")
+        for path, m in sorted(sections, key=lambda s: (_weakest(s[1]), s[0])):
+            print(f"    {path.split(SEP, 1)[1] if SEP in path else path}: {_score(m)}")
+
+
+def progress(args) -> int:
     conn = _connect()
-    chapters = [r[0] for r in conn.execute("SELECT chapter FROM chunks GROUP BY chapter ORDER BY min(id)")]
-    if not chapters:
-        return _error(NO_BOOK)
-    # interim: replaced in Task 7 — the only project, keyed back to section paths.
-    scores = {s.section_path: m for s, m in mastery(conn, db.project_id(conn, None)).items()}
-    for chapter in chapters:
-        print(chapter)
-        sections = [p for p in scores if p.split(SEP)[0] == chapter]
-        # Weakest first; unseen counts as weakest.
-        for path in sorted(sections, key=lambda p: (scores[p] is not None, scores[p] or 0.0, p)):
-            m = scores[path]
-            print(f"  {path.split(SEP, 1)[1]}: {'unseen' if m is None else f'{m:.1f}'}")
+    try:
+        pid = _study_project(conn, args.project)
+    except ValueError as e:
+        return _error(str(e))
+    scores = {(s.source_id, s.section_key): m for s, m in mastery(conn, pid).items()}
+    by_source: dict[tuple[str, str], dict[str, list]] = {}
+    for name, kind, sid, key, path, chapter, _first in conn.execute(SECTIONS_SQL, (pid,)):
+        by_source.setdefault((name, kind), {}).setdefault(chapter, []).append((path, scores.get((sid, key))))
+    for (name, kind), chapters in sorted(by_source.items()):
+        print(name)
+        _print_source(kind, chapters)
     return 0
+
+
+def _positive(value: str) -> int:
+    n = int(value)
+    if n < 1:
+        raise argparse.ArgumentTypeError("must be at least 1")
+    return n
 
 
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="python -m agents book_study")
     sub = parser.add_subparsers(required=True)
-    p = sub.add_parser("ingest", help="replace the book with this PDF (quiz history is kept)")
-    p.add_argument("pdf")
+
+    project = sub.add_parser("project", help="create or list projects").add_subparsers(required=True)
+    p = project.add_parser("create", help="start an empty project")
+    p.add_argument("name")
+    p.set_defaults(fn=project_create, model=False)
+    project.add_parser("list", help="projects and their source counts").set_defaults(fn=project_list, model=False)
+
+    p = sub.add_parser("ingest", help="add a PDF or captured folder to a project, or replace a source with it "
+                                      "(quiz history is kept)")
+    p.add_argument("--project", required=True)
+    p.add_argument("--source", help="source name (default: the file stem or folder name)")
+    p.add_argument("path", help="a PDF with bookmarks, or a folder written by capture-web")
     p.set_defaults(fn=ingest, model=True)
-    sub.add_parser("chat", help="ask about the book or get quizzed").set_defaults(fn=chat, model=True)
-    sub.add_parser("progress", help="mastery per section, weakest first").set_defaults(fn=progress, model=False)
+
+    p = sub.add_parser("remove-source", help="delete a source with its chunks and quiz history")
+    p.add_argument("--project", required=True)
+    p.add_argument("name")
+    p.set_defaults(fn=remove_source, model=False)
+
+    p = sub.add_parser("capture-web", help="save web pages under a URL prefix as Markdown (you sign in yourself)")
+    p.add_argument("url")
+    p.add_argument("--source", required=True, help="names the folder data/web/<slug>/")
+    p.add_argument("--prefix", help="URL path to stay under (default: the start URL's folder)")
+    p.add_argument("--exclude", action="extend", nargs="+", default=[], metavar="SEG",
+                   help="skip URLs with any of these path segments")
+    p.add_argument("--single", action="store_true", help="save only the start page")
+    p.add_argument("--max-pages", type=_positive, default=50, help="pages to open at most (default 50)")
+    p.add_argument("--replace", action="store_true", help="empty the folder first")
+    p.set_defaults(fn=capture_web, model=False)
+
+    for name, fn, help_ in (("chat", chat, "ask about a project's sources or get quizzed"),
+                            ("progress", progress, "mastery per source and section, weakest first")):
+        p = sub.add_parser(name, help=help_)
+        p.add_argument("--project", help="needed when there is more than one project")
+        p.set_defaults(fn=fn, model=name == "chat")
     args = parser.parse_args(argv)
     if args.model and not os.environ.get("OPENAI_API_KEY"):
         return _error(NO_KEY)

@@ -25,12 +25,12 @@ def add_section(conn, section_path: str) -> None:
 def test_chat_refuses_empty_db(test_db, monkeypatch, capsys):
     monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
     assert cli.main(["chat"]) == 1
-    assert "run `ingest <pdf>` first" in capsys.readouterr().err
+    assert capsys.readouterr().err.strip() == cli.NO_SOURCES
 
 
 def test_missing_openai_key_message(monkeypatch, capsys):
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
-    assert cli.main(["ingest", "x.pdf"]) == 1
+    assert cli.main(["ingest", "--project", "P", "x.pdf"]) == 1
     err = capsys.readouterr().err
     assert "OPENAI_API_KEY" in err and "--env-file" in err and len(err.strip().splitlines()) == 1
 
@@ -45,15 +45,17 @@ def test_db_down_message(monkeypatch, capsys):
 
 
 def test_progress_lists_weakest_first(test_db, capsys):
-    for p in ("Ch1 › Strong", "Ch1 › Weak", "Ch1 › Unseen", "Ch2 › Only"):
+    for p in ("Ch1 › Strong", "Ch1 › Weak", "Ch1 › Unseen", "Ch2 › Only", "Ch3"):
         add_section(test_db, p)
     record_attempt(test_db, source_id(test_db), "Ch1 › Strong", "Ch1 › Strong", "Q", "A", 2, "f")
     record_attempt(test_db, source_id(test_db), "Ch1 › Weak", "Ch1 › Weak", "Q", "A", 1, "f")
     record_attempt(test_db, source_id(test_db), "Ch1 › Weak", "Ch1 › Weak", "Q", "A", 0, "f")
     assert cli.main(["progress"]) == 0
     assert capsys.readouterr().out.splitlines() == [
-        "Ch1", "  Unseen: unseen", "  Weak: 0.5", "  Strong: 2.0",
-        "Ch2", "  Only: unseen",
+        "Book",
+        "  Ch1", "    Unseen: unseen", "    Weak: 0.5", "    Strong: 2.0",
+        "  Ch2", "    Only: unseen",
+        "  Ch3: unseen",  # a single-level chapter is its own section
     ]
 
 
@@ -119,14 +121,15 @@ def test_ingest_non_pdf_one_line(test_db, monkeypatch, capsys, tmp_path):
     monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
     fake = tmp_path / "notes.pdf"
     fake.write_text("Invented plain text, not a PDF.")
-    assert cli.main(["ingest", str(fake)]) == 1
+    db.create_project(test_db, "P")
+    assert cli.main(["ingest", "--project", "P", str(fake)]) == 1
     assert capsys.readouterr().err.strip() == f"could not read PDF: {fake}"
 
 
 def test_ingest_missing_file_one_line(monkeypatch, capsys, tmp_path):
     monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
-    assert cli.main(["ingest", str(tmp_path / "nope.pdf")]) == 1
-    assert capsys.readouterr().err.strip() == f"could not read PDF: {tmp_path / 'nope.pdf'}"
+    assert cli.main(["ingest", "--project", "P", str(tmp_path / "nope.pdf")]) == 1
+    assert capsys.readouterr().err.strip() == f"no such file or folder: {tmp_path / 'nope.pdf'}"
 
 
 def test_ingest_bad_openai_key_one_line(test_db, monkeypatch, capsys, tmp_path):
@@ -144,6 +147,182 @@ def test_ingest_bad_openai_key_one_line(test_db, monkeypatch, capsys, tmp_path):
     monkeypatch.setattr(ingest, "_embedder", lambda: RejectingEmbedder())
     pdf = tmp_path / "book.pdf"
     pdf.write_bytes(b"%PDF-1.4 placeholder")
-    assert cli.main(["ingest", str(pdf)]) == 1
+    db.create_project(test_db, "P")
+    assert cli.main(["ingest", "--project", "P", str(pdf)]) == 1
     err = capsys.readouterr().err
     assert len(err.strip().splitlines()) == 1 and "OPENAI_API_KEY" in err
+    assert test_db.execute("SELECT count(*) FROM sources").fetchone()[0] == 0  # the failed ingest left no source
+
+
+# --- projects, sources and capture-web ---
+
+
+@pytest.fixture
+def fake_ingest(monkeypatch):
+    """Replaces the real ingest (no PDF parsing, no embeddings); records calls, fails when told to."""
+    from agents.book_study import ingest
+
+    calls, fail = [], []
+
+    async def run(conn, source_id, path, **_k):
+        if fail:
+            raise ValueError(fail[0])
+        calls.append((source_id, path))
+        return 3
+
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+    monkeypatch.setattr(ingest, "ingest", run)
+    return calls, fail
+
+
+def sources(conn) -> list[tuple]:
+    return conn.execute("SELECT p.name, s.name, s.kind, s.origin FROM sources s JOIN projects p ON p.id = s.project_id "
+                        "ORDER BY s.name").fetchall()
+
+
+def test_project_create_and_list(test_db, capsys):
+    assert cli.main(["project", "create", "Systems"]) == 0
+    assert cli.main(["project", "create", "AI"]) == 0
+    db.upsert_source(test_db, db.project_id(test_db, "AI"), "Book", "pdf", "b.pdf")
+    assert cli.main(["project", "list"]) == 0
+    assert capsys.readouterr().out.splitlines() == [
+        "created project Systems", "created project AI", "AI (1 source)", "Systems (0 sources)"]
+    assert cli.main(["project", "create", "AI"]) == 1
+    assert capsys.readouterr().err.strip() == "project 'AI' already exists"
+
+
+def test_ingest_creates_then_replaces_source(test_db, fake_ingest, capsys, tmp_path):
+    calls, _ = fake_ingest
+    db.create_project(test_db, "P")
+    pdf = tmp_path / "Invented Guide.pdf"
+    pdf.write_bytes(b"%PDF-1.4 placeholder")
+    assert cli.main(["ingest", "--project", "P", str(pdf)]) == 0
+    assert cli.main(["ingest", "--project", "P", str(pdf)]) == 0
+    out = capsys.readouterr().out.splitlines()
+    assert out == ["created source Invented Guide: 3 chunks", "replaced source Invented Guide: 3 chunks"]
+    assert sources(test_db) == [("P", "Invented Guide", "pdf", str(pdf))]
+    assert calls[0][0] == calls[1][0]  # same source id both times
+
+
+def test_ingest_folder_is_web_source_named_after_folder(test_db, fake_ingest, capsys, tmp_path):
+    db.create_project(test_db, "P")
+    folder = tmp_path / "invented-course"
+    folder.mkdir()
+    assert cli.main(["ingest", "--project", "P", str(folder)]) == 0
+    assert cli.main(["ingest", "--project", "P", "--source", "Course", str(folder)]) == 0
+    assert [s[1:3] for s in sources(test_db)] == [("Course", "web"), ("invented-course", "web")]
+
+
+def test_failed_reingest_keeps_existing_source_untouched(test_db, fake_ingest, capsys, tmp_path):
+    _, fail = fake_ingest
+    pid = db.create_project(test_db, "P")
+    db.upsert_source(test_db, pid, "Book", "pdf", "old.pdf")
+    before = test_db.execute("SELECT ingested_at FROM sources").fetchone()
+    pdf = tmp_path / "new.pdf"
+    pdf.write_bytes(b"%PDF-1.4 placeholder")
+    fail.append("no text extracted")
+    assert cli.main(["ingest", "--project", "P", "--source", "Book", str(pdf)]) == 1
+    assert capsys.readouterr().err.strip() == f"Cannot ingest {pdf}: no text extracted"
+    assert sources(test_db) == [("P", "Book", "pdf", "old.pdf")]
+    assert test_db.execute("SELECT ingested_at FROM sources").fetchone() == before
+
+
+def test_ingest_refuses_kind_change(test_db, fake_ingest, capsys, tmp_path):
+    pid = db.create_project(test_db, "P")
+    db.upsert_source(test_db, pid, "Book", "pdf", "old.pdf")
+    assert cli.main(["ingest", "--project", "P", "--source", "Book", str(tmp_path)]) == 1
+    err = capsys.readouterr().err
+    assert len(err.strip().splitlines()) == 1 and "'Book' is a pdf source" in err
+
+
+def test_unknown_or_ambiguous_project_lists_projects(test_db, fake_ingest, capsys, tmp_path):
+    db.create_project(test_db, "Alpha")
+    db.create_project(test_db, "Beta")
+    assert cli.main(["ingest", "--project", "Gamma", str(tmp_path)]) == 1
+    assert capsys.readouterr().err.strip() == "no project named 'Gamma'; projects: Alpha, Beta"
+    for argv in (["chat"], ["progress"]):
+        assert cli.main(argv) == 1
+        assert capsys.readouterr().err.strip() == "pick a project with --project; projects: Alpha, Beta"
+
+
+def test_remove_source(test_db, capsys):
+    pid = db.create_project(test_db, "P")
+    db.upsert_source(test_db, pid, "Book", "pdf", "b.pdf")
+    assert cli.main(["remove-source", "--project", "P", "Book"]) == 0
+    assert "removed source Book" in capsys.readouterr().out
+    assert sources(test_db) == []
+    assert cli.main(["remove-source", "--project", "P", "Book"]) == 1
+    assert capsys.readouterr().err.strip() == "no source named 'Book' in this project"
+
+
+def test_progress_groups_by_source_then_chapter(test_db, capsys):
+    pid = db.create_project(test_db, "Mixed")
+    db.create_project(test_db, "Other")
+    pdf = db.upsert_source(test_db, pid, "Guide", "pdf", "g.pdf")
+    web = db.upsert_source(test_db, pid, "Course", "web", "data/web/course")
+    for sid, key, path in ((pdf, "Ch1 › A", "Ch1 › A"), (pdf, "Ch1 › B", "Ch1 › B"),
+                           (web, "https://x.test/l1", "Lesson One"), (web, "https://x.test/l2", "Lesson Two")):
+        test_db.execute(
+            "INSERT INTO chunks (source_id, section_key, node_path, section_path, chapter, text, embedding) "
+            "VALUES (%s, %s, %s, %s, %s, 'Invented filler.', %s::vector)",
+            (sid, key, path, path, path.split(" › ")[0], VEC))
+    record_attempt(test_db, pdf, "Ch1 › A", "Ch1 › A", "Q", "A", 2, "f")
+    record_attempt(test_db, web, "https://x.test/l1", "Lesson One", "Q", "A", 1, "f")
+    assert cli.main(["progress", "--project", "Mixed"]) == 0
+    assert capsys.readouterr().out.splitlines() == [
+        "Course", "  Lesson Two: unseen", "  Lesson One: 1.0",
+        "Guide", "  Ch1", "    B: unseen", "    A: 2.0",
+    ]
+
+
+def test_chat_uses_named_project(test_db, monkeypatch, capsys):
+    from pydantic_ai.messages import ModelResponse, TextPart
+    from pydantic_ai.models.function import FunctionModel
+
+    from agents.book_study.agent import study_agent
+
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+    add_section(test_db, "Ch1 › Basics")  # project "Test"
+    db.create_project(test_db, "Empty")
+    assert cli.main(["chat", "--project", "Empty"]) == 1
+    assert capsys.readouterr().err.strip() == cli.NO_SOURCES
+    lines = iter(["hello", "quit"])
+    monkeypatch.setattr("builtins.input", lambda _prompt: next(lines))
+    with study_agent().override(model=FunctionModel(lambda _m, _i: ModelResponse(parts=[TextPart("hi")]))):
+        assert cli.main(["chat", "--project", "Test"]) == 0
+    assert "hi" in capsys.readouterr().out
+
+
+def test_capture_web(monkeypatch, capsys, tmp_path):
+    from agents.book_study import capture
+    from agents.book_study.capture import CaptureResult
+
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)  # capture needs no key and no database
+    monkeypatch.setattr(db, "connect", lambda *_a, **_k: pytest.fail("capture-web must not touch the database"))
+    monkeypatch.setattr(cli, "DATA_DIR", tmp_path)
+    seen = {}
+
+    def fake_capture(start_url, out_dir, prefix, exclude, single, max_pages, profile_dir, **_k):
+        seen.update(url=start_url, out=out_dir, prefix=prefix, exclude=exclude, single=single, max_pages=max_pages,
+                    profile=profile_dir, existing=sorted(p.name for p in out_dir.glob("*")))
+        return CaptureResult([out_dir / "intro.md"], [("https://x.test/c/paid", "sign-in")])
+
+    monkeypatch.setattr(capture, "capture", fake_capture)
+    folder = tmp_path / "web" / "invented-course-2"
+    folder.mkdir(parents=True)
+    (folder / "stale.md").write_text("old")
+    argv = ["capture-web", "https://x.test/c/intro", "--source", "Invented Course 2!", "--prefix", "/c/",
+            "--exclude", "quiz", "--exclude", "admin", "--max-pages", "5"]  # repeated; "--exclude a b" works too
+    assert cli.main(argv) == 0
+    assert seen == dict(url="https://x.test/c/intro", out=folder, prefix="/c/", exclude={"quiz", "admin"},
+                        single=False, max_pages=5, profile=tmp_path / "browser-profile", existing=["stale.md"])
+    out = capsys.readouterr().out
+    assert "saved 1 page" in out and "skipped https://x.test/c/paid: sign-in" in out and str(folder) in out
+    assert cli.main(["capture-web", "https://x.test/c/intro", "--source", "Invented Course 2!", "--single",
+                     "--replace"]) == 0
+    assert seen["existing"] == [] and seen["single"] and seen["max_pages"] == 50 and seen["prefix"] is None
+
+
+def test_capture_web_rejects_unusable_name(monkeypatch, capsys):
+    assert cli.main(["capture-web", "https://x.test/", "--source", "!!!"]) == 1
+    assert len(capsys.readouterr().err.strip().splitlines()) == 1
