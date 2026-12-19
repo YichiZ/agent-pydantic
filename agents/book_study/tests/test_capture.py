@@ -1,0 +1,89 @@
+import functools
+import http.server
+import threading
+
+import pytest
+
+from agents.book_study import web
+from agents.book_study.capture import capture, in_scope, is_signin_url, url_slug
+
+P = "/learn/widgets/"
+
+
+def test_in_scope():
+    o = "https://ex.test"
+    assert in_scope("https://ex.test/learn/widgets/a/b?x=1#h", o, P, {"vote"}) == "https://ex.test/learn/widgets/a/b"
+    assert in_scope("https://ex.test/learn/widgets/a/", o, P, set()) == "https://ex.test/learn/widgets/a"
+    assert in_scope("https://ex.test/learn/widgets/vote", o, P, {"vote"}) is None
+    assert in_scope("https://ex.test/learn/other/a", o, P, set()) is None
+    assert in_scope("https://evil.test/learn/widgets/a", o, P, set()) is None
+
+
+def test_url_slug():
+    assert url_slug("https://ex.test/learn/widgets/core/rag", P) == "core--rag"
+    assert url_slug("https://ex.test/learn/widgets", P) == "index"
+    assert url_slug("https://ex.test/learn/widgets/b.html", P) == "b"
+
+
+def test_is_signin_url():
+    assert is_signin_url("https://ex.test/login?next=/x")
+    assert is_signin_url("https://ex.test/auth/callback")
+    assert not is_signin_url("https://ex.test/learn/x")
+
+
+def _page(body: str, title: str = "") -> str:
+    return f"<html><head><title>{title}</title></head><body>{body}</body></html>"
+
+
+@pytest.fixture
+def site(tmp_path):
+    widgets = tmp_path / "site" / "learn" / "widgets"
+    widgets.mkdir(parents=True)
+    (widgets / "a.html").write_text(_page(
+        '<main><h1>A: "intro"</h1><p>alpha words</p><a href="b.html">b</a> <a href="../../other.html">o</a>'
+        '<a href="gone.html">gone</a></main>', 'A: "intro"'))
+    (widgets / "b.html").write_text(_page(
+        "<nav>menu</nav><main><h1>B</h1><h2>Gears</h2><p>gear words</p><pre>x = 1</pre>"
+        "<ul><li>one</li></ul><table><tr><td>k</td><td>v</td></tr></table></main>", "B"))
+    (widgets / "login.html").write_text(_page("<main><p>sign in</p></main>"))
+    (tmp_path / "site" / "other.html").write_text(_page("<main><p>other</p></main>"))
+    handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(tmp_path / "site"))
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{server.server_address[1]}"
+    server.shutdown()
+
+
+@pytest.mark.browser
+def test_capture_local_site(site, tmp_path, monkeypatch):
+    monkeypatch.setenv("BOOK_STUDY_HEADLESS", "1")
+    monkeypatch.setattr("agents.book_study.capture.PAUSE_S", 0)
+    out = tmp_path / "out"
+    result = capture(f"{site}/learn/widgets/a.html", out, None, set(), False, 50, tmp_path / "profile",
+                     wait_for_login=lambda: pytest.fail("no sign-in expected"))
+    assert [p.name for p in result.saved] == ["a.md", "b.md"]
+    assert sorted(p.name for p in out.glob("*.md")) == sorted(p.name for p in result.saved)
+    assert result.skipped == [(f"{site}/learn/widgets/gone.html", "HTTP 404")]
+    b = next(p for p in result.saved if p.name.startswith("b")).read_text()
+    assert "## Gears" in b and "gear words" in b and "```" in b and "x = 1" in b
+    assert "- one" in b and "| k | v |" in b and "menu" not in b
+    nodes = web.read_nodes(out)
+    assert {n.url for n in nodes} == {f"{site}/learn/widgets/a.html", f"{site}/learn/widgets/b.html"}
+    assert any(n.path == 'A: "intro"' for n in nodes)  # colon and quotes survive the YAML front matter
+
+
+@pytest.mark.browser
+def test_capture_single_page(site, tmp_path, monkeypatch):
+    monkeypatch.setenv("BOOK_STUDY_HEADLESS", "1")
+    result = capture(f"{site}/learn/widgets/a.html", tmp_path / "out", None, set(), True, 50, tmp_path / "profile")
+    assert len(result.saved) == 1 and result.skipped == []
+
+
+@pytest.mark.browser
+def test_capture_waits_for_login_then_skips_sign_in_page(site, tmp_path, monkeypatch):
+    monkeypatch.setenv("BOOK_STUDY_HEADLESS", "1")
+    calls = []
+    result = capture(f"{site}/learn/widgets/login.html", tmp_path / "out", None, set(), True, 50,
+                     tmp_path / "profile", wait_for_login=lambda: calls.append(1))
+    assert calls == [1]
+    assert result.saved == [] and result.skipped == [(f"{site}/learn/widgets/login.html", "sign-in")]
