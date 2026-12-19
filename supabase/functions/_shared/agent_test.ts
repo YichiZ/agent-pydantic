@@ -1,0 +1,201 @@
+import { assertEquals, assertRejects } from "jsr:@std/assert@1.0.13";
+import { type Deps, handleTurn, handleWake, turn, wake } from "./agent.ts";
+
+type Call = { method: string; url: string; headers: Headers; body: unknown };
+type Reply = Response | (() => Response) | Error;
+
+/** Fake fetch: each URL substring maps to a queue of replies (last one repeats). */
+function fakeFetch(routes: Record<string, Reply[]>) {
+  const calls: Call[] = [];
+  const fetch = (input: string | URL | Request, init?: RequestInit) => {
+    const url = String(input);
+    const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+    calls.push({ method: init?.method ?? "GET", url, headers: new Headers(init?.headers), body });
+    const key = Object.keys(routes).find((k) => url.includes(k));
+    if (!key) throw new Error(`unexpected fetch ${url}`);
+    const queue = routes[key];
+    const next = queue.length > 1 ? queue.shift()! : queue[0];
+    if (next instanceof Error) return Promise.reject(next);
+    return Promise.resolve(typeof next === "function" ? next() : next.clone());
+  };
+  return { fetch: fetch as typeof globalThis.fetch, calls };
+}
+
+const json = (status: number, body: unknown) => () =>
+  new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+const noSleep = () => Promise.resolve();
+
+const LOCAL = { AGENT_URL: "http://localhost:8000", TUTOR_SECRET: "s3cret" };
+const DAYTONA = { DAYTONA_API_KEY: "dtn_key", DAYTONA_SANDBOX_ID: "sb1", TUTOR_SECRET: "s3cret" };
+const PREVIEW = json(200, { sandboxId: "sb1", url: "https://8000-sb1.proxy.daytona.works", token: "ptok" });
+
+Deno.test("wake with AGENT_URL: one health call, woke false", async () => {
+  const { fetch, calls } = fakeFetch({ "/health": [json(200, { ok: true })] });
+  assertEquals(await wake(LOCAL, fetch, noSleep), { woke: false });
+  assertEquals(calls.map((c) => c.url), ["http://localhost:8000/health"]);
+});
+
+Deno.test("wake: Daytona sandbox started → no start call, woke false", async () => {
+  const { fetch, calls } = fakeFetch({
+    "/ports/8000/preview-url": [PREVIEW],
+    "/sandbox/sb1": [json(200, { id: "sb1", state: "started" })],
+    "/health": [json(200, { ok: true })],
+  });
+  assertEquals(await wake(DAYTONA, fetch, noSleep), { woke: false });
+  assertEquals(calls.some((c) => c.url.endsWith("/start")), false);
+  const health = calls.find((c) => c.url.endsWith("/health"))!;
+  assertEquals(health.headers.get("x-daytona-preview-token"), "ptok");
+  assertEquals(calls[0].headers.get("authorization"), "Bearer dtn_key");
+});
+
+for (const state of ["stopped", "archived"]) {
+  Deno.test(`wake: Daytona sandbox ${state} → start, poll health until 200, woke true`, async () => {
+    const { fetch, calls } = fakeFetch({
+      "/ports/8000/preview-url": [PREVIEW],
+      "/sandbox/sb1/start": [json(200, { id: "sb1", state: "starting" })],
+      "/sandbox/sb1": [json(200, { id: "sb1", state })],
+      "/health": [new TypeError("connection refused"), json(502, {}), json(200, { ok: true })],
+    });
+    const sleeps: number[] = [];
+    const sleep = (ms: number) => (sleeps.push(ms), Promise.resolve());
+    assertEquals(await wake(DAYTONA, fetch, sleep), { woke: true });
+    const start = calls.find((c) => c.url.endsWith("/sandbox/sb1/start"))!;
+    assertEquals(start.method, "POST");
+    assertEquals(calls.filter((c) => c.url.endsWith("/health")).length, 3);
+    assertEquals(sleeps, [2000, 2000]);
+  });
+}
+
+Deno.test("wake: health never 200 → the tutor didn't wake up", async () => {
+  const { fetch, calls } = fakeFetch({ "/health": [new TypeError("connection refused")] });
+  await assertRejects(() => wake(LOCAL, fetch, noSleep), Error, "the tutor didn't wake up");
+  assertEquals(calls.length, 60); // 120 s at one poll per 2 s
+});
+
+const BODY = { chat_id: "c1", text: "what is a load balancer?" };
+
+Deno.test("turn forwards {user_id, chat_id, text} with X-Tutor-Secret, no JWT", async () => {
+  const { fetch, calls } = fakeFetch({ "/turn": [json(200, { reply: "hi", chat_id: "c1" })] });
+  const res = await turn(LOCAL, fetch, "u1", BODY);
+  assertEquals(res.status, 200);
+  assertEquals(await res.json(), { reply: "hi", chat_id: "c1" });
+  assertEquals(calls[0].url, "http://localhost:8000/turn");
+  assertEquals(calls[0].method, "POST");
+  assertEquals(calls[0].body, { user_id: "u1", chat_id: "c1", text: BODY.text });
+  assertEquals(calls[0].headers.get("x-tutor-secret"), "s3cret");
+  assertEquals(calls[0].headers.get("authorization"), null);
+});
+
+Deno.test("turn via Daytona sends the preview token", async () => {
+  const { fetch, calls } = fakeFetch({
+    "/ports/8000/preview-url": [PREVIEW],
+    "/turn": [json(200, { reply: "hi", chat_id: "c1" })],
+  });
+  assertEquals((await turn(DAYTONA, fetch, "u1", BODY)).status, 200);
+  const t = calls.find((c) => c.url.endsWith("/turn"))!;
+  assertEquals(t.url, "https://8000-sb1.proxy.daytona.works/turn");
+  assertEquals(t.headers.get("x-daytona-preview-token"), "ptok");
+});
+
+Deno.test("turn: agent connection refused → 503 asleep", async () => {
+  const { fetch } = fakeFetch({ "/turn": [new TypeError("connection refused")] });
+  const res = await turn(LOCAL, fetch, "u1", BODY);
+  assertEquals(res.status, 503);
+  assertEquals(await res.json(), { error: "asleep" });
+});
+
+Deno.test("turn: Daytona proxy non-JSON error → 503 asleep", async () => {
+  const { fetch } = fakeFetch({
+    "/ports/8000/preview-url": [PREVIEW],
+    "/turn": [() => new Response("<html>sandbox not running</html>", { status: 400 })],
+  });
+  const res = await turn(DAYTONA, fetch, "u1", BODY);
+  assertEquals(res.status, 503);
+  assertEquals(await res.json(), { error: "asleep" });
+});
+
+for (const [status, error] of [[404, "no such chat"], [502, "model failed"], [422, "bad request: x"]] as const) {
+  Deno.test(`turn: agent ${status} passed through with its error`, async () => {
+    const { fetch } = fakeFetch({ "/turn": [json(status, { error })] });
+    const res = await turn(LOCAL, fetch, "u1", BODY);
+    assertEquals(res.status, status);
+    assertEquals(await res.json(), { error });
+  });
+}
+
+for (const body of [{ text: "hi" }, { chat_id: "c1" }, { chat_id: "", text: "hi" }, null, "x"]) {
+  Deno.test(`turn: bad body ${JSON.stringify(body)} → 400, agent not called`, async () => {
+    const { fetch, calls } = fakeFetch({});
+    const res = await turn(LOCAL, fetch, "u1", body);
+    assertEquals(res.status, 400);
+    assertEquals(typeof (await res.json()).error, "string");
+    assertEquals(calls.length, 0);
+  });
+}
+
+// --- HTTP handlers: auth, CORS, status mapping ---
+
+function deps(over: Partial<Deps> = {}): Deps {
+  return {
+    env: LOCAL,
+    fetch: fakeFetch({ "/turn": [json(200, { reply: "hi", chat_id: "c1" })], "/health": [json(200, {})] }).fetch,
+    sleep: noSleep,
+    getUser: (token) => Promise.resolve(token === "good" ? "u1" : null),
+    ...over,
+  };
+}
+const req = (auth: string | null, body: unknown = BODY, method = "POST") =>
+  new Request("http://x/fn", {
+    method,
+    headers: auth ? { authorization: `Bearer ${auth}` } : {},
+    body: method === "POST" ? JSON.stringify(body) : undefined,
+  });
+
+Deno.test("handlers: OPTIONS → CORS preflight", async () => {
+  const res = await handleTurn(
+    req(null, null, "OPTIONS"),
+    deps({ env: { ...LOCAL, ALLOWED_ORIGIN: "https://a.app" } }),
+  );
+  assertEquals(res.status, 200);
+  assertEquals(res.headers.get("access-control-allow-origin"), "https://a.app");
+  assertEquals(res.headers.get("access-control-allow-headers"), "authorization, content-type, apikey, x-client-info");
+});
+
+Deno.test("handlers: missing or bad token → 401 sign in again", async () => {
+  for (const handler of [handleTurn, handleWake]) {
+    for (const token of [null, "bad"]) {
+      const res = await handler(req(token), deps());
+      assertEquals(res.status, 401);
+      assertEquals(await res.json(), { error: "sign in again" });
+      assertEquals(res.headers.get("access-control-allow-origin"), "*");
+    }
+  }
+});
+
+Deno.test("handleTurn: good token → agent reply with CORS", async () => {
+  const res = await handleTurn(req("good"), deps());
+  assertEquals(res.status, 200);
+  assertEquals(await res.json(), { reply: "hi", chat_id: "c1" });
+  assertEquals(res.headers.get("access-control-allow-origin"), "*");
+});
+
+Deno.test("handleTurn: invalid JSON → 400", async () => {
+  const r = new Request("http://x/fn", { method: "POST", headers: { authorization: "Bearer good" }, body: "{" });
+  assertEquals((await handleTurn(r, deps())).status, 400);
+});
+
+Deno.test("handleWake: woke → 200, timeout → 504", async () => {
+  const ok = await handleWake(req("good", {}), deps());
+  assertEquals(await ok.json(), { woke: false });
+  const down = fakeFetch({ "/health": [new TypeError("refused")] }).fetch;
+  const res = await handleWake(req("good", {}), deps({ fetch: down }));
+  assertEquals(res.status, 504);
+  assertEquals(await res.json(), { error: "the tutor didn't wake up" });
+});
+
+Deno.test("handleWake: Daytona API error → 502 one line", async () => {
+  const { fetch } = fakeFetch({ "/sandbox/sb1": [json(401, { message: "bad key" })] });
+  const res = await handleWake(req("good", {}), deps({ env: DAYTONA, fetch }));
+  assertEquals(res.status, 502);
+  assertEquals(await res.json(), { error: "Daytona said 401" });
+});

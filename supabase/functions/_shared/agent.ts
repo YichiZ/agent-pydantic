@@ -1,0 +1,179 @@
+// Logic shared by the tutor-turn and tutor-wake Edge Functions. Network, sleep, env and auth are injected so the
+// tests run offline.
+//
+// Daytona REST API (verified 2026-12-19 against https://www.daytona.io/docs/en/tools/api.md, the OpenAPI spec
+// https://www.daytona.io/docs/openapi.json and https://www.daytona.io/docs/en/preview.md):
+//   GET  /sandbox/{id}                      → Sandbox {state: "started" | "stopped" | "archived" | ...}
+//   POST /sandbox/{id}/start                → starts, restores from archived, or resumes from paused
+//   GET  /sandbox/{id}/ports/{port}/preview-url → {sandboxId, url, token}; send token as x-daytona-preview-token
+// Auth: Authorization: Bearer <DAYTONA_API_KEY>. A stop/start issues a new preview token, so fetch it per call.
+
+export type Env = Readonly<Record<string, string | undefined>>;
+export type Fetch = typeof globalThis.fetch;
+export type Sleep = (ms: number) => Promise<void>;
+/** Returns the user id for a valid access token, else null. */
+export type GetUser = (token: string) => Promise<string | null>;
+export interface Deps {
+  env: Env;
+  fetch: Fetch;
+  sleep: Sleep;
+  getUser: GetUser;
+}
+export interface AgentBase {
+  url: string;
+  headers: Record<string, string>;
+}
+
+const DAYTONA_API = "https://app.daytona.io/api";
+const AGENT_PORT = 8000;
+const POLL_MS = 2000;
+const WAKE_TIMEOUT_MS = 120_000;
+const HEALTH_TIMEOUT_MS = 5000;
+const START_STATES = new Set(["stopped", "archived", "paused"]);
+const ASLEEP = "asleep";
+const NOT_AWAKE = "the tutor didn't wake up";
+
+export class HttpError extends Error {
+  constructor(readonly status: number, message: string) {
+    super(message);
+  }
+}
+
+const jsonResponse = (status: number, body: unknown, headers: Record<string, string> = {}): Response =>
+  new Response(JSON.stringify(body), { status, headers: { ...headers, "content-type": "application/json" } });
+
+function required(env: Env, name: string): string {
+  const value = env[name];
+  if (!value) throw new HttpError(500, `server misconfigured: ${name} missing`);
+  return value;
+}
+
+async function daytona(env: Env, fetch: Fetch, method: string, path: string): Promise<Record<string, unknown>> {
+  const id = encodeURIComponent(required(env, "DAYTONA_SANDBOX_ID"));
+  const res = await fetch(`${DAYTONA_API}/sandbox/${id}${path}`, {
+    method,
+    headers: { authorization: `Bearer ${required(env, "DAYTONA_API_KEY")}` },
+  });
+  if (!res.ok) throw new HttpError(502, `Daytona said ${res.status}`);
+  return await res.json();
+}
+
+/** Where the agent listens: AGENT_URL locally, else the sandbox's preview URL plus its token. */
+export async function agentBase(env: Env, fetch: Fetch): Promise<AgentBase> {
+  if (env.AGENT_URL) return { url: env.AGENT_URL.replace(/\/+$/, ""), headers: {} };
+  const preview = await daytona(env, fetch, "GET", `/ports/${AGENT_PORT}/preview-url`);
+  return {
+    url: String(preview.url).replace(/\/+$/, ""),
+    headers: { "x-daytona-preview-token": String(preview.token), "x-daytona-skip-preview-warning": "true" },
+  };
+}
+
+async function healthy(base: AgentBase, fetch: Fetch): Promise<boolean> {
+  try {
+    const res = await fetch(`${base.url}/health`, {
+      headers: base.headers,
+      signal: AbortSignal.timeout(HEALTH_TIMEOUT_MS),
+    });
+    await res.body?.cancel();
+    return res.status === 200;
+  } catch {
+    return false;
+  }
+}
+
+/** Starts the sandbox if it sleeps, then waits until /health answers 200. woke = we had to start it. */
+export async function wake(env: Env, fetch: Fetch, sleep: Sleep): Promise<{ woke: boolean }> {
+  let woke = false;
+  if (!env.AGENT_URL) {
+    const { state } = await daytona(env, fetch, "GET", "");
+    // ponytail: other transitional states (starting, stopping, ...) just wait out the poll; a sandbox caught
+    // mid-stop times out and the browser's next wake starts it.
+    if (START_STATES.has(String(state))) {
+      await daytona(env, fetch, "POST", "/start");
+      woke = true;
+    }
+  }
+  const base = await agentBase(env, fetch); // after start: a restart issues a new preview token
+  for (let waited = 0; waited < WAKE_TIMEOUT_MS; waited += POLL_MS) {
+    if (waited > 0) await sleep(POLL_MS);
+    if (await healthy(base, fetch)) return { woke };
+  }
+  throw new HttpError(504, NOT_AWAKE);
+}
+
+function parseTurnBody(body: unknown): { chat_id: string; text: string } | null {
+  if (typeof body !== "object" || body === null) return null;
+  const { chat_id, text } = body as Record<string, unknown>;
+  if (typeof chat_id !== "string" || !chat_id || typeof text !== "string" || !text.trim()) return null;
+  return { chat_id, text };
+}
+
+/** Forwards one message to the agent. Never sends the browser's JWT, only the shared secret. */
+export async function turn(env: Env, fetch: Fetch, userId: string, body: unknown): Promise<Response> {
+  const parsed = parseTurnBody(body);
+  if (!parsed) return jsonResponse(400, { error: "chat_id and text are required" });
+  const secret = required(env, "TUTOR_SECRET");
+  let res: Response;
+  try {
+    const base = await agentBase(env, fetch);
+    res = await fetch(`${base.url}/turn`, {
+      method: "POST",
+      headers: { ...base.headers, "content-type": "application/json", "x-tutor-secret": secret },
+      body: JSON.stringify({ user_id: userId, ...parsed }),
+    });
+  } catch (err) {
+    if (err instanceof HttpError && err.status === 500) throw err;
+    return jsonResponse(503, { error: ASLEEP }); // unreachable, or Daytona can't give a preview URL
+  }
+  const data: unknown = await res.json().catch(() => null);
+  const error = (data as { error?: unknown } | null)?.error;
+  if (res.ok && data !== null) return jsonResponse(res.status, data);
+  // The agent's own errors always carry a string `error`; anything else came from the Daytona proxy.
+  if (!res.ok && typeof error === "string") return jsonResponse(res.status, { error });
+  if (res.ok) return jsonResponse(502, { error: "the tutor sent a bad reply" });
+  return jsonResponse(503, { error: ASLEEP });
+}
+
+function cors(env: Env): Record<string, string> {
+  return {
+    "access-control-allow-origin": env.ALLOWED_ORIGIN || "*",
+    "access-control-allow-headers": "authorization, content-type, apikey, x-client-info",
+    "access-control-allow-methods": "POST, OPTIONS",
+  };
+}
+
+type Action = (req: Request, deps: Deps, userId: string) => Promise<Response>;
+
+/** CORS, method check, auth and error mapping around one action. */
+function handler(action: Action): (req: Request, deps: Deps) => Promise<Response> {
+  return async (req, deps) => {
+    const headers = cors(deps.env);
+    if (req.method === "OPTIONS") return new Response("ok", { headers });
+    try {
+      if (req.method !== "POST") throw new HttpError(405, "use POST");
+      const token = req.headers.get("authorization")?.match(/^Bearer (.+)$/i)?.[1];
+      const userId = token ? await deps.getUser(token) : null;
+      if (!userId) throw new HttpError(401, "sign in again");
+      const res = await action(req, deps, userId);
+      return new Response(res.body, {
+        status: res.status,
+        headers: { ...headers, ...Object.fromEntries(res.headers) },
+      });
+    } catch (err) {
+      if (err instanceof HttpError) return jsonResponse(err.status, { error: err.message }, headers);
+      console.error("tutor function failed:", err instanceof Error ? err.message : "unknown error");
+      return jsonResponse(500, { error: "something went wrong" }, headers);
+    }
+  };
+}
+
+export const handleTurn = handler(async (req, deps, userId) => {
+  const body: unknown = await req.json().catch(() => {
+    throw new HttpError(400, "body must be JSON");
+  });
+  return turn(deps.env, deps.fetch, userId, body);
+});
+
+export const handleWake = handler(async (_req, deps) =>
+  jsonResponse(200, await wake(deps.env, deps.fetch, deps.sleep))
+);
