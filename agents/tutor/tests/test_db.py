@@ -9,6 +9,7 @@ import pytest
 
 from agents.tutor import db
 from agents.tutor.db import Hit, Section, mastery, pick_section, record_attempt, search
+from agents.tutor.store import rrf
 from agents.tutor.tests.conftest import source_id, user
 
 def test_init_db_creates_tables(conn):
@@ -124,14 +125,14 @@ def by_path(m: dict) -> dict:
     return {s.section_path: v for s, v in m.items()}
 
 
-# The search before it moved into Postgres (tutor.search): two ranked legs in SQL, fused in Python. Kept here only to
-# prove the function returns the same hits in the same order.
+# The search as it first was: two ranked legs in SQL, fused in Python. Kept here only to prove search_candidates
+# plus Store.search return the same hits in the same order (ties within a leg broken by chunk id).
 _FILTER = ("source_id IN (SELECT id FROM sources WHERE project_id = %(pid)s) "
            "AND (%(sid)s::uuid IS NULL OR source_id = %(sid)s) "
            "AND (%(prefix)s::text IS NULL OR section_path LIKE %(prefix)s || '%%')")
-_LEGS = (f"SELECT id FROM chunks WHERE {_FILTER} ORDER BY embedding <=> %(vec)s::vector LIMIT %(n)s",
+_LEGS = (f"SELECT id FROM chunks WHERE {_FILTER} ORDER BY embedding <=> %(vec)s::vector, id LIMIT %(n)s",
          f"SELECT id FROM chunks, websearch_to_tsquery('english', %(query)s) q WHERE tsv @@ q AND {_FILTER} "
-         "ORDER BY ts_rank(tsv, q) DESC LIMIT %(n)s")
+         "ORDER BY ts_rank(tsv, q) DESC, id LIMIT %(n)s")
 
 
 def legacy_search(conn, pid, query, vec, k=6, n=30, sid=None, prefix=None) -> list[Hit]:
@@ -151,7 +152,7 @@ def legacy_search(conn, pid, query, vec, k=6, n=30, sid=None, prefix=None) -> li
     return [rows[i] for i in ids]
 
 
-def test_search_function_matches_the_python_fusion_it_replaced(conn):
+def test_search_matches_the_python_fusion_it_started_as(conn):
     rng = random.Random(3)
     words = ["gears", "widgets", "LoRA", "adapters", "tuning", "frozen", "cheap", "model", "spin", "turn"]
     for i in range(60):
@@ -169,7 +170,7 @@ def test_search_function_matches_the_python_fusion_it_replaced(conn):
     assert found > 30
 
 
-FUNCTIONS = ("catalog", "search", "mastery", "quiz_material", "section_ref", "record_attempt", "claim_chat",
+FUNCTIONS = ("catalog", "search_candidates", "mastery", "quiz_material", "section_ref", "record_attempt", "claim_chat",
              "release_chat", "append_history", "bump_turns")
 
 
@@ -200,6 +201,19 @@ def test_tutor_agent_can_execute_but_not_read_tables(conn):
 def test_migrate_is_idempotent(conn):
     db.migrate(conn)
     test_only_tutor_agent_may_execute_the_functions(conn)
+
+
+def test_rrf_prefers_items_in_both_lists_and_ties_keep_first_appearance():
+    assert rrf([["a", "b"], ["c", "b"]]) == ["b", "a", "c"]  # a and c tie at 1/61: a (vector leg) came first
+    assert rrf([[], []]) == []
+
+
+def test_search_candidates_are_both_ranked_legs(conn):
+    add(conn, "Ch1 › Basics", "Gears turn widgets.", unit(0))
+    add(conn, "Ch2 › Tuning", "LoRA adapters.", unit(1))
+    rows = conn.execute("SELECT leg, rnk, section_path FROM tutor.search_candidates(project => %s, query => 'gears', "
+                        "vec => %s, n => 5) ORDER BY leg, rnk", (book_pid(conn), str(unit(1)))).fetchall()
+    assert rows == [(1, 1, "Ch2 › Tuning"), (1, 2, "Ch1 › Basics"), (2, 1, "Ch1 › Basics")]
 
 
 def test_search_keyword_leg_finds_exact_term(conn):
@@ -471,7 +485,8 @@ def test_bump_turns_only_steps_by_one(conn, delta):
 
 
 def test_no_function_returns_an_unbounded_set(conn):
-    # hosted PostgREST cuts set-returning RPCs at max_rows (1000); search is capped by k, section_ref by LIMIT 1
+    # hosted PostgREST cuts set-returning RPCs at max_rows (1000); search_candidates is capped at 2n, section_ref by
+    # LIMIT 1
     sets = {r[0] for r in conn.execute("SELECT proname FROM pg_proc WHERE pronamespace = 'tutor'::regnamespace "
                                        "AND proretset")}
-    assert sets <= {"search", "section_ref"}
+    assert sets <= {"search_candidates", "section_ref"}

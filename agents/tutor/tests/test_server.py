@@ -51,7 +51,7 @@ def wait_for_functions(conn, url: str, token: str) -> None:
     """The schema was just recreated: have PostgREST reload its cache, and wait until it sees the functions."""
     conn.execute("NOTIFY pgrst, 'reload schema'")
     headers = {"Authorization": f"Bearer {token}", "Content-Profile": "tutor", "Accept-Profile": "tutor"}
-    body = {"p_project_id": str(uuid.uuid4()), "p_source": "x", "p_section_path": "x"}
+    body = {"project": str(uuid.uuid4()), "source_name": "x", "path": "x"}
     deadline = time.monotonic() + 10
     while (r := httpx.post(f"{url}/rpc/section_ref", json=body, headers=headers)).status_code != 200:
         assert time.monotonic() < deadline, r.text
@@ -293,6 +293,14 @@ def test_turn_over_time_limit_is_504_and_saves_nothing(client, conn, monkeypatch
     assert chat_rows(conn, chat) == []
 
 
+def test_turn_and_its_data_calls_end_before_the_edge_gives_up():
+    # Edge Function wall clock ~150 s; the turn, then claim, count, save and release at up to 10 s each
+    from agents.tutor import server
+
+    assert server.TURN_TIMEOUT_S == 100
+    assert server.TURN_TIMEOUT_S + 4 * stores.TIMEOUT_S < 150
+
+
 def test_chat_saved_mid_turn_is_409_and_keeps_the_other_turn(client, conn):
     chat = new_chat(conn, uid := user(conn))
     with study_agent().override(model=saved_elsewhere(conn, chat, uid)):
@@ -346,7 +354,7 @@ def test_turns_that_reached_the_model_stay_counted(client, conn, monkeypatch):
     monkeypatch.setattr(server, "TURN_TIMEOUT_S", 0.05)
     with study_agent().override(model=FunctionModel(echo)):
         assert turn(client, uid, chat, "Q1").status_code == 504
-    monkeypatch.setattr(server, "TURN_TIMEOUT_S", 120)
+    monkeypatch.setattr(server, "TURN_TIMEOUT_S", 100)
     with study_agent().override(model=saved_elsewhere(conn, chat, uid)):
         assert turn(client, uid, chat, "Q1").status_code == 409
     assert turns_today(conn) == 3
@@ -395,6 +403,6 @@ def test_rest_api_refuses_the_browser_roles(rest_url, conn):
     wait_for_functions(conn, rest_url, agent_token(JWT_SECRET))
     profile = {"Content-Profile": "tutor", "Accept-Profile": "tutor"}
     for headers in ({}, {"Authorization": f"Bearer {agent_token(JWT_SECRET, role='authenticated')}"}):
-        r = httpx.post(f"{rest_url}/rpc/bump_turns", json={"p_delta": 1}, headers={**profile, **headers})
+        r = httpx.post(f"{rest_url}/rpc/bump_turns", json={"delta": 1}, headers={**profile, **headers})
         assert r.status_code in (401, 403), r.text
     assert turns_today(conn) == 0

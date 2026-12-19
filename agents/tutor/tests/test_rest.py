@@ -26,7 +26,7 @@ def test_calls_the_rpc_with_supabase_headers_and_named_args():
     assert str(r.url) == f"{URL}/rest/v1/rpc/section_ref" and r.method == "POST"
     assert (r.headers["apikey"], r.headers["authorization"]) == ("anon-key", "Bearer agent-jwt")
     assert (r.headers["content-profile"], r.headers["accept-profile"]) == ("tutor", "tutor")
-    assert json.loads(r.content) == {"p_project_id": str(pid), "p_source": "Book", "p_section_path": "A › B"}
+    assert json.loads(r.content) == {"project": str(pid), "source_name": "Book", "path": "A › B"}
 
 
 def test_void_function_with_empty_body_is_fine():

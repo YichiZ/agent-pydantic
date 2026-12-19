@@ -102,12 +102,15 @@ gitignored `agents/tutor/data/`.
 
 A React app (`web/tutor`) signs in with Supabase Auth and reads chats through PostgREST; each message goes through
 the `tutor-turn` Edge Function (which wakes the Daytona sandbox via `tutor-wake` when it sleeps) to this agent's HTTP
-server. Every query a chat runs is a Postgres function in schema `tutor` (`functions.sql`). The CLI calls them over
+server. Every query a chat runs is a plain Postgres function in schema `tutor` (`functions.sql`); what is done with
+the rows (fusing search's two rankings, averaging mastery scores) is Python's, in `store.py`. The CLI calls them over
 its direct connection; the deployed server calls them through Supabase's REST API (`/rest/v1/rpc/<function>`) as
 role `tutor_agent`, because Daytona's Tier 1/2 sandboxes allow outbound traffic only on port 443, so Postgres
 (5432/6543) times out from there. `tutor_agent` may execute those functions and nothing else: no table grants, and
 the browser's roles (`anon`, `authenticated`) may not execute them. A turn claims its chat for at most 150 s; a
 second message to a busy chat gets "this chat is still answering" at once, before any model call, and isn't counted.
+The server gives the model 100 s per turn; with its data calls (10 s each at most) it answers within the Edge
+Function's ~150 s wall clock, so the browser gets the tutor's own error rather than the platform's.
 
 1. Once, and after upgrades: `uv run --env-file <main checkout>/.env python -m agents tutor migrate` (prints
    `tutor schema migrated`). It adds the transcript view, row security, the browser's grants, the agent's functions
@@ -183,7 +186,7 @@ so the functions and the role exist.
   back, so other sites' browsers refuse the reply.
 - Sleep and wake: run the deploy script's `stop`, then send a message on the site. While stopped, Daytona's proxy answers
   `400 SANDBOX_NOT_RUNNING`; `tutor-turn` reports that as asleep, the browser calls `tutor-wake` and resends once.
-- The browser's roles can't call the agent's functions: `curl -si -X POST https://<ref>.supabase.co/rest/v1/rpc/bump_turns -H "apikey: $SUPABASE_ANON_KEY" -H 'Content-Profile: tutor' -H 'content-type: application/json' -d '{"p_delta":0}'`
+- The browser's roles can't call the agent's functions: `curl -si -X POST https://<ref>.supabase.co/rest/v1/rpc/bump_turns -H "apikey: $SUPABASE_ANON_KEY" -H 'Content-Profile: tutor' -H 'content-type: application/json' -d '{"delta":0}'`
   gives `401` (permission denied); a signed-in user's token gets `403`.
 - The sandbox reaches its data (not just `/health`): get the preview URL and token with
   `curl -s -H "Authorization: Bearer $DAYTONA_API_KEY" https://app.daytona.io/api/sandbox/$DAYTONA_SANDBOX_ID/ports/8000/preview-url`,

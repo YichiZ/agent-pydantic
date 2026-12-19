@@ -7,6 +7,7 @@ import json
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
+from statistics import fmean
 from typing import Any, Literal
 
 import httpx
@@ -73,6 +74,15 @@ BUSY: Busy = "busy"  # another turn holds the chat
 ChunkRow = tuple[str, str, int | None, int | None, str, str | None]  # node_path, section_path, pages, text, url
 
 
+def rrf(rankings: list[list[Any]], k: int = 60) -> list[Any]:
+    """Fuse rankings by the sum of 1/(k + rank), rank 1-based; ties keep first appearance."""
+    scores: dict[Any, float] = {}
+    for ranking in rankings:
+        for rank, id_ in enumerate(ranking, start=1):
+            scores[id_] = scores.get(id_, 0.0) + 1 / (k + rank)
+    return sorted(scores, key=lambda id_: -scores[id_])
+
+
 def _uuid(v: Any) -> uuid.UUID:
     return v if isinstance(v, uuid.UUID) else uuid.UUID(v)
 
@@ -83,46 +93,50 @@ class Store:
         self.close = close
 
     def catalog(self, project_id: uuid.UUID) -> Catalog:
-        out = self._rpc("catalog", {"p_project_id": project_id}, True)
+        out = self._rpc("catalog", {"project": project_id}, True)
         return Catalog({name: _uuid(id_) for name, id_ in out["sources"]},
                        [(_uuid(sid), ch) for sid, ch in out["chapters"]])
 
     def search(self, project_id: uuid.UUID, query: str, query_vec: list[float], k: int = 6, n: int = 30,
                source_id: uuid.UUID | None = None, section_prefix: str | None = None) -> list[Hit]:
-        """Hybrid search; `section_prefix` is matched literally (no LIKE wildcards)."""
-        rows = self._rpc("search", {
-            "p_project_id": project_id, "p_query": query, "p_k": k, "p_n": n, "p_source_id": source_id,
-            "p_vec": json.dumps([float(x) for x in query_vec], separators=(",", ":")),
-            "p_section_prefix": section_prefix}, False)
-        return [Hit(**r) for r in rows]
+        """Hybrid search: the vector and full-text top n, fused by reciprocal rank, top k. `section_prefix` is
+        matched literally."""
+        rows = self._rpc("search_candidates", {
+            "project": project_id, "query": query, "n": n, "src": source_id, "prefix": section_prefix,
+            "vec": json.dumps([float(x) for x in query_vec], separators=(",", ":"))}, False)
+        rows.sort(key=lambda r: (r["leg"], r["rnk"]))  # vector leg first, so it wins rrf's ties
+        hits = {r["id"]: Hit(r["node_path"], r["section_path"], r["page_start"], r["page_end"], r["text"],
+                             r["source"], r["url"]) for r in rows}
+        legs = [[r["id"] for r in rows if r["leg"] == leg] for leg in (1, 2)]
+        return [hits[id_] for id_ in rrf(legs)[:k]]
 
     def mastery(self, project_id: uuid.UUID, user_id: uuid.UUID) -> dict[Section, float | None]:
-        rows = self._rpc("mastery", {"p_project_id": project_id, "p_user_id": user_id, "p_last_n": LAST_N}, True)
-        return {Section(_uuid(sid), source, key, path): None if m is None else float(m)
-                for sid, source, key, path, m in rows}
+        """Every current section of the project -> mean of the user's last LAST_N scores, or None if never asked."""
+        rows = self._rpc("mastery", {"project": project_id, "uid": user_id, "last_n": LAST_N}, True)
+        return {Section(_uuid(sid), source, key, path): fmean(scores) if scores else None
+                for sid, source, key, path, scores in rows}
 
     def quiz_material(self, source_id: uuid.UUID, section_key: str, user_id: uuid.UUID,
                       recent: int) -> tuple[list[ChunkRow], list[str]]:
         """The section's chunks in reading order, and the user's last `recent` questions on it."""
-        out = self._rpc("quiz_material", {"p_source_id": source_id, "p_section_key": section_key,
-                                          "p_user_id": user_id, "p_recent": recent}, True)
+        out = self._rpc("quiz_material", {"src": source_id, "section": section_key, "uid": user_id,
+                                          "recent": recent}, True)
         return [tuple(r) for r in out["chunks"]], out["recent"]
 
     def section_ref(self, project_id: uuid.UUID, source: str, section_path: str) -> tuple[uuid.UUID, str] | None:
-        rows = self._rpc("section_ref", {"p_project_id": project_id, "p_source": source,
-                                         "p_section_path": section_path}, False)
+        rows = self._rpc("section_ref", {"project": project_id, "source_name": source,
+                                         "path": section_path}, False)
         return (_uuid(rows[0]["source_id"]), rows[0]["section_key"]) if rows else None
 
     def record_attempt(self, user_id: uuid.UUID, chat_id: uuid.UUID | None, source_id: uuid.UUID, section_key: str,
                        section_path: str, question: str, user_answer: str, score: int, feedback: str) -> None:
         self._rpc("record_attempt", {
-            "p_user_id": user_id, "p_chat_id": chat_id, "p_source_id": source_id, "p_section_key": section_key,
-            "p_section_path": section_path, "p_question": question, "p_user_answer": user_answer, "p_score": score,
-            "p_feedback": feedback}, True)
+            "uid": user_id, "chat": chat_id, "src": source_id, "section": section_key, "path": section_path,
+            "question": question, "answer": user_answer, "score": score, "feedback": feedback}, True)
 
     def claim_chat(self, chat_id: uuid.UUID, user_id: uuid.UUID) -> Claim | Busy | None:
         """Holds the user's chat for this turn; BUSY if another turn holds it, None if missing or someone else's."""
-        r = self._rpc("claim_chat", {"p_chat_id": chat_id, "p_user_id": user_id}, True)
+        r = self._rpc("claim_chat", {"chat": chat_id, "uid": user_id}, True)
         if r is None:
             return None
         if not r["claimed"]:
@@ -132,19 +146,19 @@ class Store:
         return Claim(chat, r["busy_until"])
 
     def release_chat(self, claim: Claim) -> None:
-        self._rpc("release_chat", {"p_chat_id": claim.chat.id, "p_user_id": claim.chat.user_id,
-                                   "p_busy_until": claim.busy_until}, True)
+        self._rpc("release_chat", {"chat": claim.chat.id, "uid": claim.chat.user_id,
+                                   "claimed_until": claim.busy_until}, True)
 
     def append_history(self, chat_id: uuid.UUID, user_id: uuid.UUID, expected_len: int,
                        new_messages: list[ModelMessage]) -> bool:
         """Saves the turn and lets go of the chat, only if the history is still `expected_len` long (as claimed)."""
         messages = json.loads(ModelMessagesTypeAdapter.dump_json(new_messages))
-        return self._rpc("append_history", {"p_chat_id": chat_id, "p_user_id": user_id,
-                                            "p_expected_len": expected_len, "p_messages": messages}, True)
+        return self._rpc("append_history", {"chat": chat_id, "uid": user_id,
+                                            "expected_len": expected_len, "messages": messages}, True)
 
     def bump_turns(self, delta: int) -> int:
         """Adds delta to today's site-wide turn count; returns the new count."""
-        return self._rpc("bump_turns", {"p_delta": delta}, True)
+        return self._rpc("bump_turns", {"delta": delta}, True)
 
 
 def local(conn: psycopg.Connection) -> Store:
