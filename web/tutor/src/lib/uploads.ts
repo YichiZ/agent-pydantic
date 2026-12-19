@@ -51,10 +51,35 @@ const REASONS: Record<string, (u: Usage | null) => string> = {
   timeout: () => "Indexing didn't finish in time. Try again.",
   stuck: () => "The upload didn't finish. Delete this source and add the PDF again.",
 }
+/** A link's own reasons (step 6), where they differ from a PDF's. */
+const LINK_REASONS: Record<string, string> = {
+  bad_url: "This doesn't look like a valid link.",
+  not_https: 'Only https:// links can be added.',
+  bad_port: 'Only links on the standard https port (443) can be added.',
+  userinfo: "Links with a user name or password can't be added.",
+  blocked_address: "This link isn't allowed (private address).",
+  unresolvable: "Couldn't find that website.",
+  unreachable: "Couldn't connect to the site.",
+  too_many_redirects: 'The link redirects too many times.',
+  bad_type: "This link isn't a web page or plain text.",
+  page_too_big: 'The page is over 5 MB.',
+  needs_login: "This page needs a login, so it can't be read.",
+  timeout: 'The site took too long to respond.',
+  stuck: "Adding this link didn't finish. Try again.",
+}
 
-/** The short reason a failed source shows (§3.5), from `meta.error`. */
-export const failureReason = (s: Source, usage: Usage | null) =>
-  (REASONS[s.meta?.error ?? ''] ?? (() => 'Indexing failed. Try again.'))(usage)
+function linkReason(code: string): string | undefined {
+  const http = /^http_(\d{3})$/.exec(code)
+  return http ? `The page returned HTTP ${http[1]}` : LINK_REASONS[code]
+}
+
+/** The short reason a failed source shows (§3.5), from `meta.error`. A link whose Refresh failed still has its last
+ * indexed copy in search, and says so. */
+export function failureReason(s: Source, usage: Usage | null): string {
+  const code = s.meta?.error ?? ''
+  const why = (s.kind === 'web' && linkReason(code)) || (REASONS[code] ?? (() => 'Indexing failed. Try again.'))(usage)
+  return s.kind === 'web' && s.meta?.indexed_at ? `${why.replace(/[^.]$/, '$&.')} The last copy is still searchable.` : why
+}
 
 /** Rows still on their way to Ready: the Knowledge Base polls while there are any. */
 export const busyCount = (sources: Source[]) => sources.filter((s) => s.status === 'pending' || s.status === 'indexing').length
@@ -89,34 +114,40 @@ async function uploadOne(deps: UploadDeps, file: File): Promise<string> {
   return row.id
 }
 
-/** Add & Index (§3.4 step 3): insert and upload each file (`PARALLEL` at a time), then one `tutor-index` call for all
- * uploaded files. Every outcome is reported per file through `report`; this never throws. */
-export async function addAndIndex(items: Upload[], deps: UploadDeps, report: (key: string, p: UploadPatch) => void) {
-  const uploaded = new Map<string, string>()  // source id -> item key
+/** Adds each item with `add` (`PARALLEL` at a time), then one `index` call for all added; an item with a `sourceId`
+ * is only re-indexed. Every outcome is reported per item through `report`; this never throws. */
+export async function addThenIndex<T extends { key: string; sourceId?: string }>(
+  items: T[], add: (item: T) => Promise<string>, index: UploadDeps['index'], report: (key: string, p: UploadPatch) => void,
+) {
+  const added = new Map<string, string>()  // source id -> item key
   await runLimited(items, PARALLEL, async (it) => {
-    if (it.sourceId) return void uploaded.set(it.sourceId, it.key)
+    if (it.sourceId) return void added.set(it.sourceId, it.key)
     report(it.key, { phase: 'uploading' })
     try {
-      const id = await uploadOne(deps, it.file)
-      uploaded.set(id, it.key)
+      const id = await add(it)
+      added.set(id, it.key)
       report(it.key, { phase: 'indexing', sourceId: id })
     } catch (e) {
       report(it.key, { phase: 'failed', error: (e as Error).message })
     }
   })
-  if (uploaded.size === 0) return
+  if (added.size === 0) return
   try {
-    const { skipped = [] } = await deps.index([...uploaded.keys()])
+    const { skipped = [] } = await index([...added.keys()])
     const why = new Map(skipped.map((s) => [s.id, s.reason]))
-    for (const [id, key] of uploaded) {
+    for (const [id, key] of added) {
       report(key, why.has(id) ? { phase: 'failed', sourceId: id, error: `Not indexed: ${why.get(id)}` } : { phase: 'done', sourceId: id })
     }
   } catch (e) {
-    for (const [id, key] of uploaded) {
+    for (const [id, key] of added) {
       report(key, { phase: 'failed', sourceId: id, error: `Indexing didn't start: ${(e as Error).message}` })
     }
   }
 }
+
+/** Add & Index (§3.4 step 3) for PDFs: insert and upload each file, then index them all. */
+export const addAndIndex = (items: Upload[], deps: UploadDeps, report: (key: string, p: UploadPatch) => void) =>
+  addThenIndex(items, (it) => uploadOne(deps, it.file), deps.index, report)
 
 export function uploadDeps(sb: SupabaseClient, projectId: string): UploadDeps {
   return {
@@ -147,19 +178,34 @@ export async function renameSource(sb: SupabaseClient, id: string, name: string)
   if (error) throw new Error(oneLine(error.message))
 }
 
-/** Deletes the row (its passages and quiz history go with it), then its file. A file left behind is only logged: the
- * daily clean-up removes it. */
-export async function deleteSource(sb: SupabaseClient, s: Source): Promise<void> {
-  must(await tutor(sb).from('sources').delete().eq('id', s.id))
-  if (!s.origin) return
-  const { error } = await sb.storage.from(BUCKET).remove([s.origin])
-  if (error) console.warn(`removing ${s.origin} failed: ${error.message}`)
+/** Where the source's file is in Storage: a PDF's stored path, a link's snapshot `{uid}/{id}.md` (§4.4). */
+export function filePath(s: Source, uid: string): string | null {
+  return s.kind === 'web' ? `${uid}/${s.id}.md` : s.origin
 }
 
-/** A one-minute link that downloads the user's PDF under its name. */
+async function userId(sb: SupabaseClient): Promise<string> {
+  const { data } = await sb.auth.getSession()
+  const id = data.session?.user.id
+  if (!id) throw new Error('You are signed out. Sign in again.')
+  return id
+}
+
+/** Deletes the row (its passages and quiz history go with it), then its file. A file left behind (or a link never
+ * indexed, so with no snapshot) is only logged: the daily clean-up removes it. */
+export async function deleteSource(sb: SupabaseClient, s: Source): Promise<void> {
+  must(await tutor(sb).from('sources').delete().eq('id', s.id))
+  const path = filePath(s, await userId(sb))
+  if (!path) return
+  const { error } = await sb.storage.from(BUCKET).remove([path])
+  if (error) console.warn(`removing ${path} failed: ${error.message}`)
+}
+
+/** A one-minute link that downloads the user's PDF, or a link's Markdown snapshot, under its name. */
 export async function downloadUrl(sb: SupabaseClient, s: Source): Promise<string> {
-  if (!s.origin) throw new Error('This source has no file')
-  const { data, error } = await sb.storage.from(BUCKET).createSignedUrl(s.origin, 60, { download: s.name })
+  const path = filePath(s, await userId(sb))
+  if (!path) throw new Error('This source has no file')
+  const name = s.kind === 'web' ? `${s.name}.md` : s.name
+  const { data, error } = await sb.storage.from(BUCKET).createSignedUrl(path, 60, { download: name })
   if (error) throw new Error(oneLine(error.message))
   return data.signedUrl
 }

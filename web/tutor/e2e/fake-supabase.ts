@@ -258,6 +258,89 @@ function uploadsState(opts: UploadOptions, sources: Source[], projects: Project[
 }
 // --- step 5: uploads (end) ---
 
+// --- step 6: links (begin) ---
+export const LINK_PASSAGES = 12
+const LINK_DB_BYTES = 51_200  // 50 KB
+const LINK_FILE_BYTES = 18_432  // the snapshot, 18 KB
+/** The database trigger's check on a browser link (https, no spaces or user info, port 443, at most 2048 chars). */
+const HTTPS_LINK = /^https:\/\/[^\s/@:?#]+(:443)?([/?#]\S*)?$/i
+
+/** The page title the fake indexer gives a link: its last path segment in title case ("caching-guide" → "Caching Guide"). */
+export function linkTitle(url: string): string {
+  const seg = new URL(url).pathname.split('/').filter(Boolean).pop() ?? new URL(url).hostname
+  return seg.split(/[-_]/).map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(' ')
+}
+
+/** Links as the browser sees them: a kind 'web' insert keeps its URL as origin; after tutor-index the row reads
+ * indexing, then ready on the next source reads, named after its page title the first time (snapshot in Storage at
+ * {uid}/{id}.md). A URL containing "login" fails with needs_login; Refresh of one containing "flaky" fails with
+ * http_503 and keeps its last copy (meta.indexed_at stays). Records link inserts and tutor-index calls. */
+function linksState(sources: Source[], now: () => string) {
+  const st = { inserts: [] as Record<string, unknown>[], indexed: [] as string[][], polls: new Map<string, number>() }
+  const advance = () => {
+    for (const [id, polls] of st.polls) {
+      const row = sources.find((x) => x.id === id)
+      if (!row) { st.polls.delete(id); continue }
+      st.polls.set(id, polls + 1)
+      if (polls === 0) continue  // still Indexing… on the first read
+      st.polls.delete(id)
+      const url = row.origin ?? ''
+      const refresh = !!row.meta.indexed_at
+      if (url.includes('login') && !refresh) Object.assign(row, { status: 'failed', meta: { error: 'needs_login' } })
+      else if (url.includes('flaky') && refresh) Object.assign(row, { status: 'failed', meta: { ...row.meta, error: 'http_503' } })
+      else {
+        if (!refresh) {
+          let name = linkTitle(url)
+          for (let k = 2; sources.some((x) => x !== row && x.project_id === row.project_id && x.name === name); k++) name = `${linkTitle(url)} (${k})`
+          row.name = name
+        }
+        Object.assign(row, {
+          status: 'ready', byte_size: LINK_FILE_BYTES, db_bytes: LINK_DB_BYTES,
+          meta: { passages: LINK_PASSAGES, parse_mode: 'web', indexed_at: now() },
+        })
+      }
+    }
+  }
+  async function route(url: URL, method: string, body: () => Record<string, unknown>, send: (s: number, j?: unknown) => Promise<void>, one: boolean): Promise<boolean> {
+    const path = decodeURIComponent(url.pathname)
+    if (method === 'GET' && path === '/rest/v1/sources') { advance(); return false }
+    if (method === 'POST' && path === '/rest/v1/sources' && body().kind === 'web') {
+      const b = body()
+      st.inserts.push(b)
+      const origin = String(b.origin)
+      if (!HTTPS_LINK.test(origin) || origin.length > 2048) {
+        await send(400, { code: 'P0001', message: 'Only https:// links on port 443 can be added.' })
+        return true
+      }
+      const id = `src-l${st.inserts.length}`
+      sources.push({
+        id, project_id: String(b.project_id), name: String(b.name), kind: 'web', origin, status: 'pending', byte_size: 0,
+        db_bytes: 0, hidden_at: null, meta: {}, template_source_id: null, created_at: now(),
+      })
+      const out = { id, name: b.name, origin }
+      await send(201, one ? out : [out])
+      return true
+    }
+    if (method === 'POST' && path === '/functions/v1/tutor-index') {
+      const ids = (body() as { source_ids: string[] }).source_ids
+      const rows = ids.map((id) => sources.find((x) => x.id === id && !x.template_source_id))
+      if (!rows.every((r) => r?.kind === 'web')) return false  // PDFs: step 5's handler
+      st.indexed.push(ids)
+      const skipped = []
+      for (const row of rows as Source[]) {
+        if (row.status === 'indexing') { skipped.push({ id: row.id, reason: "It's already indexing or indexed." }); continue }
+        row.status = 'indexing'
+        st.polls.set(row.id, 0)
+      }
+      await send(200, { queued: ids.filter((id) => !skipped.some((s) => s.id === id)), skipped })
+      return true
+    }
+    return false
+  }
+  return { st, route }
+}
+// --- step 6: links (end) ---
+
 /** Answers every call to the fake Supabase origin from an in-memory store kept for this test. */
 export async function fakeSupabase(page: Page, opts: Options = {}) {
   let clock = Date.parse('2026-12-01T00:00:00Z')
@@ -271,8 +354,10 @@ export async function fakeSupabase(page: Page, opts: Options = {}) {
   const projects: Project[] = opts.newUser ? [] : [PROJECT]
   const sources: Source[] = opts.newUser ? [] : lessons(PROJECT.id)
   const uploads = uploadsState(opts.uploads ?? {}, sources, projects, now)
+  const links = linksState(sources, now)  // step 6
   const store = {
     chats, messages, projects, sources, seeded: !opts.newUser, ensures: 0, turns: 0, wakes: 0, uploads: uploads.st,
+    links: links.st,  // step 6
     bodies: [] as Record<string, unknown>[], messagesUsed: opts.messagesUsed ?? 0,
     deleteRequests: 0,  // step 7
   }
@@ -292,6 +377,8 @@ export async function fakeSupabase(page: Page, opts: Options = {}) {
       body: json === undefined ? '' : JSON.stringify(json),
     })
     if (method === 'OPTIONS') return send(204)
+    const reqBody = () => (req.postData() ? req.postDataJSON() : {})
+    if (await links.route(url, method, reqBody, send, !!req.headers().accept?.includes('vnd.pgrst.object'))) return  // step 6
     if (await uploads.route(route, url, method, send)) return
     const body = req.postData() ? req.postDataJSON() : {}
 

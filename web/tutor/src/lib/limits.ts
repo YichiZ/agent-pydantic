@@ -15,6 +15,12 @@ export const left = ({ used, max }: Allowance) => Math.max(0, max - used)
 /** Megabytes with at most one decimal: "25", "12.6". */
 export const mb = (bytes: number) => String(Math.round(bytes / MB * 10) / 10)
 
+/** A file or source size for a row: "2 KB" under a megabyte, else "1.4 MB". The limit lines keep `mb`. */
+export function size(bytes: number): string {
+  const kb = Math.round(bytes / 1024)
+  return kb < 1024 ? `${bytes > 0 ? Math.max(1, kb) : 0} KB` : `${mb(bytes)} MB`
+}
+
 export const messagesLeft = (a: Allowance) => `${left(a)} of ${a.max} messages left this month`
 export const projectsLeft = (a: Allowance) => `${left(a)} of ${a.max} new projects left this month`
 export const kbLeft = (a: Allowance) => `${mb(left(a))} of ${mb(a.max)} MB left`

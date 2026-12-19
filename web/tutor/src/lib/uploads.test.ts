@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { Source } from './kb'
 import type { Usage } from './limits'
-import { addAndIndex, busyCount, checkFiles, failureReason, runLimited, type UploadDeps, type UploadPatch } from './uploads'
+import { addAndIndex, busyCount, checkFiles, failureReason, filePath, runLimited, type UploadDeps, type UploadPatch } from './uploads'
 
 const MB = 1_048_576
 const pdf = (name: string, bytes: number, type = 'application/pdf') => new File([new Uint8Array(bytes)], name, { type })
@@ -55,6 +55,29 @@ describe('failureReason', () => {
     expect(failureReason(failed('timeout'), null)).toBe("Indexing didn't finish in time. Try again.")
     expect(failureReason(failed('failed'), null)).toBe('Indexing failed. Try again.')
     expect(failureReason(failed(), null)).toBe('Indexing failed. Try again.')
+  })
+
+  it('gives links their own reasons, and says when the last copy is still searchable', () => {
+    const link = (error: string, indexed?: boolean) => source({
+      kind: 'web', status: 'failed', meta: { error, ...(indexed && { indexed_at: '2026-12-01T00:00:00Z' }) },
+    })
+    expect(failureReason(link('needs_login'), null)).toBe("This page needs a login, so it can't be read.")
+    expect(failureReason(link('http_403'), null)).toBe('The page returned HTTP 403')
+    expect(failureReason(link('blocked_address'), null)).toBe("This link isn't allowed (private address).")
+    expect(failureReason(link('page_too_big'), null)).toBe('The page is over 5 MB.')
+    expect(failureReason(link('timeout'), null)).toBe('The site took too long to respond.')
+    expect(failureReason(link('stuck'), null)).toBe("Adding this link didn't finish. Try again.")
+    expect(failureReason(link('no_storage'), usage(0, 23 * MB))).toMatch(/^Not enough file storage left/)
+    expect(failureReason(link('unreachable', true), null))
+      .toBe("Couldn't connect to the site. The last copy is still searchable.")
+  })
+})
+
+describe('filePath', () => {
+  it('is the stored path of a PDF and {uid}/{id}.md of a link', () => {
+    expect(filePath(source({ origin: 'u/s1.pdf' }), 'u')).toBe('u/s1.pdf')
+    expect(filePath(source({ kind: 'web', origin: 'https://example.com/a', id: 'l1' }), 'u')).toBe('u/l1.md')
+    expect(filePath(source({ origin: null }), 'u')).toBeNull()
   })
 })
 
@@ -133,4 +156,9 @@ describe('addAndIndex', () => {
       deps({ index: vi.fn(async () => ({ queued: [], skipped: [{ id: 'id1', reason: 'uploads are paused' }] })) }))
     expect(skip.a).toEqual({ phase: 'failed', sourceId: 'id1', error: 'Not indexed: uploads are paused' })
   })
+})
+
+it('ends a link reason with a full stop before the last-copy note', () => {
+  expect(failureReason(source({ kind: 'web', status: 'failed', meta: { error: 'http_503', indexed_at: '2026-12-01T00:00:00Z' } }), null))
+    .toBe('The page returned HTTP 503. The last copy is still searchable.')
 })

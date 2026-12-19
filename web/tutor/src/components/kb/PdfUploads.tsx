@@ -1,7 +1,7 @@
 import { useRef, useState, type DragEvent } from 'react'
 import { AlertTriangle, Check, FileText, FileUp, LoaderCircle, RotateCcw, X } from 'lucide-react'
 import type { Source } from '@/lib/kb'
-import { mb, type Usage } from '@/lib/limits'
+import { size, type Usage } from '@/lib/limits'
 import { addAndIndex, checkFiles, type Check as FileCheck, type UploadDeps, type UploadPatch } from '@/lib/uploads'
 import { cn } from '@/lib/utils'
 import { FOCUS } from '@/pages/landing/styles'
@@ -46,7 +46,7 @@ export function usePdfUploads(sources: Source[], usage: Usage | null) {
   }
 }
 
-/** Drop zone and multi-file picker; PDFs only (links come later). */
+/** Drop zone and multi-file picker; PDFs only (links have their own box, LinkInput). */
 export function PdfDrop({ onFiles, disabled }: { onFiles: (files: File[]) => void; disabled?: boolean }) {
   const input = useRef<HTMLInputElement>(null)
   const [over, setOver] = useState(false)
@@ -96,7 +96,7 @@ export function UploadList({ uploads, onRetry }: {
             <div className="min-w-0 flex-1">
               <p className="flex items-baseline gap-2">
                 <span className="min-w-0 truncate text-sm text-ink" title={it.file.name}>{it.file.name}</span>
-                <span className="shrink-0 text-xs text-graphite tabular-nums">{mb(it.file.size)} MB</span>
+                <span className="shrink-0 text-xs text-graphite tabular-nums">{size(it.file.size)}</span>
               </p>
               {error && <p role="alert" className="mt-0.5 text-xs text-red-pencil">{error}</p>}
               {!error && check?.warning && (

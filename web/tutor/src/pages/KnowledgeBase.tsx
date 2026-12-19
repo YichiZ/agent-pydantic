@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { ArrowUpRight, Download, EyeOff, FileText, Link2, MoreHorizontal, Pencil, RotateCcw, Search, Trash2 } from 'lucide-react'
+import { ArrowUpRight, Download, EyeOff, FileText, Link2, MoreHorizontal, Pencil, RefreshCw, RotateCcw, Search, Trash2 } from 'lucide-react'
 import { SupportLink } from '@/components/SupportLink'
 import { AddSourcesDialog } from '@/components/kb/AddSourcesDialog'
 import { SourceEditDialog, type SourceEdit } from '@/components/kb/SourceEditDialog'
@@ -26,7 +26,8 @@ const ACTION = cn('inline-flex h-8 items-center whitespace-nowrap gap-1.5 rounde
   'hover:bg-ink/[0.05] hover:text-ink [&>svg]:size-3.5', FOCUS)
 
 type Props = { sb: SupabaseClient; project: Project; usage: Usage | null; refreshUsage: () => void; email: string }
-/** What a row can do; starter rows only hide, the user's own PDFs download, rename, delete and retry. */
+/** What a row can do; starter rows only hide, the user's own sources download, rename, delete and retry (a link:
+ * Refresh, which re-fetches the page the same way). */
 type Actions = { hide: (s: Source) => void; edit: (e: SourceEdit) => void; download: (s: Source) => void; retry: (s: Source) => void }
 
 /** The project's sources (design doc §3.3): your own first, then the starter lessons; add, filter, hide and restore.
@@ -180,19 +181,32 @@ function Row({ source: s, actions, usage, email }: { source: Source; actions: Ac
   )
 }
 
-/** Download, Retry (failed only), and Rename / Delete under ⋯. */
+/** Retry (a failed PDF) or Refresh (a failed link), Open URL (a link), Download (a PDF, or a link once indexed), and
+ * Refresh (a ready link) / Rename / Delete under ⋯. */
 function OwnActions({ source: s, actions }: { source: Source; actions: Actions }) {
+  const link = s.kind === 'web'
+  const failed = s.status === 'failed'
+  const Again = link ? RefreshCw : RotateCcw
+  const again = link ? 'Refresh' : 'Retry'
+  const file = link ? !!s.meta?.indexed_at : !!s.origin
   return (
     <div className="-mr-2 flex items-center justify-end gap-0.5">
-      {s.status === 'failed' && (
+      {failed && (
         <button type="button" onClick={() => actions.retry(s)} className={cn(ACTION, 'text-pine hover:text-pine')}
-          aria-label={`Retry ${s.name}`} title="Retry indexing">
-          <RotateCcw /><span className="hidden @md:inline">Retry</span>
+          aria-label={`${again} ${s.name}`} title={link ? 'Fetch the page again' : 'Retry indexing'}>
+          <Again /><span className="hidden @md:inline">{again}</span>
         </button>
       )}
-      {s.kind === 'pdf' && s.origin && (
-        <button type="button" onClick={() => actions.download(s)} className={ACTION} aria-label={`Download ${s.name}`} title="Download">
-          <Download /><span className={cn('hidden', s.status !== 'failed' && '@md:inline')}>Download</span>
+      {link && s.origin && (
+        <a href={s.origin} target="_blank" rel="noreferrer" className={ACTION} aria-label={`Open ${s.name} (new tab)`}
+          title="Open URL">
+          <span className={cn('hidden', !failed && '@md:inline')}>Open URL</span><ArrowUpRight />
+        </a>
+      )}
+      {file && (
+        <button type="button" onClick={() => actions.download(s)} className={ACTION} aria-label={`Download ${s.name}`}
+          title={link ? 'Download the saved copy (Markdown)' : 'Download'}>
+          <Download /><span className={cn('hidden', !failed && !link && '@md:inline')}>Download</span>
         </button>
       )}
       <DropdownMenu>
@@ -200,6 +214,9 @@ function OwnActions({ source: s, actions }: { source: Source; actions: Actions }
           <MoreHorizontal />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="min-w-36">
+          {link && s.status === 'ready' && (
+            <DropdownMenuItem onSelect={() => actions.retry(s)}><RefreshCw />Refresh</DropdownMenuItem>
+          )}
           <DropdownMenuItem onSelect={() => actions.edit({ kind: 'rename', source: s })}><Pencil />Rename</DropdownMenuItem>
           <DropdownMenuItem onSelect={() => actions.edit({ kind: 'delete', source: s })}
             className="text-red-pencil data-highlighted:bg-red-pencil/[0.07] [&_svg]:text-red-pencil">

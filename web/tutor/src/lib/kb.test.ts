@@ -50,6 +50,7 @@ describe('rows', () => {
     expect(sourceSubtitle(src({ origin: 'https://www.hellointerview.com/learn/x' }))).toBe('hellointerview.com')
     expect(sourceSubtitle(src({ kind: 'pdf', origin: null, byte_size: 2.1 * 1_048_576 }))).toBe('2.1 MB')
     expect(sourceSubtitle(src({ kind: 'pdf', origin: null, byte_size: null }))).toBe('PDF')
+    expect(sourceSubtitle(src({ kind: 'pdf', origin: null, byte_size: 2048 }))).toBe('2 KB')
     expect(sourceSubtitle(src({ origin: 'not a url' }))).toBe('')
   })
 
@@ -58,6 +59,7 @@ describe('rows', () => {
     expect(sourceStatus(src({ meta: { passages: 1 } }))).toBe('Ready · 1 passage')
     expect(sourceStatus(src({ meta: {} }))).toBe('Ready')
     expect(sourceStatus(src({ meta: { passages: 40 }, db_bytes: 1_572_864 }))).toBe('Ready · 40 passages · 1.5 MB')
+    expect(sourceStatus(src({ meta: { passages: 2 }, db_bytes: 2048 }))).toBe('Ready · 2 passages · 2 KB')
     expect(sourceStatus(src({ status: 'indexing' }))).toBe('Indexing…')
     expect(sourceStatus(src({ status: 'pending' }))).toBe('Pending')
     expect(sourceStatus(src({ status: 'failed' }))).toBe('Failed')

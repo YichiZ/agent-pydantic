@@ -1,4 +1,4 @@
-import { mb } from './limits'
+import { size } from './limits'
 
 /** A `tutor.sources` row as the browser reads it. `template_source_id` set: a starter row copied from a template. */
 export type Source = {
@@ -32,7 +32,7 @@ export function groupSources(sources: Source[], filter: string) {
 
 export function sourceSubtitle(s: Source): string {
   if (s.kind === 'web') return domainOf(s.origin)
-  return s.byte_size ? `${mb(s.byte_size)} MB` : 'PDF'
+  return s.byte_size ? size(s.byte_size) : 'PDF'
 }
 
 const STATUS: Record<string, string> = { pending: 'Pending', indexing: 'Indexing…', failed: 'Failed' }
@@ -42,7 +42,7 @@ export function sourceStatus(s: Source): string {
   const n = s.meta?.passages
   const parts = ['Ready']
   if (typeof n === 'number') parts.push(`${n} ${n === 1 ? 'passage' : 'passages'}`)
-  if (s.db_bytes) parts.push(`${mb(s.db_bytes)} MB`)
+  if (s.db_bytes) parts.push(size(s.db_bytes))
   return parts.join(' · ')
 }
 

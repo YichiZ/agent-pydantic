@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { BookOpen } from 'lucide-react'
+import { LinkInput, useLinks } from '@/components/kb/LinkInput'
 import { PdfDrop, UploadList, usePdfUploads } from '@/components/kb/PdfUploads'
 import { Button } from '@/components/ui/button'
 import { DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -8,11 +9,12 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { left, limitMessage, projectsLeft, type Usage } from '@/lib/limits'
 import { createProject, NAME_MAX, startFromTemplate, templateName } from '@/lib/projects'
+import { linkDeps } from '@/lib/links'
 import { uploadDeps } from '@/lib/uploads'
 import { cn } from '@/lib/utils'
 import { FOCUS } from '@/pages/landing/styles'
 
-/** New project (§3.1 Flow C): a name and optional PDFs, or Start from a course. Render inside an open DialogContent;
+/** New project (§3.1 Flow C): a name and optional PDFs and links, or Start from a course. Render inside an open DialogContent;
  * `onDone(id)` switches to the project once its files are uploaded and queued. */
 export function NewProject({ sb, usage, templates, onDone, onCancel }: {
   sb: SupabaseClient; usage: Usage | null; templates: string[]; onDone: (id: string) => void; onCancel: () => void
@@ -22,6 +24,8 @@ export function NewProject({ sb, usage, templates, onDone, onCancel }: {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const uploads = usePdfUploads([], usage)
+  const links = useLinks([], usage)
+  const running = uploads.running || links.running
   const allowance = usage?.projects
   const none = !!allowance && left(allowance) === 0 && !created
 
@@ -32,7 +36,9 @@ export function NewProject({ sb, usage, templates, onDone, onCancel }: {
     try {
       const id = created ?? await createProject(sb, name)
       setCreated(id)
-      if (await uploads.run(uploadDeps(sb, id)) && !uploads.failed) onDone(id)
+      const pdfs = await uploads.run(uploadDeps(sb, id))
+      const urls = await links.run(linkDeps(sb, id))
+      if (pdfs && urls && !uploads.failed && !links.failed) onDone(id)
     } catch (err) {
       setError((err as Error).message)
     } finally {
@@ -55,8 +61,8 @@ export function NewProject({ sb, usage, templates, onDone, onCancel }: {
       <DialogHeader>
         <DialogTitle className="font-serif text-xl">New project</DialogTitle>
         <DialogDescription>
-          {created ? 'Project created. Fix or remove the files that failed, or open it now.'
-            : 'A project keeps its own sources and chats. Add PDFs now or later.'}
+          {created ? 'Project created. Fix or remove the sources that failed, or open it now.'
+            : 'A project keeps its own sources and chats. Add PDFs and links now or later.'}
         </DialogDescription>
       </DialogHeader>
       <div className="flex flex-col gap-2">
@@ -66,6 +72,8 @@ export function NewProject({ sb, usage, templates, onDone, onCancel }: {
       </div>
       <PdfDrop onFiles={uploads.add} disabled={busy || none} />
       <UploadList uploads={uploads} onRetry={(key) => { if (created) void uploads.retry(key, uploadDeps(sb, created)) }} />
+      <LinkInput links={links} disabled={busy || none}
+        onRetry={(url) => { if (created) void links.retry(url, linkDeps(sb, created)) }} />
       {allowance && (
         <p className={cn('text-xs tabular-nums', none ? 'text-red-pencil' : 'text-graphite')}>
           {none && allowance.resets_on
@@ -91,7 +99,7 @@ export function NewProject({ sb, usage, templates, onDone, onCancel }: {
       <DialogFooter>
         <Button type="button" variant="outline" onClick={() => (created ? onDone(created) : onCancel())}>
           {created ? 'Open project' : 'Cancel'}</Button>
-        <Button type="submit" disabled={busy || none || uploads.running || (!!created && uploads.ready.length === 0)}>
+        <Button type="submit" disabled={busy || none || running || (!!created && uploads.ready.length + links.ready.length === 0)}>
           {busy ? 'Creating…' : created ? 'Add & Index' : 'Create project'}
         </Button>
       </DialogFooter>
