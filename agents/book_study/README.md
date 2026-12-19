@@ -1,7 +1,10 @@
 # book_study
 
-A terminal study partner for your own PDF copy of a book. It answers questions only from the book, citing
-`[section path, p. N]`, and quizzes you one question at a time, favouring the sections you know least.
+A terminal study partner for the material you're preparing from: your own PDF books and web pages you've saved
+locally. Material is grouped into **projects** (one per area of prep), each holding any number of **sources** (a PDF
+book, a captured web course, blog posts). In a project it answers questions only from that project's sources, citing
+`[Source › section path, p. N]` for a PDF and `[Source › section path](url)` for a web page, and quizzes you one
+question at a time, favouring the sections you know least across all the project's sources.
 
 ## Setup
 
@@ -16,54 +19,115 @@ Put `OPENAI_API_KEY=...` (used for embeddings) in the main checkout's `.env`. In
 
 ## Commands
 
+Commands that embed or chat (`ingest`, `chat`) need `OPENAI_API_KEY`: write `uv run --env-file <main checkout>/.env`
+instead of `uv run` unless you symlinked `.env` (see Setup).
+
 ```sh
-uv run --env-file <main checkout>/.env python -m agents book_study ingest book.pdf  # replace the book; quiz history is kept
-uv run --env-file <main checkout>/.env python -m agents book_study chat            # ask questions, or "quiz me on chapter 3"
-uv run --env-file <main checkout>/.env python -m agents book_study progress        # mastery per section, weakest first
+uv run python -m agents book_study project create NAME       # start an empty project
+uv run python -m agents book_study project list              # projects and their source counts
+uv run python -m agents book_study ingest --project NAME [--source NAME] PATH   # PDF or capture folder; adds or replaces
+uv run python -m agents book_study remove-source --project NAME SOURCE          # deletes its chunks and quiz history
+uv run python -m agents book_study capture-web URL --source NAME [--prefix PATH] [--exclude SEG ...] [--single]
+                                   [--max-pages N] [--replace]   # save web pages as Markdown (below)
+uv run python -m agents book_study chat [--project NAME]     # ask questions, or "quiz me on chapter 3"
+uv run python -m agents book_study progress [--project NAME] # mastery per source and section, weakest first
 ```
 
+`--project` can be left off `chat` and `progress` when there is only one project. `--source` defaults to the PDF's
+file name or the folder's name. Re-ingesting a source replaces only that source's text and keeps its quiz history.
 `exit`, `quit` or Ctrl-D ends a chat session.
+
+### The existing AI Engineering book
+
+The first command you run on a database from before projects moves the book into project "AI engineering" as source
+"AI Engineering", keeping every quiz grade and without re-embedding. To re-ingest that book later, name the source so
+it replaces the existing one instead of adding a second copy:
+
+```sh
+uv run python -m agents book_study ingest --project "AI engineering" --source "AI Engineering" ai-engineering.pdf
+```
+
+### Capturing web pages
+
+`capture-web` opens a real Chromium window with its own saved profile, follows links under a URL prefix one page at a
+time (about a second apart, at most `--max-pages`, default 50), and saves each page's main text as Markdown in
+`agents/book_study/data/web/<source-slug>/`. It doesn't ingest; look at the files, then run `ingest` on the folder.
+Page text never goes to a model while capturing.
+
+The Agentic System Design track on Hello Interview:
+
+```sh
+uv run python -m agents book_study capture-web https://www.hellointerview.com/learn/agentic-system-design/in-a-hurry/introduction \
+  --prefix /learn/agentic-system-design/ --exclude vote --source "Hello Interview"
+uv run python -m agents book_study project create "Agentic system design"
+uv run python -m agents book_study ingest --project "Agentic system design" agents/book_study/data/web/hello-interview --source "Hello Interview"
+```
+
+On the first run, when the start page sends the window to the site's sign-in page, sign in yourself in that window,
+then press Enter in the terminal. The login is kept in the profile, so later runs skip this until the session expires. The code never
+sees your password.
+
+- `--prefix` is the URL path to stay under (default: the start URL's folder). `--exclude` skips URLs with any of
+  those path segments. `--single` saves only the start page, for one blog post.
+- Without `--replace`, a capture adds new pages and overwrites the ones it fetched again, but keeps files for pages
+  that have since disappeared from the site; `ingest` reads the whole folder, so those stay in the source. Use
+  `--replace` for a clean refresh: it empties the folder before capturing.
+- The folder is named from `--source` (lowercase, runs of other characters become `-`), so two names that slugify
+  the same ("Hello Interview" and "hello-interview") share one folder.
+
+Captured pages, the browser profile (`data/browser-profile/`, which holds your login) and eval cases all stay in the
+gitignored `agents/book_study/data/`.
 
 ## What you can ask
 
-Talk to it in plain English; it decides when to search the book and when to quiz you. Run `progress` to see the
-chapter and section names it knows.
+Talk to it in plain English; it decides when to search the project's sources and when to quiz you. A chat is in one
+project and sees all of that project's sources, never another project's. Run `progress` to see the source, chapter
+and section names it knows (for a web source, each page is one lesson).
 
-**Questions about the book.** Every claim comes with a `[section path, p. N]` citation, so you can go back and read
-it. If the book doesn't cover something, it says so first and labels anything it adds from outside the book.
+**Questions about your sources.** Every claim comes with a citation naming its source, so you can go back and read
+it: `[Source › section path, p. N]` for a PDF, `[Source › page › heading](url)` for a web page. When an answer draws
+on several sources it says which claim came from which, and points out where they disagree. If the sources don't
+cover something, it says so first and labels anything it adds from outside them.
 
 - Concepts: "What is RAG?", "Explain how sampling temperature works."
 - Comparisons: "When should I finetune instead of using RAG?", "How do the evaluation approaches differ?"
 - Reasons: "Why would you try prompt engineering before finetuning?"
-- Within one chapter: "In chapter 3, what metrics are discussed?" (chapter numbers or names both work)
+- Within one source, chapter or lesson: "What does the Hello Interview RAG lesson say about chunking?", "In chapter
+  3, what metrics are discussed?" (chapter numbers or names both work)
 - Follow-ups: "Give me an example of that.", "Which page was that on?"
 
 **Quizzes.** One question at a time, testing understanding (explain, why, compare, when), not trivia.
 
-- "Quiz me": picks from the whole book, favouring sections you haven't seen or keep missing.
-- "Quiz me on chapter 4" or "Quiz me on evaluation": limits it to a chapter or topic.
+- "Quiz me": picks from all the project's sources, favouring sections you haven't seen or keep missing.
+- "Quiz me on Hello Interview", "Quiz me on chapter 4" or "Quiz me on evaluation": limits it to a source, a chapter
+  or lesson, or a topic.
 - Answer in your own words. It grades 0 (missed), 1 (partial) or 2 (got it), says what you got right and what you
   missed with a citation, and saves the grade.
 - Mid-quiz you can ask a follow-up ("why is that?") and then say `next` for another question.
 
-**Your progress.** `progress` lists every section by chapter, weakest first: `unseen`, or the mean of your last three
-grades (0.0–2.0). Re-ingesting the book keeps this history.
+**Your progress.** `progress` lists each source in turn: a PDF's chapters in book order with their sections weakest
+first, a web source's lessons weakest first. Each shows `unseen` or the mean of your last three grades (0.0–2.0).
+Re-ingesting or re-capturing a source keeps this history (a web lesson is keyed by its URL, so a renamed page keeps
+its grades); `remove-source` deletes it.
 
-The bot can't see figures, and only knows table contents that the PDF's text layer has. It answers from one book; ask
-it about something else and it will say the book doesn't cover it.
+The bot can't see figures or images, and only knows table contents that the PDF's text layer has. Ask it about
+something outside the project's sources and it will say they don't cover it.
 
-The PDF needs bookmarks (an outline): chapters and sections come from them.
+A PDF needs bookmarks (an outline): chapters and sections come from them. A captured page's headings play the same
+part.
 
 ## Cost
 
-- Embedding the whole book (`ingest`): about $0.005 with `text-embedding-3-small`.
+- Embedding the whole book (`ingest`): about $0.005 with `text-embedding-3-small`. A captured web source costs in
+  proportion to its text.
+- Capturing web pages: nothing (local browser, no model).
 - Each question you ask (one query embedding): about $0.0000004.
 - Chat and grading: on your Codex subscription, no API charge.
 
 ## Evals
 
 ```sh
-uv run python -m agents.book_study.evals [--kind retrieval|answer|all]   # default all
+uv run python -m agents.book_study.evals [--kind retrieval|answer|all] [--project NAME]   # default all, "AI engineering"
 ```
 
 Cases are in `agents/book_study/data/evals.json` (gitignored: they are tailored to the book). Each run prints a
@@ -74,7 +138,8 @@ summary and the failing case ids, and writes per-case detail to `agents/book_stu
   the book's terms; tests the vector leg), `scoped` (searched within one chapter), `cross` (answer spans two
   sections). Time is embed + SQL per query; cost is query embedding tokens at $0.02/1M.
 - **Answer** (6 cases): one fresh `study_agent()` conversation per case on the real models. `cite`: the answer cites
-  `[path, p. N]` in the expected section. `not_covered`: says "doesn't cover" before any citation. `quiz`: "quiz me
+  the expected section (`[Source › path, p. N]` or `[Source › path](url)`; the source name is dropped before
+  matching). `not_covered`: says "doesn't cover" before any citation. `quiz`: "quiz me
   on chapter 6" makes `start_quiz` find a section, ends with a question and writes no attempt (any attempts a run
   creates are deleted). Chat runs on the Codex subscription ($0; tokens reported); cost is query embeddings.
 
@@ -96,5 +161,6 @@ a06 fails because the model passes the scope as "chapter 6", which `start_quiz` 
 
 ## Your data stays local
 
-The Postgres volume (`book-study_pgdata`) holds the book's text and your quiz history. Nothing derived from the book
-goes in git: tests use invented text, and `agents/book_study/data/` is gitignored for any local files.
+The Postgres volume (`book-study_pgdata`) holds your sources' text and your quiz history. Nothing derived from them
+goes in git: tests use invented text, and `agents/book_study/data/` (captured pages, the browser profile with your
+login, eval cases and eval runs) is gitignored.
