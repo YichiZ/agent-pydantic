@@ -238,11 +238,16 @@ def test_db_unreachable_hides_connection_details(client, conn, monkeypatch, stor
     assert turn(client, uid, chat, "Q1").json() == {"error": "the tutor can't reach its database; try again"}
 
 
-def test_bad_request_is_one_line_error(client, conn):
-    r = turn(client, user(conn), uuid.uuid4(), "")
-    assert r.status_code == 422 and r.json() == {"error": "bad request: invalid text"}
+def test_bad_request_is_400_with_one_line_error(client, conn):
+    # the Edge Function forwards the browser's body unchecked, so this is the only validation
+    for text in ("", "  \n "):
+        r = turn(client, user(conn), uuid.uuid4(), text)
+        assert r.status_code == 400 and r.json() == {"error": "bad request: invalid text"}
     r = client.post("/turn", json={"user_id": "not-a-uuid-SECRETINPUT", "text": "x" * 4001}, headers=OK)
-    assert r.status_code == 422 and r.json() == {"error": "bad request: invalid chat_id, text, user_id"}
+    assert r.status_code == 400 and r.json() == {"error": "bad request: invalid chat_id, text, user_id"}
+    for body in ({"user_id": str(user(conn)), "chat_id": "", "text": "hi"}, {"user_id": str(user(conn))}):
+        r = client.post("/turn", json=body, headers=OK)
+        assert r.status_code == 400 and r.json()["error"].startswith("bad request: invalid chat_id")
 
 
 def test_long_chat_keeps_full_history(client, conn):

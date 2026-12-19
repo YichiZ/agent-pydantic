@@ -109,17 +109,9 @@ export async function wake(env: Env, fetch: Fetch, sleep: Sleep, now: Now): Prom
   throw new HttpError(504, NOT_AWAKE);
 }
 
-function parseTurnBody(body: unknown): { chat_id: string; text: string } | null {
-  if (typeof body !== "object" || body === null) return null;
-  const { chat_id, text } = body as Record<string, unknown>;
-  if (typeof chat_id !== "string" || !chat_id || typeof text !== "string" || !text.trim()) return null;
-  return { chat_id, text };
-}
-
-/** Forwards one message to the agent. Never sends the browser's JWT, only the shared secret. */
+/** Forwards the browser's JSON body to the agent, which validates it, with user_id from the JWT (overwriting any the
+ * browser sent). Sends the shared secret, never the browser's JWT. */
 export async function turn(env: Env, fetch: Fetch, userId: string, body: unknown): Promise<Response> {
-  const parsed = parseTurnBody(body);
-  if (!parsed) return jsonResponse(400, { error: "chat_id and text are required" });
   const secret = required(env, "TUTOR_SECRET");
   let base: AgentBase;
   try {
@@ -133,26 +125,27 @@ export async function turn(env: Env, fetch: Fetch, userId: string, body: unknown
     res = await fetch(`${base.url}/turn`, {
       method: "POST",
       headers: { ...base.headers, "content-type": "application/json", "x-tutor-secret": secret },
-      body: JSON.stringify({ user_id: userId, ...parsed }),
+      body: JSON.stringify({ ...(body as object), user_id: userId }),
     });
   } catch (err) {
     const message = `${err instanceof Error ? err.message : err} ${(err as { cause?: unknown })?.cause ?? ""}`;
     if (NOT_CONNECTED.test(message)) return jsonResponse(503, { error: ASLEEP });
     return jsonResponse(502, { error: NO_ANSWER }); // sent, then the connection dropped mid-turn
   }
-  const data: unknown = await res.json().catch(() => null);
-  const error = (data as { error?: unknown } | null)?.error;
-  if (res.ok && data !== null) return jsonResponse(res.status, data);
-  // The agent's own errors always carry a string `error`; anything else came from the Daytona proxy.
-  // 401 = our TUTOR_SECRET is wrong; the browser would read a 401 as "sign in again", which can't fix that.
-  if (res.status === 401 && typeof error === "string") {
-    return jsonResponse(500, { error: "the tutor is misconfigured" });
-  }
-  if (!res.ok && typeof error === "string") return jsonResponse(res.status, { error });
-  // A bare 500 is the agent's own server crashing (it's up, so not asleep); other non-JSON errors are the proxy's.
-  if (res.ok || res.status === 500) return jsonResponse(502, { error: "the tutor sent a bad reply" });
-  // The proxy's own gateway errors: it forwarded the turn and gave up waiting, so the agent may still save it.
-  if (res.status === 502 || res.status === 504) return jsonResponse(res.status, { error: NO_ANSWER });
+  return relay(res.status, await res.json().catch(() => undefined));
+}
+
+// What the browser gets for the agent's reply. The agent's own replies are JSON; the rest came from the Daytona proxy.
+//   JSON with a string `error`, 401  → 500 misconfigured (our TUTOR_SECRET is wrong; "sign in again" can't fix it)
+//   JSON with a string `error`       → as is (the agent's errors, 400 bad body included)
+//   JSON, 2xx                        → as is (the reply)
+//   not JSON, 500 / 502 / 504        → as is, NO_ANSWER (the turn reached the agent and may still save)
+//   not JSON, anything else          → 503 asleep (e.g. Daytona's 400 SANDBOX_NOT_RUNNING); the browser wakes it
+function relay(status: number, data: unknown): Response {
+  const error = (data as { error?: unknown } | undefined)?.error;
+  if (status === 401 && typeof error === "string") return jsonResponse(500, { error: "the tutor is misconfigured" });
+  if (typeof error === "string" || (status < 300 && data !== undefined)) return jsonResponse(status, data);
+  if (status === 500 || status === 502 || status === 504) return jsonResponse(status, { error: NO_ANSWER });
   return jsonResponse(503, { error: ASLEEP });
 }
 

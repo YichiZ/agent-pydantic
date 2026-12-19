@@ -109,6 +109,8 @@ role `tutor_agent`, because Daytona's Tier 1/2 sandboxes allow outbound traffic 
 (5432/6543) times out from there. `tutor_agent` may execute those functions and nothing else: no table grants, and
 the browser's roles (`anon`, `authenticated`) may not execute them. A turn claims its chat for at most 150 s; a
 second message to a busy chat gets "this chat is still answering" at once, before any model call, and isn't counted.
+The Edge Functions do only what the sandbox can't: check the user's JWT, wake the sandbox, and forward the browser's
+body with `user_id` set from the JWT; the server validates the body (400) and every other error is its own.
 The server gives the model 100 s per turn; with its data calls (10 s each at most) it answers within the Edge
 Function's ~150 s wall clock, so the browser gets the tutor's own error rather than the platform's.
 

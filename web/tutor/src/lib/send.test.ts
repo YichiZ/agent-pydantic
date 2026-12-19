@@ -73,8 +73,18 @@ describe('sendMessage', () => {
     expect(invoke.mock.calls.map((c) => (c as unknown[])[0])).toEqual(['tutor-turn', 'tutor-wake'])
   })
 
-  it.each([502, 504])('%i (the turn may have run) → error, no wake, no resend', async (status) => {
+  it.each([500, 502, 504])('%i (the turn may have run) → error, no wake, no resend', async (status) => {
     const error = "the tutor didn't answer in time; check the chat before resending"
+    const { sb, invoke } = fakeSb([{ status, error }])
+    await expect(sendMessage(base, { sb })).rejects.toThrow(error)
+    expect(invoke).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    [400, 'bad request: invalid text'],
+    [404, 'no such chat'],
+    [409, 'this chat is still answering; try again in a moment'],
+  ])('the agent\'s %i → throws its line, no wake, no resend', async (status, error) => {
     const { sb, invoke } = fakeSb([{ status, error }])
     await expect(sendMessage(base, { sb })).rejects.toThrow(error)
     expect(invoke).toHaveBeenCalledTimes(1)

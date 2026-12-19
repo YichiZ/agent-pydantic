@@ -56,7 +56,7 @@ app = FastAPI(lifespan=lifespan)
 class TurnIn(BaseModel):
     user_id: UUID
     chat_id: UUID
-    text: str = Field(min_length=1, max_length=4000)
+    text: str = Field(max_length=4000, pattern=r"\S")  # not blank
 
 
 def _error(status: int, msg: str) -> JSONResponse:
@@ -65,8 +65,9 @@ def _error(status: int, msg: str) -> JSONResponse:
 
 @app.exception_handler(RequestValidationError)
 async def bad_request(_request: Request, exc: RequestValidationError) -> JSONResponse:
+    """The Edge Function forwards the browser's body unchecked, so this is where it is validated."""
     fields = sorted({str(e["loc"][-1]) for e in exc.errors()})  # names only: never echo the input
-    return _error(422, f"bad request: invalid {', '.join(fields)}")
+    return _error(400, f"bad request: invalid {', '.join(fields)}")
 
 
 @app.get("/health")
