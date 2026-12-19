@@ -71,17 +71,32 @@ def test_chat_messages_view_extracts_text(conn):
     assert rows == [("user", "Q1"), ("assistant", "A1"), ("user", "Q2"), ("assistant", "A2")]
 
 
-def test_load_chat_round_trips_and_checks_owner(conn):
+def test_claim_chat_round_trips_checks_owner_and_refuses_while_busy(conn):
     a, b = user(conn, "a@test"), user(conn, "b@test")
     chat = new_chat(conn, a)
     history = two_turn_history()
     db.save_history(conn, chat, history)
-    with conn.transaction():
-        loaded = db.load_chat(conn, chat, a)
+    assert db.claim_chat(conn, chat, b) is None
+    assert db.claim_chat(conn, uuid.uuid4(), a) is None
+    claim = db.claim_chat(conn, chat, a)
+    loaded = claim.chat
     assert (loaded.id, loaded.user_id, loaded.title) == (chat, a, "T")
     assert ModelMessagesTypeAdapter.dump_python(loaded.history) == ModelMessagesTypeAdapter.dump_python(history)
-    assert db.load_chat(conn, chat, b) is None
-    assert db.load_chat(conn, uuid.uuid4(), a) is None
+    assert db.claim_chat(conn, chat, a) == db.BUSY  # claimed until about 150 s from now
+    assert db.claim_chat(conn, chat, b) is None  # someone else's chat stays invisible, busy or not
+    db.release_chat(conn, claim)
+    assert db.claim_chat(conn, chat, a) not in (None, db.BUSY)
+
+
+def test_release_only_lets_go_of_its_own_claim(conn):
+    chat = new_chat(conn, a := user(conn))
+    old = db.claim_chat(conn, chat, a)
+    conn.execute("UPDATE chats SET busy_until = now() - interval '1 second' WHERE id = %s", (chat,))  # expired
+    new = db.claim_chat(conn, chat, a)
+    db.release_chat(conn, old)  # the crashed turn's late release must not free the new claim
+    assert db.claim_chat(conn, chat, a) == db.BUSY
+    db.release_chat(conn, new)
+    assert db.claim_chat(conn, chat, a) not in (None, db.BUSY)
 
 
 def test_save_history_bumps_updated_at(conn):
@@ -183,5 +198,5 @@ def test_append_history_is_optimistic_and_checks_owner(conn):
     assert not db.append_history(conn, chat, a, 0, second)  # someone else saved since we loaded: nothing changes
     assert not db.append_history(conn, chat, b, 4, second)  # not b's chat
     assert db.append_history(conn, chat, a, 4, second)
-    loaded = db.load_chat(conn, chat, a)
+    loaded = db.claim_chat(conn, chat, a).chat
     assert ModelMessagesTypeAdapter.dump_python(loaded.history) == ModelMessagesTypeAdapter.dump_python(history)

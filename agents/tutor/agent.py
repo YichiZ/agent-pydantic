@@ -1,6 +1,7 @@
 """The study agent: answers from one project's sources with citations, quizzes one question at a time and records
 grades."""
 
+import asyncio
 import random
 import re
 import uuid
@@ -75,7 +76,8 @@ async def search_sources(ctx: RunContext[Deps], query: str, source: str | None =
     """Search the project's sources for passages about `query`, optionally only one source and one chapter."""
     store, pid = ctx.deps.store, ctx.deps.project_id
     sid = None
-    catalog = store.catalog(pid) if source or chapter else None
+    # Off the event loop: a store call blocks (up to the REST timeout) and would stall every other turn.
+    catalog = await asyncio.to_thread(store.catalog, pid) if source or chapter else None
     if source:
         sources = catalog.sources
         sid = next((i for name, i in sources.items() if name.lower() == source.lower()), None)
@@ -89,7 +91,8 @@ async def search_sources(ctx: RunContext[Deps], query: str, source: str | None =
             listed = "\n".join(matches or chapters)
             return f"Chapter {chapter!r} matches {'several' if matches else 'no'} chapters. Choose one of:\n{listed}"
         prefix = f"{matches[0]}{SEP.rstrip()}"  # "1. X ›" so "1." can't match "10."
-    hits = store.search(pid, query, await ingest.embed_query(query), source_id=sid, section_prefix=prefix)
+    vec = await ingest.embed_query(query)
+    hits = await asyncio.to_thread(store.search, pid, query, vec, source_id=sid, section_prefix=prefix)
     if not hits:
         return "No passages found."
     return "\n\n".join(_format(h) for h in hits)

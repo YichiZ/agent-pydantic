@@ -13,7 +13,7 @@ from dotenv import load_dotenv
 from pgvector.psycopg import register_vector
 from pydantic_ai.messages import ModelMessage, ModelMessagesTypeAdapter
 
-from agents.tutor.store import LAST_N, Chat, Hit, Section, local  # noqa: F401 (re-exported)
+from agents.tutor.store import BUSY, LAST_N, Busy, Chat, Claim, Hit, Section, local  # noqa: F401 (re-exported)
 
 load_dotenv()
 
@@ -42,7 +42,8 @@ CREATE TABLE IF NOT EXISTS chats (id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id uuid NOT NULL REFERENCES auth.users ON DELETE CASCADE,
   project_id uuid NOT NULL REFERENCES projects ON DELETE CASCADE, title text NOT NULL,
   history jsonb NOT NULL DEFAULT '[]', created_at timestamptz NOT NULL DEFAULT now(),
-  updated_at timestamptz NOT NULL DEFAULT now());
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  busy_until timestamptz);  -- a turn is answering until then (claim_chat); NULL or past: free
 CREATE TABLE IF NOT EXISTS attempts (id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id uuid NOT NULL REFERENCES auth.users ON DELETE CASCADE,
   chat_id uuid REFERENCES chats ON DELETE SET NULL,  -- null for CLI attempts
@@ -58,6 +59,7 @@ MIGRATION = """
 -- An attempts table from before per-user quizzes lacks these; live Supabase had it empty, so NOT NULL is safe.
 ALTER TABLE attempts ADD COLUMN IF NOT EXISTS user_id uuid NOT NULL REFERENCES auth.users ON DELETE CASCADE;
 ALTER TABLE attempts ADD COLUMN IF NOT EXISTS chat_id uuid;
+ALTER TABLE chats ADD COLUMN IF NOT EXISTS busy_until timestamptz;
 DO $$ BEGIN
   IF NOT EXISTS (SELECT FROM pg_constraint WHERE conname = 'attempts_chat_id_fkey'
                  AND conrelid = 'attempts'::regclass) THEN
@@ -224,8 +226,12 @@ def search(conn: psycopg.Connection, project_id: uuid.UUID, query: str, query_ve
     return local(conn).search(project_id, query, query_vec, k, n, source_id, section_prefix)
 
 
-def load_chat(conn: psycopg.Connection, chat_id: uuid.UUID, user_id: uuid.UUID) -> Chat | None:
-    return local(conn).load_chat(chat_id, user_id)
+def claim_chat(conn: psycopg.Connection, chat_id: uuid.UUID, user_id: uuid.UUID) -> Claim | Busy | None:
+    return local(conn).claim_chat(chat_id, user_id)
+
+
+def release_chat(conn: psycopg.Connection, claim: Claim) -> None:
+    local(conn).release_chat(claim)
 
 
 def append_history(conn: psycopg.Connection, chat_id: uuid.UUID, user_id: uuid.UUID, expected_len: int,

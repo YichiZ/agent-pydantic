@@ -78,32 +78,15 @@ def health() -> dict:
 async def turn(body: TurnIn, x_tutor_secret: str = Header("")):
     if not hmac.compare_digest(x_tutor_secret.encode(), os.environ["TUTOR_SECRET"].encode()):
         return _error(401, "bad or missing X-Tutor-Secret")
-    # The agent runs on this event loop (its cached model client is bound to one loop); blocking store calls the
-    # server makes itself go to the threadpool.
+    # The agent runs on this event loop (its cached model client is bound to one loop); blocking store calls go to
+    # the threadpool.
     try:
         store = await run_in_threadpool(open_store)
     except DATA_ERRORS:
         log.exception("cannot reach the database")
         return _error(502, NO_DB)
     try:
-        try:
-            used = await run_in_threadpool(store.bump_turns, 1)  # own committed statement: no shared lock held
-        except DATA_ERRORS:
-            log.exception("cannot count the turn")
-            return _error(502, NO_DB)
-        answered = False
-        try:
-            if used > DAILY_LIMIT:
-                return _error(429, LIMIT_REACHED)
-            out = await _answer(store, body)
-            answered = not isinstance(out, JSONResponse)
-            return out
-        finally:
-            if not answered:  # only answered turns count
-                try:
-                    await run_in_threadpool(store.bump_turns, -1)
-                except DATA_ERRORS:
-                    log.exception("cannot take back the count of an unanswered turn")
+        return await _claimed_turn(store, body)
     finally:
         store.close()
 
@@ -116,28 +99,68 @@ def open_store() -> stores.Store:
     return stores.local(db.connect())
 
 
-async def _answer(store: stores.Store, body: TurnIn) -> dict | JSONResponse:
+async def _claimed_turn(store: stores.Store, body: TurnIn) -> dict | JSONResponse:
+    """Claim the chat (a busy one is refused before any cost), count the turn, answer, save or let go.
+
+    The count is given back only for failures before the model is called; once it ran, the turn cost money and
+    stays counted, so failing or racing turns can't get around the daily cap.
+    """
     try:
-        chat = await run_in_threadpool(store.load_chat, body.chat_id, body.user_id)
-        if chat is None:
-            return _error(404, "no such chat")
+        claim = await run_in_threadpool(store.claim_chat, body.chat_id, body.user_id)
+    except DATA_ERRORS:
+        log.exception("cannot claim chat %s", body.chat_id)
+        return _error(502, NO_DB)
+    if claim is None:
+        return _error(404, "no such chat")
+    if claim == stores.BUSY:
+        return _error(409, BUSY)
+    saved = False
+    try:
+        try:
+            # ponytail: if this call's reply is lost after Postgres committed, the count is one too high for
+            # the day; it doesn't double-bill, so it isn't made idempotent.
+            used = await run_in_threadpool(store.bump_turns, 1)
+        except DATA_ERRORS:
+            log.exception("cannot count the turn")
+            return _error(502, NO_DB)
+        if used > DAILY_LIMIT:
+            await _quietly(store.bump_turns, -1)  # refused before the model: give the count back
+            return _error(429, LIMIT_REACHED)
+        out, saved = await _answer(store, body, claim.chat)
+        return out
+    finally:
+        if not saved:  # a saved turn let go of the chat already; the 150 s expiry covers a crash here
+            await _quietly(store.release_chat, claim)
+
+
+async def _quietly(fn, *args) -> None:
+    try:
+        await run_in_threadpool(fn, *args)
+    except DATA_ERRORS:
+        log.exception("%s failed", getattr(fn, "__name__", fn))
+
+
+async def _answer(store: stores.Store, body: TurnIn, chat: stores.Chat) -> tuple[dict | JSONResponse, bool]:
+    """(response, saved)."""
+    try:
         deps = Deps(store, random.Random(), chat.project_id, body.user_id, chat.id)
         async with asyncio.timeout(TURN_TIMEOUT_S):
             result = await study_agent().run(body.text, deps=deps, message_history=chat.history)
-        # Optimistic: saved only if no other turn saved since load_chat. all_messages() is trimmed, so append.
-        # ponytail: quiz grades recorded during a turn that then loses this race (or fails) stay recorded; a
-        # transaction across the model call would need a held connection, which the REST store can't do.
+        # all_messages() is trimmed, so append. The length check is a second guard behind the claim: a turn whose
+        # claim lapsed can't save over a newer one.
+        # ponytail: quiz grades recorded during a turn that then fails stay recorded; a transaction across the
+        # model call would need a held connection, which the REST store can't do.
         saved = await run_in_threadpool(store.append_history, chat.id, body.user_id, len(chat.history),
                                         result.new_messages())
     except Exception as e:
         log.exception("turn failed for chat %s", body.chat_id)
         if isinstance(e, TimeoutError):
-            return _error(504, TOO_SLOW)
+            return _error(504, TOO_SLOW), False
         if isinstance(e, DATA_ERRORS):
-            return _error(502, NO_DB)
+            return _error(502, NO_DB), False
         if isinstance(e, MODEL_ERRORS):
-            return _error(502, NO_MODEL)
-        return _error(502, TURN_FAILED)
+            return _error(502, NO_MODEL), False
+        return _error(502, TURN_FAILED), False
     if not saved:
-        return _error(409, BUSY)
-    return {"reply": result.output, "chat_id": str(chat.id)}
+        return _error(409, BUSY), False
+    return {"reply": result.output, "chat_id": str(chat.id)}, True

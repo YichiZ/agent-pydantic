@@ -169,8 +169,8 @@ def test_search_function_matches_the_python_fusion_it_replaced(conn):
     assert found > 30
 
 
-FUNCTIONS = ("catalog", "search", "mastery", "quiz_material", "section_ref", "record_attempt", "load_chat",
-             "append_history", "bump_turns")
+FUNCTIONS = ("catalog", "search", "mastery", "quiz_material", "section_ref", "record_attempt", "claim_chat",
+             "release_chat", "append_history", "bump_turns")
 
 
 def test_only_tutor_agent_may_execute_the_functions(conn):
@@ -183,7 +183,7 @@ def test_only_tutor_agent_may_execute_the_functions(conn):
     for role in ("anon", "authenticated"):
         with conn.transaction(force_rollback=True), pytest.raises(psycopg.errors.InsufficientPrivilege):
             conn.execute(f"SET LOCAL ROLE {role}")
-            conn.execute("SELECT tutor.bump_turns(0)")
+            conn.execute("SELECT tutor.bump_turns(1)")
 
 
 def test_tutor_agent_can_execute_but_not_read_tables(conn):
@@ -448,3 +448,30 @@ def test_migrate_fails_fast_behind_a_live_turn(conn, monkeypatch):
         with pytest.raises(psycopg.errors.LockNotAvailable):
             db.migrate(conn)
     turn.close()
+
+
+def test_migrate_takes_execute_from_the_browser_on_functions_made_by_hand(conn):
+    conn.execute("CREATE FUNCTION tutor.by_hand() RETURNS int LANGUAGE sql AS 'SELECT 1'")
+    db.migrate(conn)
+    for role in ("anon", "authenticated"):
+        assert conn.execute(f"SELECT has_function_privilege('{role}', 'tutor.by_hand()', 'EXECUTE')").fetchone() == (
+            False,), role
+
+
+def test_functions_pin_pg_temp_last(conn):
+    configs = conn.execute("SELECT proname, proconfig FROM pg_proc WHERE pronamespace = 'tutor'::regnamespace"
+                           ).fetchall()
+    assert configs and all(c == ["search_path=tutor, extensions, public, pg_temp"] for _, c in configs), configs
+
+
+@pytest.mark.parametrize("delta", [0, 2, -2, 1000000])
+def test_bump_turns_only_steps_by_one(conn, delta):
+    with pytest.raises(psycopg.errors.RaiseException):
+        conn.execute("SELECT tutor.bump_turns(%s)", (delta,))
+
+
+def test_no_function_returns_an_unbounded_set(conn):
+    # hosted PostgREST cuts set-returning RPCs at max_rows (1000); search is capped by k, section_ref by LIMIT 1
+    sets = {r[0] for r in conn.execute("SELECT proname FROM pg_proc WHERE pronamespace = 'tutor'::regnamespace "
+                                       "AND proretset")}
+    assert sets <= {"search", "section_ref"}

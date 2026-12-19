@@ -7,7 +7,7 @@ import json
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Literal
 
 import httpx
 import psycopg
@@ -60,6 +60,16 @@ class Catalog:
         return list(dict.fromkeys(ch for sid, ch in self.chapter_rows if source_id in (None, sid)))
 
 
+@dataclass(frozen=True)
+class Claim:
+    """A chat this turn holds until `busy_until` (claim_chat); saving or release_chat lets go."""
+    chat: Chat
+    busy_until: str  # as Postgres returned it, passed back verbatim to release only this claim
+
+
+Busy = Literal["busy"]
+BUSY: Busy = "busy"  # another turn holds the chat
+
 ChunkRow = tuple[str, str, int | None, int | None, str, str | None]  # node_path, section_path, pages, text, url
 
 
@@ -87,9 +97,9 @@ class Store:
         return [Hit(**r) for r in rows]
 
     def mastery(self, project_id: uuid.UUID, user_id: uuid.UUID) -> dict[Section, float | None]:
-        rows = self._rpc("mastery", {"p_project_id": project_id, "p_user_id": user_id, "p_last_n": LAST_N}, False)
-        return {Section(_uuid(r["source_id"]), r["source"], r["section_key"], r["section_path"]): r["mastery"]
-                for r in rows}
+        rows = self._rpc("mastery", {"p_project_id": project_id, "p_user_id": user_id, "p_last_n": LAST_N}, True)
+        return {Section(_uuid(sid), source, key, path): None if m is None else float(m)
+                for sid, source, key, path, m in rows}
 
     def quiz_material(self, source_id: uuid.UUID, section_key: str, user_id: uuid.UUID,
                       recent: int) -> tuple[list[ChunkRow], list[str]]:
@@ -110,17 +120,24 @@ class Store:
             "p_section_path": section_path, "p_question": question, "p_user_answer": user_answer, "p_score": score,
             "p_feedback": feedback}, True)
 
-    def load_chat(self, chat_id: uuid.UUID, user_id: uuid.UUID) -> Chat | None:
-        rows = self._rpc("load_chat", {"p_chat_id": chat_id, "p_user_id": user_id}, False)
-        if not rows:
+    def claim_chat(self, chat_id: uuid.UUID, user_id: uuid.UUID) -> Claim | Busy | None:
+        """Holds the user's chat for this turn; BUSY if another turn holds it, None if missing or someone else's."""
+        r = self._rpc("claim_chat", {"p_chat_id": chat_id, "p_user_id": user_id}, True)
+        if r is None:
             return None
-        r = rows[0]
-        return Chat(_uuid(r["id"]), _uuid(r["user_id"]), _uuid(r["project_id"]), r["title"],
+        if not r["claimed"]:
+            return BUSY
+        chat = Chat(_uuid(r["id"]), _uuid(r["user_id"]), _uuid(r["project_id"]), r["title"],
                     ModelMessagesTypeAdapter.validate_python(r["history"]))
+        return Claim(chat, r["busy_until"])
+
+    def release_chat(self, claim: Claim) -> None:
+        self._rpc("release_chat", {"p_chat_id": claim.chat.id, "p_user_id": claim.chat.user_id,
+                                   "p_busy_until": claim.busy_until}, True)
 
     def append_history(self, chat_id: uuid.UUID, user_id: uuid.UUID, expected_len: int,
                        new_messages: list[ModelMessage]) -> bool:
-        """Saves only if no other turn saved since load_chat (history still `expected_len` long)."""
+        """Saves the turn and lets go of the chat, only if the history is still `expected_len` long (as claimed)."""
         messages = json.loads(ModelMessagesTypeAdapter.dump_json(new_messages))
         return self._rpc("append_history", {"p_chat_id": chat_id, "p_user_id": user_id,
                                             "p_expected_len": expected_len, "p_messages": messages}, True)

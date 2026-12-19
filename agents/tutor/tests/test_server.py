@@ -132,8 +132,13 @@ def test_turn_appends_history_and_returns_reply(client, conn):
 
 def test_concurrent_turns_one_wins_the_other_is_busy(client, conn):
     chat = new_chat(conn, uid := user(conn))
-    codes = []
-    with study_agent().override(model=FunctionModel(echo)):
+    codes, model_calls = [], []
+
+    async def counted(messages, info):
+        model_calls.append(1)
+        return await echo(messages, info)
+
+    with study_agent().override(model=FunctionModel(counted)):
         post = lambda q: codes.append(turn(client, uid, chat, q).status_code)  # noqa: E731
         # each thread carries the override, which lives in a context variable
         threads = [threading.Thread(target=contextvars.copy_context().run, args=(post, q)) for q in ("Q1", "Q2")]
@@ -144,7 +149,8 @@ def test_concurrent_turns_one_wins_the_other_is_busy(client, conn):
     assert sorted(codes) == [200, 409]
     rows = chat_rows(conn, chat)
     assert [r for r, _ in rows] == ["user", "assistant"] and rows[1][1] == f"re: {rows[0][1]}"
-    assert turns_today(conn) == 1  # the busy turn doesn't count
+    assert len(model_calls) == 1  # the busy turn was refused before the model ran
+    assert turns_today(conn) == 1  # and wasn't counted
 
 
 def saved_elsewhere(conn, chat, uid):
@@ -169,6 +175,33 @@ def test_model_error_leaves_history(client, conn):
     assert r.status_code == 502
     assert r.json() == {"error": "that turn failed; ask again"}  # fixed: no exception text to the browser
     assert chat_rows(conn, chat) == [("user", "Q1"), ("assistant", "re: Q1")]
+    with study_agent().override(model=FunctionModel(echo)):  # the failed turn let go of the chat
+        assert turn(client, uid, chat, "Q3").status_code == 200
+
+
+def busy_until(conn, chat):
+    return conn.execute("SELECT busy_until FROM chats WHERE id = %s", (chat,)).fetchone()[0]
+
+
+def test_busy_chat_is_refused_before_the_model_and_not_counted(client, conn):
+    chat = new_chat(conn, uid := user(conn))
+    conn.execute("UPDATE chats SET busy_until = now() + interval '1 minute' WHERE id = %s", (chat,))
+
+    def never(_messages, _info):
+        pytest.fail("the model must not run for a busy chat")
+
+    with study_agent().override(model=FunctionModel(never)):
+        r = turn(client, uid, chat, "Q1")
+    assert r.status_code == 409 and r.json() == {"error": "this chat is still answering; try again in a moment"}
+    assert turns_today(conn) == 0
+
+
+def test_expired_claim_is_reclaimable_and_a_saved_turn_lets_go(client, conn):
+    chat = new_chat(conn, uid := user(conn))
+    conn.execute("UPDATE chats SET busy_until = now() - interval '1 second' WHERE id = %s", (chat,))  # crashed server
+    with study_agent().override(model=FunctionModel(echo)):
+        assert turn(client, uid, chat, "Q1").status_code == 200
+    assert busy_until(conn, chat) is None
 
 
 def test_quiz_attempt_gets_user_and_chat(client, conn):
@@ -299,7 +332,8 @@ def test_new_day_starts_at_zero(client, conn, monkeypatch):
     assert turns_today(conn) == 1
 
 
-def test_unanswered_turns_dont_count(client, conn, monkeypatch):
+def test_turns_that_reached_the_model_stay_counted(client, conn, monkeypatch):
+    # the model bills for them, so a failure after it started can't be used to dodge the daily cap
     from agents.tutor import server
 
     chat = new_chat(conn, uid := user(conn))
@@ -312,10 +346,23 @@ def test_unanswered_turns_dont_count(client, conn, monkeypatch):
     monkeypatch.setattr(server, "TURN_TIMEOUT_S", 0.05)
     with study_agent().override(model=FunctionModel(echo)):
         assert turn(client, uid, chat, "Q1").status_code == 504
-        assert turn(client, uid, uuid.uuid4(), "Q1").status_code == 404
+    monkeypatch.setattr(server, "TURN_TIMEOUT_S", 120)
     with study_agent().override(model=saved_elsewhere(conn, chat, uid)):
         assert turn(client, uid, chat, "Q1").status_code == 409
+    assert turns_today(conn) == 3
+    assert busy_until(conn, chat) is None  # every failure let go of the chat
+
+
+def test_failures_before_the_model_dont_count(client, conn, monkeypatch):
+    from agents.tutor import server
+
+    chat = new_chat(conn, uid := user(conn))
+    with study_agent().override(model=FunctionModel(echo)):
+        assert turn(client, uid, uuid.uuid4(), "Q1").status_code == 404
+        monkeypatch.setattr(server, "DAILY_LIMIT", 0)
+        assert turn(client, uid, chat, "Q1").status_code == 429
     assert turns_today(conn) == 0
+    assert busy_until(conn, chat) is None
 
 
 def test_tools_read_through_the_store(client, conn, monkeypatch):
