@@ -1,7 +1,5 @@
 # Book study projects Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
-
 **Goal:** Let `book_study` hold several projects, each with several sources (PDF books and captured web pages), and
 capture Hello Interview's Agentic System Design track with Playwright under the user's own login.
 
@@ -13,7 +11,7 @@ page. Search, quiz and progress are scoped to one project.
 **Tech Stack:** Python 3.13, psycopg 3 + pgvector, Pydantic AI, Playwright (sync API, already installed via
 `pydantic-ai-harness[playwright]`), PyYAML for front matter. No new dependencies.
 
-**Spec:** `docs/superpowers/specs/2026-12-18-book-study-projects-design.md`
+**Spec:** [2026-12-18-book-study-projects-design.md](2026-12-18-book-study-projects-design.md)
 
 ## Global Constraints
 

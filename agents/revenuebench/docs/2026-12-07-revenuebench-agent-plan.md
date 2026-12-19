@@ -1,7 +1,5 @@
 # RevenueBench Agent Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
-
 **Goal:** A Pydantic AI agent on gpt-6.1-terra (Codex subscription) that runs RevenueBench tasks through Harbor, in a
 `baseline` and a `habits` configuration, plus a summarizer and a measured before/after comparison.
 
@@ -12,7 +10,7 @@ prompt. Harbor's own verifier scores each trial; `summarize.py` reads Harbor's j
 **Tech Stack:** Python 3.13, uv, pydantic-ai 2.75 (`openai-codex:` model), harbor 0.27.0 (dev dependency), Docker,
 pytest.
 
-**Spec:** `docs/superpowers/specs/2026-12-07-revenuebench-agent-design.md`
+**Spec:** [2026-12-07-revenuebench-agent-design.md](2026-12-07-revenuebench-agent-design.md)
 
 ## Global Constraints
 

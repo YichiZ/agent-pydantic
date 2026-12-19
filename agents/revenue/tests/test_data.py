@@ -6,8 +6,17 @@ import pytest
 
 from agents.revenue import cli
 from agents.revenue.data import WORLD_TABLES, build_world, connect
-from agents.revenue.tests.tiny_world import (ACME, GLOBEX, GLOBEX_ORDER, LONG_CALL, LONG_CALL_TURNS, PLANTED_WORD,
-                                             SHORT_CALL, SHORT_CALL_TURNS, TABLES)
+from agents.revenue.tests.tiny_world import (
+    ACME,
+    GLOBEX,
+    GLOBEX_ORDER,
+    LONG_CALL,
+    LONG_CALL_TURNS,
+    PLANTED_WORD,
+    SHORT_CALL,
+    SHORT_CALL_TURNS,
+    TABLES,
+)
 
 
 @pytest.mark.parametrize('table', WORLD_TABLES)

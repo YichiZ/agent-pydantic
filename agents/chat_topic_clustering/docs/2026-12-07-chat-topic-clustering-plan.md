@@ -1,14 +1,12 @@
 # Chat topic clustering Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
-
 **Goal:** Ingest chat messages, embed conversations off a Postgres queue, cluster them, label clusters with Codex, and answer topic and semantic-search queries.
 
 **Architecture:** One Python package. The ingest path only writes (transcript file + conversation row + job row). A worker embeds whole conversations; a cluster command runs k-means and makes one Codex call per cluster; a FastAPI app serves ingest and queries. Postgres (pgvector) holds jobs, vectors and clusters; `data/` holds transcripts.
 
 **Tech Stack:** Python 3.13, uv, Postgres 17 + pgvector (Docker), psycopg 3, FastAPI, Pydantic AI, scikit-learn, pyarrow, pytest.
 
-**Spec:** `docs/2026-12-07-chat-topic-clustering-design.md`
+**Spec:** [2026-12-07-chat-topic-clustering-design.md](2026-12-07-chat-topic-clustering-design.md)
 
 ## Global Constraints
 

@@ -1,6 +1,6 @@
 import shutil
 import urllib.request
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 import psycopg
@@ -33,7 +33,7 @@ def _ts(value) -> datetime | None:
     if value is None:
         return None
     dt = value if isinstance(value, datetime) else datetime.fromisoformat(value)
-    return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+    return dt if dt.tzinfo else dt.replace(tzinfo=UTC)
 
 
 def _conversation(row: dict) -> list[Message]:

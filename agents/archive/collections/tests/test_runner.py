@@ -8,7 +8,13 @@ from agents.archive.collections.errors import PolicyDenied
 from agents.archive.collections.evals.runner import STOP, HarnessError, run_agent, run_tasks, run_trial
 from agents.archive.collections.evals.tasks import Assertion, load_tasks
 from agents.archive.collections.run_types import AgentTurn
-from agents.archive.collections.tests.scripted_agents import escalate_agent, noop_agent, one_line_clerk, raising_agent, replay_agent
+from agents.archive.collections.tests.scripted_agents import (
+    escalate_agent,
+    noop_agent,
+    one_line_clerk,
+    raising_agent,
+    replay_agent,
+)
 
 TASKS = {task.id: task for task in load_tasks()}
 NEEDS_HUMAN = {'task_03', 'task_07', 'task_10', 'task_18'}

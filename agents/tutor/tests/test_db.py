@@ -11,6 +11,7 @@ from agents.tutor import db
 from agents.tutor.db import Hit, Section, mastery, pick_section, record_attempt, rrf, search
 from agents.tutor.tests.conftest import source_id, user
 
+
 def test_init_db_creates_tables(conn):
     db.init_db(conn)  # idempotent on top of the fixture's reset
     assert conn.execute("SELECT count(*) FROM chunks").fetchone()[0] == 0

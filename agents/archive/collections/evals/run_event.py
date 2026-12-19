@@ -28,7 +28,9 @@ from typing import Any, Literal, Self
 from dotenv import load_dotenv
 from pydantic import BaseModel, ConfigDict, ValidationError, model_validator
 
-from agents.archive.collections.agent import run_turn  # the model is resolved on the first run, so importing needs no API key
+from agents.archive.collections.agent import (
+    run_turn,  # the model is resolved on the first run, so importing needs no API key
+)
 from agents.archive.collections.data_model import CollectionsDb
 from agents.archive.collections.errors import TOOL_ERRORS
 from agents.archive.collections.evals.clerk import haiku_clerk
