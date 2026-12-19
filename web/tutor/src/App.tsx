@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { Session, SupabaseClient } from '@supabase/supabase-js'
 import { ChatList } from '@/components/ChatList'
+import { ChatPane } from '@/components/ChatPane'
 import { Button } from '@/components/ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { listProjects, type Project } from '@/lib/chats'
@@ -42,6 +43,7 @@ function Home({ sb, session }: { sb: SupabaseClient; session: Session }) {
   const [projects, setProjects] = useState<Project[]>([])
   const [projectId, setProjectId] = useState<string | null>(null)
   const [chatId, setChatId] = useState<string | null>(null)
+  const [listKey, setListKey] = useState(0)
   const [error, setError] = useState('')
 
   useEffect(() => {
@@ -80,10 +82,11 @@ function Home({ sb, session }: { sb: SupabaseClient; session: Session }) {
       {!error && projectId && (
         <div className="flex min-h-0 flex-1">
           <aside className="w-72 shrink-0 overflow-y-auto border-r p-3">
-            <ChatList sb={sb} projectId={projectId} selectedId={chatId} onSelect={setChatId} />
+            <ChatList sb={sb} projectId={projectId} selectedId={chatId} onSelect={setChatId} refreshKey={listKey} />
           </aside>
-          <main className="flex flex-1 items-center justify-center p-4 text-muted-foreground">
-            {chatId ? 'Chat pane comes next.' : 'Ask a question to start a new chat.'}
+          <main className="flex min-w-0 flex-1 flex-col">
+            <ChatPane sb={sb} projectId={projectId} userId={session.user.id} chatId={chatId}
+              onChatCreated={setChatId} onTurnDone={() => setListKey((k) => k + 1)} />
           </main>
         </div>
       )}

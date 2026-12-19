@@ -14,11 +14,13 @@ type Props = {
   projectId: string
   selectedId: string | null
   onSelect: (id: string | null) => void
+  /** Bump to re-read the list (a send created a chat or moved one to the top). */
+  refreshKey?: number
 }
 
 type Pending = { kind: 'rename' | 'delete'; chat: Chat } | null
 
-export function ChatList({ sb, projectId, selectedId, onSelect }: Props) {
+export function ChatList({ sb, projectId, selectedId, onSelect, refreshKey }: Props) {
   const [chats, setChats] = useState<Chat[]>([])
   const [error, setError] = useState('')
   const [pending, setPending] = useState<Pending>(null)
@@ -40,7 +42,7 @@ export function ChatList({ sb, projectId, selectedId, onSelect }: Props) {
       .then((rows) => { if (live) { setChats(rows); setError('') } })
       .catch((e: Error) => { if (live) setError(e.message) })
     return () => { live = false }
-  }, [sb, projectId])
+  }, [sb, projectId, refreshKey])
 
   function open(kind: 'rename' | 'delete', chat: Chat) {
     setPending({ kind, chat })
