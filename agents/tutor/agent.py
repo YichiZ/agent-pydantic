@@ -47,6 +47,8 @@ class Deps:
     conn: psycopg.Connection
     rng: random.Random
     project_id: uuid.UUID
+    user_id: uuid.UUID
+    chat_id: uuid.UUID | None = None
 
 
 def _format(hit: Hit) -> str:
@@ -120,7 +122,7 @@ def start_quiz(ctx: RunContext[Deps], scope: str | None = None) -> str:
     and return its passages."""
     conn, pid = ctx.deps.conn, ctx.deps.project_id
     section_scope, chapter = _quiz_scope(conn, pid, scope)
-    section = pick_section(conn, pid, section_scope, ctx.deps.rng, chapter=chapter)
+    section = pick_section(conn, pid, ctx.deps.user_id, section_scope, ctx.deps.rng, chapter=chapter)
     if section is None:
         return f"no section matches {scope}"
     key = (section.source_id, section.section_key)
@@ -135,8 +137,9 @@ def start_quiz(ctx: RunContext[Deps], scope: str | None = None) -> str:
     out = (f"Source: {section.source}\nSection: {section.section_path}\n\n"
            + "\n\n".join(_format(hits[i]) for i in picked))
     recent = conn.execute(
-        "SELECT question FROM attempts WHERE source_id = %s AND section_key = %s ORDER BY asked_at DESC LIMIT %s",
-        (*key, RECENT_QUESTIONS),
+        "SELECT question FROM attempts WHERE user_id = %s AND source_id = %s AND section_key = %s "
+        "ORDER BY asked_at DESC LIMIT %s",
+        (ctx.deps.user_id, *key, RECENT_QUESTIONS),
     ).fetchall()
     if recent:
         out += "\n\nRecently asked (don't repeat):\n" + "\n".join(f"- {q}" for (q,) in recent)
@@ -157,7 +160,7 @@ def record_grade(ctx: RunContext[Deps], source: str, section: str, question: str
     if row is None:
         raise ModelRetry(f"Unknown section {section!r} in source {source!r}: use the exact Source and Section "
                          "start_quiz printed.")
-    record_attempt(conn, *row, section, question, user_answer, score, feedback)
+    record_attempt(conn, ctx.deps.user_id, ctx.deps.chat_id, *row, section, question, user_answer, score, feedback)
     return "Recorded."
 
 

@@ -10,6 +10,7 @@ import argparse
 import asyncio
 import json
 import math
+import os
 import random
 import re
 import sys
@@ -94,14 +95,15 @@ def _db_now(conn) -> datetime:
     return conn.execute("SELECT clock_timestamp()").fetchone()[0]
 
 
-async def _ask(conn, project_id: uuid.UUID, question: str):
+async def _ask(conn, project_id: uuid.UUID, user_id: uuid.UUID, question: str):
     """A fresh tutor run; returns (result, attempts it created and we deleted, secs)."""
     before = _db_now(conn)
     t0 = time.perf_counter()
     try:
-        result = await study_agent().run(question, deps=Deps(conn, random.Random(0), project_id))
+        result = await study_agent().run(question, deps=Deps(conn, random.Random(0), project_id, user_id))
     finally:  # the user's quiz history must stay exactly as it was
-        created = conn.execute("DELETE FROM attempts WHERE asked_at > %s", (before,)).rowcount
+        created = conn.execute("DELETE FROM attempts WHERE user_id = %s AND asked_at > %s",
+                               (user_id, before)).rowcount
     return result, created, time.perf_counter() - t0
 
 
@@ -110,10 +112,10 @@ def _search_queries(result) -> list[str]:
             if isinstance(p, ToolCallPart) and p.tool_name == "search_sources"]
 
 
-async def run_answer(conn, project_id: uuid.UUID, cases: list[dict]) -> list[dict]:
+async def run_answer(conn, project_id: uuid.UUID, user_id: uuid.UUID, cases: list[dict]) -> list[dict]:
     rows = []
     for c in cases:
-        result, created, secs = await _ask(conn, project_id, c["question"])
+        result, created, secs = await _ask(conn, project_id, user_id, c["question"])
         out = result.output
         parts = [p for m in result.all_messages() for p in m.parts]
         calls = [p for p in parts if isinstance(p, ToolCallPart)]
@@ -157,14 +159,14 @@ def citation_hit(answer: str, case: dict) -> bool | None:
     return None if not_covered(case) else hit_rank(citations(answer), case["expected"]) is not None
 
 
-async def run_judged(conn, cases: list[dict]) -> list[dict]:
+async def run_judged(conn, user_id: uuid.UUID, cases: list[dict]) -> list[dict]:
     rows = []
     for project in dict.fromkeys(c["project"] for c in cases):
         pid = db.project_id(conn, project)
         for c in (c for c in cases if c["project"] == project):
             q, expected = c["question"], c.get("expected") or []
             paths = [h.node_path for h in db.search(conn, pid, q, await ingest.embed_query(q), k=K)]
-            result, created, tutor_secs = await _ask(conn, pid, q)
+            result, created, tutor_secs = await _ask(conn, pid, user_id, q)
             out = result.output
             t0 = time.perf_counter()
             verdict = await judge(c, out)
@@ -266,7 +268,15 @@ def _load_cases(cases_file: str) -> list[dict] | None:
     return json.loads(path.read_text())
 
 
-async def main(kind: str, project: str | None, cases_file: str = "evals.json", calibrate: bool = False) -> int:
+def _eval_user(conn, email: str | None) -> uuid.UUID:
+    """The account the tutor runs as; any attempts it makes are deleted again. ValueError (one line) otherwise."""
+    if not email:
+        raise ValueError("pass --user EMAIL or set TUTOR_EVAL_USER: the account the tutor runs as")
+    return db.user_id_for(conn, email)
+
+
+async def main(kind: str, project: str | None, cases_file: str = "evals.json", calibrate: bool = False,
+               user: str | None = None) -> int:
     run: dict = {"started": datetime.now().isoformat(timespec="seconds"), "kind": kind, "cases": cases_file}
     if kind == "judged":
         if (cases := _load_cases(cases_file)) is None:
@@ -279,8 +289,8 @@ async def main(kind: str, project: str | None, cases_file: str = "evals.json", c
             conn = db.connect()
             db.init_db(conn)
             try:
-                run["judged"] = await run_judged(conn, judged)
-            except ValueError as e:  # a case names an unknown project
+                run["judged"] = await run_judged(conn, _eval_user(conn, user), judged)
+            except ValueError as e:  # no user, or a case names an unknown project
                 print(e, file=sys.stderr)
                 return 1
             report_judged(run["judged"])
@@ -289,6 +299,7 @@ async def main(kind: str, project: str | None, cases_file: str = "evals.json", c
         db.init_db(conn)
         try:
             pid = db.project_id(conn, project)
+            uid = _eval_user(conn, user) if kind in ("answer", "all") else None
         except ValueError as e:
             print(e, file=sys.stderr)
             return 1
@@ -299,7 +310,7 @@ async def main(kind: str, project: str | None, cases_file: str = "evals.json", c
             run["retrieval"] = await run_retrieval(conn, pid, [c for c in cases if c["kind"] == "retrieval"])
             report_retrieval(run["retrieval"])
         if kind in ("answer", "all"):
-            run["answer"] = await run_answer(conn, pid, [c for c in cases if c["kind"] == "answer"])
+            run["answer"] = await run_answer(conn, pid, uid, [c for c in cases if c["kind"] == "answer"])
             report_answer(run["answer"])
     out = DATA / "eval-runs" / f"{datetime.now():%Y%m%d-%H%M%S}.json"
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -315,7 +326,9 @@ if __name__ == "__main__":
                         help=f"default {db.DEFAULT_EVAL_PROJECT!r}; judged cases name their own")
     parser.add_argument("--cases", default="evals.json", help="cases file, relative to data/ (default evals.json)")
     parser.add_argument("--calibrate", action="store_true", help="judged only: grade references and wrong answers")
+    parser.add_argument("--user", default=os.environ.get("TUTOR_EVAL_USER"), metavar="EMAIL",
+                        help="the account the tutor runs as (default: env TUTOR_EVAL_USER)")
     args = parser.parse_args()
     if args.calibrate and args.kind != "judged":
         parser.error("--calibrate needs --kind judged")
-    sys.exit(asyncio.run(main(args.kind, args.project, args.cases, args.calibrate)))
+    sys.exit(asyncio.run(main(args.kind, args.project, args.cases, args.calibrate, args.user)))

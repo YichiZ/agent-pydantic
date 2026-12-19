@@ -3,7 +3,7 @@ import pytest
 
 from agents.tutor import cli, db
 from agents.tutor.db import record_attempt
-from agents.tutor.tests.conftest import TEST_URL, source_id
+from agents.tutor.tests.conftest import TEST_URL, source_id, user
 
 VEC = [0.0] * 1535 + [1.0]
 
@@ -11,6 +11,7 @@ VEC = [0.0] * 1535 + [1.0]
 @pytest.fixture
 def test_db(conn, monkeypatch):
     monkeypatch.setattr(db, "DATABASE_URL", TEST_URL)
+    user(conn)  # "a@test", the account the CLI tests pass as --user
     return conn
 
 
@@ -24,7 +25,7 @@ def add_section(conn, section_path: str) -> None:
 
 def test_chat_refuses_empty_db(test_db, monkeypatch, capsys):
     monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
-    assert cli.main(["chat"]) == 1
+    assert cli.main(["chat", "--user", "a@test"]) == 1
     assert capsys.readouterr().err.strip() == cli.NO_SOURCES
 
 
@@ -40,7 +41,7 @@ def test_db_down_message(monkeypatch, capsys):
         raise psycopg.OperationalError('connection to server at "db.x.test", port 5432 failed: timeout\nDETAIL: more')
 
     monkeypatch.setattr(db, "connect", refuse)
-    assert cli.main(["progress"]) == 1
+    assert cli.main(["progress", "--user", "a@test"]) == 1
     err = capsys.readouterr().err
     assert len(err.strip().splitlines()) == 1
     assert 'port 5432 failed: timeout' in err and "DATABASE_URL" in err and "docker" not in err.lower()
@@ -48,7 +49,7 @@ def test_db_down_message(monkeypatch, capsys):
 
 def test_missing_database_url_one_line(monkeypatch, capsys):
     monkeypatch.setattr(db, "DATABASE_URL", None)
-    assert cli.main(["progress"]) == 1
+    assert cli.main(["progress", "--user", "a@test"]) == 1
     assert capsys.readouterr().err.strip() == (
         "DATABASE_URL is not set: put the Supabase session pooler URL (port 5432) in the main checkout's .env")
 
@@ -56,10 +57,10 @@ def test_missing_database_url_one_line(monkeypatch, capsys):
 def test_progress_lists_weakest_first(test_db, capsys):
     for p in ("Ch1 › Strong", "Ch1 › Weak", "Ch1 › Unseen", "Ch2 › Only", "Ch3"):
         add_section(test_db, p)
-    record_attempt(test_db, source_id(test_db), "Ch1 › Strong", "Ch1 › Strong", "Q", "A", 2, "f")
-    record_attempt(test_db, source_id(test_db), "Ch1 › Weak", "Ch1 › Weak", "Q", "A", 1, "f")
-    record_attempt(test_db, source_id(test_db), "Ch1 › Weak", "Ch1 › Weak", "Q", "A", 0, "f")
-    assert cli.main(["progress"]) == 0
+    record_attempt(test_db, user(test_db), None, source_id(test_db), "Ch1 › Strong", "Ch1 › Strong", "Q", "A", 2, "f")
+    record_attempt(test_db, user(test_db), None, source_id(test_db), "Ch1 › Weak", "Ch1 › Weak", "Q", "A", 1, "f")
+    record_attempt(test_db, user(test_db), None, source_id(test_db), "Ch1 › Weak", "Ch1 › Weak", "Q", "A", 0, "f")
+    assert cli.main(["progress", "--user", "a@test"]) == 0
     assert capsys.readouterr().out.splitlines() == [
         "Book",
         "  Ch1", "    Unseen: unseen", "    Weak: 0.5", "    Strong: 2.0",
@@ -86,7 +87,7 @@ def test_chat_repl_runs_turns_and_reports_codex_auth(test_db, monkeypatch, capsy
         return ModelResponse(parts=[TextPart("hi there")])
 
     with study_agent().override(model=FunctionModel(model)):
-        assert cli.main(["chat"]) == 1
+        assert cli.main(["chat", "--user", "a@test"]) == 1
     out = capsys.readouterr()
     assert "hi there" in out.out
     assert out.err.strip() == cli.CODEX_AUTH
@@ -119,7 +120,7 @@ def test_chat_repl_survives_model_errors(test_db, monkeypatch, capsys):
         return ModelResponse(parts=[TextPart("answered")])
 
     with study_agent().override(model=FunctionModel(model)):
-        assert cli.main(["chat"]) == 0
+        assert cli.main(["chat", "--user", "a@test"]) == 0
     out = capsys.readouterr()
     assert out.out.count("answered") == 1
     assert len(out.err.strip().splitlines()) == 3 and "ask again" in out.err
@@ -259,7 +260,7 @@ def test_unknown_or_ambiguous_project_lists_projects(test_db, fake_ingest, capsy
     db.create_project(test_db, "Beta")
     assert cli.main(["ingest", "--project", "Gamma", str(tmp_path)]) == 1
     assert capsys.readouterr().err.strip() == "no project named 'Gamma'; projects: Alpha, Beta"
-    for argv in (["chat"], ["progress"]):
+    for argv in (["chat", "--user", "a@test"], ["progress", "--user", "a@test"]):
         assert cli.main(argv) == 1
         assert capsys.readouterr().err.strip() == "pick a project with --project; projects: Alpha, Beta"
 
@@ -283,7 +284,7 @@ def test_progress_lists_sections_in_ingest_order(test_db, capsys):
         test_db.execute(
             "INSERT INTO chunks (source_id, ord, section_key, node_path, section_path, chapter, text, embedding) "
             "VALUES (%s, %s, %s, %s, %s, %s, 'Invented filler.', %s::vector)", (sid, ord_, path, path, path, path, VEC))
-    assert cli.main(["progress", "--project", "Two"]) == 0
+    assert cli.main(["progress", "--project", "Two", "--user", "a@test"]) == 0
     assert capsys.readouterr().out.splitlines() == [
         "Alpha", "  Y: unseen", "  X: unseen", "Beta", "  Z: unseen", "  A: unseen"]
 
@@ -299,9 +300,9 @@ def test_progress_groups_by_source_then_chapter(test_db, capsys):
             "INSERT INTO chunks (source_id, ord, section_key, node_path, section_path, chapter, text, embedding) "
             "VALUES (%s, (SELECT count(*) FROM chunks WHERE source_id = %s), %s, %s, %s, %s, 'Invented filler.', %s::vector)",
             (sid, sid, key, path, path, path.split(" › ")[0], VEC))
-    record_attempt(test_db, pdf, "Ch1 › A", "Ch1 › A", "Q", "A", 2, "f")
-    record_attempt(test_db, web, "https://x.test/l1", "Lesson One", "Q", "A", 1, "f")
-    assert cli.main(["progress", "--project", "Mixed"]) == 0
+    record_attempt(test_db, user(test_db), None, pdf, "Ch1 › A", "Ch1 › A", "Q", "A", 2, "f")
+    record_attempt(test_db, user(test_db), None, web, "https://x.test/l1", "Lesson One", "Q", "A", 1, "f")
+    assert cli.main(["progress", "--project", "Mixed", "--user", "a@test"]) == 0
     assert capsys.readouterr().out.splitlines() == [
         "Course", "  Lesson Two: unseen", "  Lesson One: 1.0",
         "Guide", "  Ch1", "    B: unseen", "    A: 2.0",
@@ -317,12 +318,12 @@ def test_chat_uses_named_project(test_db, monkeypatch, capsys):
     monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
     add_section(test_db, "Ch1 › Basics")  # project "Test"
     db.create_project(test_db, "Empty")
-    assert cli.main(["chat", "--project", "Empty"]) == 1
+    assert cli.main(["chat", "--project", "Empty", "--user", "a@test"]) == 1
     assert capsys.readouterr().err.strip() == cli.NO_SOURCES
     lines = iter(["hello", "quit"])
     monkeypatch.setattr("builtins.input", lambda _prompt: next(lines))
     with study_agent().override(model=FunctionModel(lambda _m, _i: ModelResponse(parts=[TextPart("hi")]))):
-        assert cli.main(["chat", "--project", "Test"]) == 0
+        assert cli.main(["chat", "--project", "Test", "--user", "a@test"]) == 0
     assert "hi" in capsys.readouterr().out
 
 
@@ -360,3 +361,12 @@ def test_capture_web(monkeypatch, capsys, tmp_path):
 def test_capture_web_rejects_unusable_name(monkeypatch, capsys):
     assert cli.main(["capture-web", "https://x.test/", "--source", "!!!"]) == 1
     assert len(capsys.readouterr().err.strip().splitlines()) == 1
+
+
+def test_progress_requires_user(test_db, capsys):
+    add_section(test_db, "Ch1 › Basics")
+    assert cli.main(["progress"]) == 1
+    err = capsys.readouterr().err
+    assert len(err.strip().splitlines()) == 1 and "--user" in err
+    assert cli.main(["progress", "--user", "nobody@test"]) == 1
+    assert capsys.readouterr().err.strip() == "no user nobody@test"

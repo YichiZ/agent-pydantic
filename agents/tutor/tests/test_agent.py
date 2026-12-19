@@ -6,9 +6,10 @@ from pydantic_ai.messages import (ModelRequest, ModelResponse, TextPart, ToolCal
 from pydantic_ai.models.function import FunctionModel
 
 from agents.tutor import db, ingest
-from agents.tutor.agent import KEEP_MESSAGES, Deps, keep_recent, start_quiz, study_agent
+from agents.tutor.agent import KEEP_MESSAGES, Deps, keep_recent, record_grade, start_quiz, study_agent
 from agents.tutor.db import record_attempt
 from agents.tutor.tests.conftest import source_id
+from agents.tutor.tests.conftest import user as new_user
 
 VEC = [0.0] * 1535 + [1.0]
 
@@ -42,7 +43,7 @@ def call_tool(conn, tool: str, args: dict) -> str:
 
 def deps(conn, seed: int = 0) -> Deps:
     source_id(conn)  # the Test project exists even before any chunk
-    return Deps(conn, random.Random(seed), db.project_id(conn, "Test"))
+    return Deps(conn, random.Random(seed), db.project_id(conn, "Test"), new_user(conn))
 
 
 async def fake_embed(_text: str) -> list[float]:
@@ -223,7 +224,7 @@ def test_start_quiz_samples_every_passage_over_calls(conn):
 def test_start_quiz_lists_recent_questions(conn):
     add(conn, "A › A1", "Invented passage.", 1)
     for q in ("Old question?", "Why gears?", "How widgets?", "When sprockets?"):
-        record_attempt(conn, source_id(conn), "A › A1", "A › A1", q, "answer", 1, "feedback")
+        record_attempt(conn, new_user(conn), None, source_id(conn), "A › A1", "A › A1", q, "answer", 1, "feedback")
     out = start_quiz(ctx(conn), "A")
     recent = out.split("Recently asked (don't repeat):\n")[1]
     assert recent.splitlines() == ["- When sprockets?", "- How widgets?", "- Why gears?"]
@@ -257,3 +258,11 @@ def test_keep_recent_keeps_all_without_a_safe_start():
     for n in range(KEEP_MESSAGES):
         msgs += tool_turn(n)
     assert keep_recent(msgs) == msgs
+
+
+def test_record_grade_files_user_and_chat(conn):
+    add(conn, "A › A1", "Invented filler about widgets.", 3)
+    a = new_user(conn, "a@test")
+    d = Deps(conn, random.Random(0), db.project_id(conn, "Test"), user_id=a, chat_id=None)
+    record_grade(SimpleNamespace(deps=d), "Book", "A › A1", "Why?", "Because.", 1, "Partly right.")
+    assert conn.execute("SELECT user_id, chat_id FROM attempts").fetchall() == [(a, None)]

@@ -55,7 +55,7 @@ from pydantic_ai.models.function import FunctionModel  # noqa: E402
 
 from agents.tutor import ingest, judge  # noqa: E402
 from agents.tutor.agent import study_agent  # noqa: E402
-from agents.tutor.tests.conftest import source_id  # noqa: E402
+from agents.tutor.tests.conftest import source_id, user  # noqa: E402
 
 VEC = [0.0] * 1535 + [1.0]
 
@@ -185,7 +185,7 @@ def test_run_judged_records_retrieval_answer_and_verdict(conn, monkeypatch):
     cases = [case("a", expected=("1. Fish › Gills", "2. Birds")), case("n", style="not_covered")]
     with study_agent().override(model=FunctionModel(tutor)), \
             judge.judge_agent().override(model=judge_model(lambda p: "partial" if "Q a?" in p else "correct")):
-        rows = asyncio.run(evals.run_judged(conn, cases))
+        rows = asyncio.run(evals.run_judged(conn, user(conn), cases))
     a, n = rows
     assert a["ranks"] == [1, None] and a["citation_hit"] is True and a["gap_ok"] is None
     assert a["verdict"]["verdict"] == "partial" and a["score"] == 0.5 and a["attempts_created"] == 0

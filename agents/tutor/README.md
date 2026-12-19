@@ -41,13 +41,14 @@ uv run python -m agents tutor ingest --project NAME [--source NAME] PATH   # PDF
 uv run python -m agents tutor remove-source --project NAME SOURCE          # deletes its chunks and quiz history
 uv run python -m agents tutor capture-web URL --source NAME [--prefix PATH] [--exclude SEG ...] [--single]
                                    [--max-pages N] [--replace]   # save web pages as Markdown (below)
-uv run python -m agents tutor chat [--project NAME]     # ask questions, or "quiz me on chapter 3"
-uv run python -m agents tutor progress [--project NAME] # mastery per source and section, weakest first
+uv run python -m agents tutor chat --user EMAIL [--project NAME]     # ask questions, or "quiz me on chapter 3"
+uv run python -m agents tutor progress --user EMAIL [--project NAME] # mastery per source and section, weakest first
 ```
 
 `--project` can be left off `chat` and `progress` when there is only one project. `--source` defaults to the PDF's
 file name or the folder's name. Re-ingesting a source replaces only that source's text and keeps its quiz history.
-`exit`, `quit` or Ctrl-D ends a chat session.
+`exit`, `quit` or Ctrl-D ends a chat session. `--user` names a Supabase Auth account (created in the dashboard):
+quiz history is per user. `TUTOR_CHAT_MODEL` overrides the chat model (default `openai-codex:gpt-6.1-terra`).
 
 ### The AI Engineering book
 
@@ -144,6 +145,7 @@ part.
 
 ```sh
 uv run python -m agents.tutor.evals [--kind retrieval|answer|all] [--project NAME]   # default all, "AI engineering"
+# answer and judged runs also need --user EMAIL (or env TUTOR_EVAL_USER); attempts they make are deleted again
 uv run python -m agents.tutor.evals --kind judged --cases evals-agentic.json [--calibrate]
 ```
 

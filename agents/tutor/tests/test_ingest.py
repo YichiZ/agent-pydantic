@@ -9,7 +9,7 @@ import tiktoken
 
 from agents.tutor import db, ingest
 from agents.tutor.ingest import OutlineEntry, build_nodes, chunk_text
-from agents.tutor.tests.conftest import source_id
+from agents.tutor.tests.conftest import source_id, user
 
 PAGES = [
     "Alpha\nThe first chapter opens here.",
@@ -52,8 +52,8 @@ def test_reingest_one_source_keeps_other_sources(conn):
     a, b = db.upsert_source(conn, pid, "A", "pdf", ""), db.upsert_source(conn, pid, "B", "pdf", "")
     run(conn, a)
     run(conn, b)
-    conn.execute("INSERT INTO attempts (source_id, section_key, section_path, question, user_answer, score, feedback) "
-                 "VALUES (%s, 'Alpha', 'Alpha', 'q', 'x', 1, 'f')", (a,))
+    conn.execute("INSERT INTO attempts (user_id, source_id, section_key, section_path, question, user_answer, score, feedback) "
+                 "VALUES (%s, %s, 'Alpha', 'Alpha', 'q', 'x', 1, 'f')", (user(conn), a))
     run(conn, a)
     assert conn.execute("SELECT count(*) FROM chunks WHERE source_id = %s", (b,)).fetchone()[0] > 0
     assert conn.execute("SELECT count(*) FROM attempts").fetchone()[0] == 1
@@ -72,8 +72,8 @@ def test_reingest_replaces_chunks(conn):
 
 def test_reingest_keeps_attempts(conn):
     sid = db.upsert_source(conn, db.create_project(conn, "P"), "book", "pdf", "book.pdf")
-    conn.execute("INSERT INTO attempts (source_id, section_key, section_path, question, user_answer, score, feedback) "
-                 "VALUES (%s, 'Alpha › Introduction', 'Alpha › Introduction', 'q', 'a', 1, 'f')", (sid,))
+    conn.execute("INSERT INTO attempts (user_id, source_id, section_key, section_path, question, user_answer, score, feedback) "
+                 "VALUES (%s, %s, 'Alpha › Introduction', 'Alpha › Introduction', 'q', 'a', 1, 'f')", (user(conn), sid))
     run(conn, sid)
     assert conn.execute("SELECT count(*) FROM attempts").fetchone()[0] == 1
 

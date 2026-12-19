@@ -23,6 +23,7 @@ NO_KEY = "OPENAI_API_KEY is not set: run with `uv run --env-file <main checkout>
 NO_SOURCES = "Nothing ingested yet: run `project create NAME`, then `ingest --project NAME PATH`."
 CODEX_AUTH = "Codex sign-in failed: run `codex login`, then try again."
 BAD_KEY = "OpenAI rejected OPENAI_API_KEY: check the key in your .env."
+NO_USER = "pass --user EMAIL: the account whose quiz history to use"
 DATA_DIR = Path(__file__).parent / "data"  # gitignored: captured pages and the browser profile
 
 
@@ -148,10 +149,10 @@ def _turn_failed(e: Exception) -> None:
     print(f"That turn failed ({type(e).__name__}: {detail}); ask again.", file=sys.stderr)
 
 
-async def _repl(conn: psycopg.Connection, project_id: uuid.UUID) -> int:
+async def _repl(conn: psycopg.Connection, project_id: uuid.UUID, user_id: uuid.UUID) -> int:
     from agents.tutor.agent import Deps, study_agent
 
-    deps, history = Deps(conn, random.Random(), project_id), []
+    deps, history = Deps(conn, random.Random(), project_id, user_id), []
     while True:
         try:
             line = input("you> ").strip()
@@ -184,13 +185,16 @@ async def _repl(conn: psycopg.Connection, project_id: uuid.UUID) -> int:
 
 
 def chat(args) -> int:
+    if not args.user:
+        return _error(NO_USER)
     conn = _connect()
     try:
         pid = _study_project(conn, args.project)
+        uid = db.user_id_for(conn, args.user)
     except ValueError as e:
         return _error(str(e))
     try:
-        return asyncio.run(_repl(conn, pid))  # one event loop for the session: the cached model client binds to it
+        return asyncio.run(_repl(conn, pid, uid))  # one event loop for the session: the cached model client binds to it
     except KeyboardInterrupt:
         return 0
 
@@ -226,12 +230,15 @@ def _print_source(kind: str, chapters: dict[str, list[tuple[str, float | None]]]
 
 
 def progress(args) -> int:
+    if not args.user:
+        return _error(NO_USER)
     conn = _connect()
     try:
         pid = _study_project(conn, args.project)
+        uid = db.user_id_for(conn, args.user)
     except ValueError as e:
         return _error(str(e))
-    scores = {(s.source_id, s.section_key): m for s, m in mastery(conn, pid).items()}
+    scores = {(s.source_id, s.section_key): m for s, m in mastery(conn, pid, uid).items()}
     by_source: dict[tuple[str, str], dict[str, list]] = {}
     for name, kind, sid, key, path, chapter in conn.execute(SECTIONS_SQL, (pid,)):
         by_source.setdefault((name, kind), {}).setdefault(chapter, []).append((path, scores.get((sid, key))))
@@ -285,6 +292,7 @@ def main(argv: list[str]) -> int:
                             ("progress", progress, "mastery per source and section, weakest first")):
         p = sub.add_parser(name, help=help_)
         p.add_argument("--project", help="needed when there is more than one project")
+        p.add_argument("--user", metavar="EMAIL", help="the account whose quiz history to use (required)")
         p.set_defaults(fn=fn, model=name == "chat")
     args = parser.parse_args(argv)
     if args.model and not os.environ.get("OPENAI_API_KEY"):

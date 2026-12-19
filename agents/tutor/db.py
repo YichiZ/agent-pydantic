@@ -19,7 +19,7 @@ load_dotenv()
 DATABASE_URL = os.environ.get("DATABASE_URL")  # no default: it names the shared Supabase database
 NO_DATABASE_URL = "DATABASE_URL is not set: put the Supabase session pooler URL (port 5432) in the main checkout's .env"
 EMBED_MODEL = "openai:text-embedding-3-small"
-CHAT_MODEL = "openai-codex:gpt-6.1-terra"
+CHAT_MODEL = os.environ.get("TUTOR_CHAT_MODEL", "openai-codex:gpt-6.1-terra")
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS projects (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), name text NOT NULL UNIQUE,
@@ -37,6 +37,7 @@ CREATE TABLE IF NOT EXISTS chunks (id uuid PRIMARY KEY DEFAULT gen_random_uuid()
 CREATE INDEX IF NOT EXISTS chunks_tsv ON chunks USING gin (tsv);
 CREATE UNIQUE INDEX IF NOT EXISTS chunks_source_ord ON chunks (source_id, ord);
 CREATE TABLE IF NOT EXISTS attempts (id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES auth.users ON DELETE CASCADE, chat_id uuid,
   source_id uuid NOT NULL REFERENCES sources ON DELETE CASCADE, section_key text NOT NULL, section_path text NOT NULL,
   asked_at timestamptz NOT NULL DEFAULT clock_timestamp(), question text NOT NULL, user_answer text NOT NULL,
   score smallint NOT NULL CHECK (score BETWEEN 0 AND 2), feedback text NOT NULL);
@@ -217,7 +218,7 @@ MASTERY_SQL = """
 WITH ranked AS (
   SELECT source_id, section_key, score,
          row_number() OVER (PARTITION BY source_id, section_key ORDER BY asked_at DESC) AS rn
-  FROM attempts
+  FROM attempts WHERE user_id = %s
 )
 SELECT c.source_id, c.source, c.section_key, c.section_path, avg(r.score)::float
 FROM (SELECT DISTINCT ch.source_id, s.name AS source, ch.section_key, ch.section_path
@@ -227,18 +228,28 @@ GROUP BY c.source_id, c.source, c.section_key, c.section_path
 """
 
 
-def record_attempt(conn: psycopg.Connection, source_id: uuid.UUID, section_key: str, section_path: str, question: str,
-                   user_answer: str, score: int, feedback: str) -> None:
+def user_id_for(conn: psycopg.Connection, email: str) -> uuid.UUID:
+    """The Supabase Auth user with this email (case-insensitive)."""
+    row = conn.execute("SELECT id FROM auth.users WHERE lower(email) = lower(%s)", (email,)).fetchone()
+    if row is None:
+        raise ValueError(f"no user {email}")
+    return row[0]
+
+
+def record_attempt(conn: psycopg.Connection, user_id: uuid.UUID, chat_id: uuid.UUID | None, source_id: uuid.UUID,
+                   section_key: str, section_path: str, question: str, user_answer: str, score: int,
+                   feedback: str) -> None:
     conn.execute(
-        "INSERT INTO attempts (source_id, section_key, section_path, question, user_answer, score, feedback) "
-        "VALUES (%s, %s, %s, %s, %s, %s, %s)",
-        (source_id, section_key, section_path, question, user_answer, score, feedback),
+        "INSERT INTO attempts (user_id, chat_id, source_id, section_key, section_path, question, user_answer, score, "
+        "feedback) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)",
+        (user_id, chat_id, source_id, section_key, section_path, question, user_answer, score, feedback),
     )
 
 
-def mastery(conn: psycopg.Connection, project_id: uuid.UUID) -> dict[Section, float | None]:
-    """Every current section of the project (from chunks) -> mean of its last 3 scores, or None if never asked."""
-    return {Section(*row[:4]): row[4] for row in conn.execute(MASTERY_SQL, (project_id, LAST_N))}
+def mastery(conn: psycopg.Connection, project_id: uuid.UUID, user_id: uuid.UUID) -> dict[Section, float | None]:
+    """Every current section of the project (from chunks) -> mean of the user's last 3 scores, or None if never
+    asked."""
+    return {Section(*row[:4]): row[4] for row in conn.execute(MASTERY_SQL, (user_id, project_id, LAST_N))}
 
 
 def _weight(m: float | None) -> float:
@@ -251,11 +262,11 @@ def _label(s: Section) -> str:
     return f"{s.source} › {s.section_path}".lower()
 
 
-def pick_section(conn: psycopg.Connection, project_id: uuid.UUID, scope: str | None,
+def pick_section(conn: psycopg.Connection, project_id: uuid.UUID, user_id: uuid.UUID, scope: str | None,
                  rng: random.Random, chapter: str | None = None) -> Section | None:
     """Weighted pick favouring weak or unseen sections; scope matches "source › section path" by prefix, else
     substring, case-insensitive. `chapter` instead keeps the sections whose path is that chapter or lies under it."""
-    scores = mastery(conn, project_id)
+    scores = mastery(conn, project_id, user_id)
     candidates = sorted(scores, key=lambda s: (s.source, s.section_path, s.section_key))
     if chapter:
         ch = chapter.lower()
