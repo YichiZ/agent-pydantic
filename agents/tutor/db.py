@@ -37,20 +37,25 @@ CREATE TABLE IF NOT EXISTS chunks (id uuid PRIMARY KEY DEFAULT gen_random_uuid()
   tsv tsvector GENERATED ALWAYS AS (to_tsvector('english', text)) STORED);
 CREATE INDEX IF NOT EXISTS chunks_tsv ON chunks USING gin (tsv);
 CREATE UNIQUE INDEX IF NOT EXISTS chunks_source_ord ON chunks (source_id, ord);
-CREATE TABLE IF NOT EXISTS attempts (id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  user_id uuid NOT NULL REFERENCES auth.users ON DELETE CASCADE,
-  source_id uuid NOT NULL REFERENCES sources ON DELETE CASCADE, section_key text NOT NULL, section_path text NOT NULL,
-  asked_at timestamptz NOT NULL DEFAULT clock_timestamp(), question text NOT NULL, user_answer text NOT NULL,
-  score smallint NOT NULL CHECK (score BETWEEN 0 AND 2), feedback text NOT NULL);
 -- No vector index: ~1,500 rows, an exact scan is fast.
 CREATE TABLE IF NOT EXISTS chats (id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id uuid NOT NULL REFERENCES auth.users ON DELETE CASCADE,
   project_id uuid NOT NULL REFERENCES projects ON DELETE CASCADE, title text NOT NULL,
   history jsonb NOT NULL DEFAULT '[]', created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now());
+CREATE TABLE IF NOT EXISTS attempts (id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES auth.users ON DELETE CASCADE,
+  chat_id uuid REFERENCES chats ON DELETE SET NULL,  -- null for CLI attempts
+  source_id uuid NOT NULL REFERENCES sources ON DELETE CASCADE, section_key text NOT NULL, section_path text NOT NULL,
+  asked_at timestamptz NOT NULL DEFAULT clock_timestamp(), question text NOT NULL, user_answer text NOT NULL,
+  score smallint NOT NULL CHECK (score BETWEEN 0 AND 2), feedback text NOT NULL);
+"""
+
+# DDL that locks tables (ACCESS EXCLUSIVE): run only by `tutor migrate`, never on every CLI start or by the server.
+MIGRATION = """
 -- An attempts table from before per-user quizzes lacks these; live Supabase had it empty, so NOT NULL is safe.
 ALTER TABLE attempts ADD COLUMN IF NOT EXISTS user_id uuid NOT NULL REFERENCES auth.users ON DELETE CASCADE;
-ALTER TABLE attempts ADD COLUMN IF NOT EXISTS chat_id uuid;  -- null for CLI attempts
+ALTER TABLE attempts ADD COLUMN IF NOT EXISTS chat_id uuid;
 DO $$ BEGIN
   IF NOT EXISTS (SELECT FROM pg_constraint WHERE conname = 'attempts_chat_id_fkey'
                  AND conrelid = 'attempts'::regclass) THEN
@@ -131,16 +136,27 @@ def connect(url: str | None = None) -> psycopg.Connection:
 
 
 def init_db(conn: psycopg.Connection) -> None:
-    """Create the schema, extension and missing tables; existing data is kept."""
+    """Create the schema, extension and missing tables; existing data is kept. No-ops, no locks, when all exist."""
     conn.execute(f"CREATE SCHEMA IF NOT EXISTS {SCHEMA_NAME}")
     _ensure_vector(conn)
     conn.execute(SCHEMA)
-    conn.execute(RLS)
+
+
+LOCK_TIMEOUT = "5s"  # fail fast rather than queue behind a live turn (and stall every turn queued behind migrate)
+
+
+def migrate(conn: psycopg.Connection) -> None:
+    """init_db, then the locking DDL: old-table columns, the transcript view, browser grants and RLS."""
+    init_db(conn)
+    with conn.transaction():
+        conn.execute(f"SET LOCAL lock_timeout = '{LOCK_TIMEOUT}'")
+        conn.execute(MIGRATION)
+        conn.execute(RLS)
 
 
 def reset_schema(conn: psycopg.Connection) -> None:
     conn.execute(f"DROP SCHEMA IF EXISTS {SCHEMA_NAME} CASCADE")
-    init_db(conn)
+    migrate(conn)
 
 
 # --- projects and sources ---

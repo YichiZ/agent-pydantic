@@ -136,7 +136,7 @@ def test_deleting_chat_keeps_attempts(conn):
     assert conn.execute("SELECT chat_id FROM attempts").fetchall() == [(None,)]
 
 
-def test_init_db_adds_columns_to_old_attempts(conn):
+def test_migrate_adds_columns_to_old_attempts(conn):
     # live Supabase has an attempts table from before user_id/chat_id; CREATE TABLE IF NOT EXISTS would skip it
     conn.execute("DROP SCHEMA tutor CASCADE")
     conn.execute("CREATE SCHEMA tutor")
@@ -150,8 +150,8 @@ def test_init_db_adds_columns_to_old_attempts(conn):
         "source_id uuid NOT NULL REFERENCES sources ON DELETE CASCADE, section_key text NOT NULL, "
         "section_path text NOT NULL, asked_at timestamptz NOT NULL DEFAULT clock_timestamp(), question text NOT NULL, "
         "user_answer text NOT NULL, score smallint NOT NULL, feedback text NOT NULL)")
-    db.init_db(conn)
-    db.init_db(conn)  # and re-runnable
+    db.migrate(conn)
+    db.migrate(conn)  # and re-runnable
     cols = dict(conn.execute("SELECT column_name, is_nullable FROM information_schema.columns "
                              "WHERE table_schema = 'tutor' AND table_name = 'attempts'").fetchall())
     assert (cols["user_id"], cols["chat_id"]) == ("NO", "YES")

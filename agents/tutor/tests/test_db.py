@@ -346,3 +346,31 @@ def test_chat_model_from_env():
     env.pop("TUTOR_CHAT_MODEL")
     assert subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True,
                           check=True).stdout.strip() == "openai-codex:gpt-6.1-terra"
+
+
+def test_init_db_does_not_wait_on_a_live_turn(conn):
+    # every CLI command runs init_db; a turn holds its chat row from load to save, so init_db must take no table lock
+    from agents.tutor.tests.conftest import TEST_URL
+
+    source_id(conn)
+    chat = conn.execute("INSERT INTO chats (user_id, project_id, title) VALUES (%s, (SELECT id FROM projects), 't') "
+                        "RETURNING id", (user(conn),)).fetchone()[0]
+    turn = db.connect(TEST_URL)
+    with turn.transaction():
+        turn.execute("SELECT * FROM chats WHERE id = %s FOR UPDATE", (chat,))
+        turn.execute("UPDATE chats SET history = '[]' WHERE id = %s", (chat,))
+        conn.execute("SET lock_timeout = '1s'")
+        db.init_db(conn)
+    turn.close()
+
+
+def test_migrate_fails_fast_behind_a_live_turn(conn, monkeypatch):
+    from agents.tutor.tests.conftest import TEST_URL
+
+    monkeypatch.setattr(db, "LOCK_TIMEOUT", "100ms")
+    turn = db.connect(TEST_URL)
+    with turn.transaction():
+        turn.execute("SELECT * FROM chats FOR UPDATE")
+        with pytest.raises(psycopg.errors.LockNotAvailable):
+            db.migrate(conn)
+    turn.close()

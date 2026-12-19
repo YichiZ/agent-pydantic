@@ -248,6 +248,12 @@ def progress(args) -> int:
     return 0
 
 
+def migrate(_args) -> int:
+    db.migrate(db.connect())
+    print("tutor schema migrated")
+    return 0
+
+
 def serve(args) -> int:
     import uvicorn
 
@@ -305,6 +311,9 @@ def main(argv: list[str]) -> int:
         p.add_argument("--project", help="needed when there is more than one project")
         p.add_argument("--user", metavar="EMAIL", help="the account whose quiz history to use (required)")
         p.set_defaults(fn=fn, model=name == "chat")
+
+    sub.add_parser("migrate", help="set up the web app's view, grants and row security (once, and after upgrades)"
+                   ).set_defaults(fn=migrate, model=False)
 
     p = sub.add_parser("serve", help="the agent over HTTP for the web app (needs TUTOR_SECRET)")
     p.add_argument("--host", default="0.0.0.0")

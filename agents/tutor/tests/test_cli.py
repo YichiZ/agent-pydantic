@@ -390,3 +390,12 @@ def test_serve_refuses_without_secret(monkeypatch, capsys):
     monkeypatch.delenv("TUTOR_SECRET", raising=False)
     assert cli.main(["serve"]) == 1
     assert "TUTOR_SECRET" in capsys.readouterr().err
+
+
+def test_migrate_sets_up_browser_access(test_db, capsys):
+    test_db.execute("DROP SCHEMA tutor CASCADE")
+    db.init_db(test_db)  # what the other commands run: tables only
+    assert cli.main(["migrate"]) == 0
+    assert capsys.readouterr().out.strip() == "tutor schema migrated"
+    assert test_db.execute("SELECT relrowsecurity FROM pg_class WHERE oid = 'tutor.chats'::regclass").fetchone()[0]
+    assert test_db.execute("SELECT 1 FROM pg_views WHERE schemaname = 'tutor' AND viewname = 'chat_messages'").fetchone()
