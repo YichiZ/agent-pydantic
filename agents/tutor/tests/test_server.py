@@ -8,7 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 from pydantic_ai import models
 from pydantic_ai.exceptions import ModelHTTPError
-from pydantic_ai.messages import ModelResponse, TextPart, ToolCallPart, ToolReturnPart, UserPromptPart
+from pydantic_ai.messages import ModelRequest, ModelResponse, TextPart, ToolCallPart, ToolReturnPart, UserPromptPart
 from pydantic_ai.models.function import FunctionModel
 
 from agents.tutor import db
@@ -88,7 +88,7 @@ def test_turn_appends_history_and_returns_reply(client, conn):
     assert conn.execute("SELECT updated_at FROM chats WHERE id = %s", (chat,)).fetchone()[0] > before
 
 
-def test_concurrent_turns_serialize(client, conn):
+def test_concurrent_turns_one_wins_the_other_is_busy(client, conn):
     chat = new_chat(conn, uid := user(conn))
     codes = []
     with study_agent().override(model=FunctionModel(echo)):
@@ -99,11 +99,19 @@ def test_concurrent_turns_serialize(client, conn):
             t.start()
         for t in threads:
             t.join()
-    assert codes == [200, 200]
+    assert sorted(codes) == [200, 409]
     rows = chat_rows(conn, chat)
-    assert [r for r, _ in rows] == ["user", "assistant", "user", "assistant"]
-    assert {rows[0][1], rows[2][1]} == {"Q1", "Q2"}
-    assert rows[1][1] == f"re: {rows[0][1]}" and rows[3][1] == f"re: {rows[2][1]}"
+    assert [r for r, _ in rows] == ["user", "assistant"] and rows[1][1] == f"re: {rows[0][1]}"
+    assert turns_today(conn) == 1  # the busy turn doesn't count
+
+
+def saved_elsewhere(conn, chat, uid):
+    """A model that, mid-turn, lets another turn on the same chat save first."""
+    async def model(messages, _info):
+        db.append_history(conn, chat, uid, 0, [ModelRequest(parts=[UserPromptPart("other")]),
+                                               ModelResponse(parts=[TextPart("re: other")])])
+        return ModelResponse(parts=[TextPart(f"re: {last_prompt(messages)}")])
+    return FunctionModel(model)
 
 
 def test_model_error_leaves_history(client, conn):
@@ -155,8 +163,6 @@ def test_bad_request_is_one_line_error(client, conn):
 
 def test_long_chat_keeps_full_history(client, conn):
     # the agent trims what the model sees to KEEP_MESSAGES; the saved history must stay whole
-    from pydantic_ai.messages import ModelRequest
-
     chat = new_chat(conn, uid := user(conn))
     old = [m for i in range(20) for m in (ModelRequest(parts=[UserPromptPart(f"old{i}")]),
                                           ModelResponse(parts=[TextPart(f"re: old{i}")]))]
@@ -203,17 +209,12 @@ def test_turn_over_time_limit_is_504_and_saves_nothing(client, conn, monkeypatch
     assert chat_rows(conn, chat) == []
 
 
-def test_busy_chat_fails_fast_with_409(client, conn, monkeypatch):
-    from agents.tutor import server
-
+def test_chat_saved_mid_turn_is_409_and_keeps_the_other_turn(client, conn):
     chat = new_chat(conn, uid := user(conn))
-    monkeypatch.setattr(server, "LOCK_TIMEOUT", "100ms")
-    with conn.transaction():  # another turn holds the chat's row lock
-        conn.execute("SELECT 1 FROM chats WHERE id = %s FOR UPDATE", (chat,))
-        with study_agent().override(model=FunctionModel(echo)):
-            r = turn(client, uid, chat, "Q1")
+    with study_agent().override(model=saved_elsewhere(conn, chat, uid)):
+        r = turn(client, uid, chat, "Q1")
     assert r.status_code == 409 and r.json() == {"error": "this chat is still answering; try again in a moment"}
-    assert chat_rows(conn, chat) == []
+    assert chat_rows(conn, chat) == [("user", "other"), ("assistant", "re: other")]
 
 
 def turns_today(conn) -> int:
@@ -261,9 +262,6 @@ def test_unanswered_turns_dont_count(client, conn, monkeypatch):
     with study_agent().override(model=FunctionModel(echo)):
         assert turn(client, uid, chat, "Q1").status_code == 504
         assert turn(client, uid, uuid.uuid4(), "Q1").status_code == 404
-    monkeypatch.setattr(server, "LOCK_TIMEOUT", "100ms")
-    with conn.transaction():
-        conn.execute("SELECT 1 FROM chats WHERE id = %s FOR UPDATE", (chat,))
-        with study_agent().override(model=FunctionModel(echo)):
-            assert turn(client, uid, chat, "Q1").status_code == 409
+    with study_agent().override(model=saved_elsewhere(conn, chat, uid)):
+        assert turn(client, uid, chat, "Q1").status_code == 409
     assert turns_today(conn) == 0

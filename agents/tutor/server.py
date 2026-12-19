@@ -34,7 +34,7 @@ BUSY = "this chat is still answering; try again in a moment"
 LIMIT_REACHED = "the tutor has reached today's limit for everyone; it resets at midnight UTC"
 DAILY_LIMIT = int(os.environ.get("TUTOR_DAILY_LIMIT", "1000"))  # every turn bills the owner's model key
 TURN_TIMEOUT_S = 120  # under the Edge Function's ~150 s wall clock, so the browser gets our error, not the platform's
-LOCK_TIMEOUT = "5s"  # a second turn on a busy chat fails fast instead of queueing behind the model call
+DATA_ERRORS = (db.MissingDatabaseURL, psycopg.Error)
 MODEL_ERRORS = (ModelAPIError, UserError, openai.OpenAIError, httpx.HTTPError)
 log = logging.getLogger(__name__)
 
@@ -74,54 +74,63 @@ def health() -> dict:
 async def turn(body: TurnIn, x_tutor_secret: str = Header("")):
     if not hmac.compare_digest(x_tutor_secret.encode(), os.environ["TUTOR_SECRET"].encode()):
         return _error(401, "bad or missing X-Tutor-Secret")
-    # The agent runs on this event loop (its cached model client is bound to one loop); blocking DB calls that can
-    # wait go to the threadpool, so a turn waiting on another turn's row lock doesn't stall the loop.
+    # The agent runs on this event loop (its cached model client is bound to one loop); blocking store calls the
+    # server makes itself go to the threadpool.
     try:
-        conn = await run_in_threadpool(db.connect)
-    except (db.MissingDatabaseURL, psycopg.OperationalError):
+        store = await run_in_threadpool(open_store)
+    except DATA_ERRORS:
         log.exception("cannot reach the database")
         return _error(502, NO_DB)
-    with conn:
+    try:
         try:
-            used = await run_in_threadpool(db.count_turn, conn)  # own committed statement: no shared lock held
-        except psycopg.Error:
+            used = await run_in_threadpool(store.count_turn)  # own committed statement: no shared lock held
+        except DATA_ERRORS:
             log.exception("cannot count the turn")
             return _error(502, NO_DB)
         answered = False
         try:
             if used > DAILY_LIMIT:
                 return _error(429, LIMIT_REACHED)
-            out = await _answer(conn, body)
+            out = await _answer(store, body)
             answered = not isinstance(out, JSONResponse)
             return out
         finally:
             if not answered:  # only answered turns count
                 try:
-                    await run_in_threadpool(db.uncount_turn, conn)
-                except psycopg.Error:
+                    await run_in_threadpool(store.uncount_turn)
+                except DATA_ERRORS:
                     log.exception("cannot take back the count of an unanswered turn")
+    finally:
+        store.close()
 
 
-async def _answer(conn: psycopg.Connection, body: TurnIn) -> dict | JSONResponse:
+def open_store():
+    """The direct-connection store (db.Local). Raises MissingDatabaseURL or a psycopg error."""
+    return db.Local(db.connect())
+
+
+async def _answer(store, body: TurnIn) -> dict | JSONResponse:
     try:
-        with conn.transaction():  # lock held from load to save
-            conn.execute("SELECT set_config('lock_timeout', %s, true)", (LOCK_TIMEOUT,))  # SET LOCAL
-            chat = await run_in_threadpool(db.load_chat, conn, body.chat_id, body.user_id)
-            if chat is None:
-                return _error(404, "no such chat")
-            deps = Deps(conn, random.Random(), chat.project_id, body.user_id, chat.id)
-            async with asyncio.timeout(TURN_TIMEOUT_S):
-                result = await study_agent().run(body.text, deps=deps, message_history=chat.history)
-            db.save_history(conn, chat.id, [*chat.history, *result.new_messages()])  # all_messages() is trimmed
-    except Exception as e:  # the transaction rolled back: history and grades as before the turn
+        chat = await run_in_threadpool(store.load_chat, body.chat_id, body.user_id)
+        if chat is None:
+            return _error(404, "no such chat")
+        deps = Deps(store, random.Random(), chat.project_id, body.user_id, chat.id)
+        async with asyncio.timeout(TURN_TIMEOUT_S):
+            result = await study_agent().run(body.text, deps=deps, message_history=chat.history)
+        # Optimistic: saved only if no other turn saved since load_chat. all_messages() is trimmed, so append.
+        # ponytail: quiz grades recorded during a turn that then loses this race (or fails) stay recorded; a
+        # transaction across the model call would need a held connection, which the HTTPS store can't do.
+        saved = await run_in_threadpool(store.append_history, chat.id, body.user_id, len(chat.history),
+                                        result.new_messages())
+    except Exception as e:
         log.exception("turn failed for chat %s", body.chat_id)
         if isinstance(e, TimeoutError):
             return _error(504, TOO_SLOW)
-        if isinstance(e, psycopg.errors.LockNotAvailable):
-            return _error(409, BUSY)
-        if isinstance(e, psycopg.Error):
+        if isinstance(e, DATA_ERRORS):
             return _error(502, NO_DB)
         if isinstance(e, MODEL_ERRORS):
             return _error(502, NO_MODEL)
         return _error(502, TURN_FAILED)
+    if not saved:
+        return _error(409, BUSY)
     return {"reply": result.output, "chat_id": str(chat.id)}

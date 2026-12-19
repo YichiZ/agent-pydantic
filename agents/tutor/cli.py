@@ -152,7 +152,7 @@ def _turn_failed(e: Exception) -> None:
 async def _repl(conn: psycopg.Connection, project_id: uuid.UUID, user_id: uuid.UUID) -> int:
     from agents.tutor.agent import Deps, study_agent
 
-    deps, history = Deps(conn, random.Random(), project_id, user_id), []
+    deps, history = Deps(db.Local(conn), random.Random(), project_id, user_id), []
     while True:
         try:
             line = input("you> ").strip()

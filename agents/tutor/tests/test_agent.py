@@ -43,7 +43,7 @@ def call_tool(conn, tool: str, args: dict) -> str:
 
 def deps(conn, seed: int = 0) -> Deps:
     source_id(conn)  # the Test project exists even before any chunk
-    return Deps(conn, random.Random(seed), db.project_id(conn, "Test"), new_user(conn))
+    return Deps(db.Local(conn), random.Random(seed), db.project_id(conn, "Test"), new_user(conn))
 
 
 async def fake_embed(_text: str) -> list[float]:
@@ -263,6 +263,6 @@ def test_keep_recent_keeps_all_without_a_safe_start():
 def test_record_grade_files_user_and_chat(conn):
     add(conn, "A › A1", "Invented filler about widgets.", 3)
     a = new_user(conn, "a@test")
-    d = Deps(conn, random.Random(0), db.project_id(conn, "Test"), user_id=a, chat_id=None)
+    d = Deps(db.Local(conn), random.Random(0), db.project_id(conn, "Test"), user_id=a, chat_id=None)
     record_grade(SimpleNamespace(deps=d), "Book", "A › A1", "Why?", "Because.", 1, "Partly right.")
     assert conn.execute("SELECT user_id, chat_id FROM attempts").fetchall() == [(a, None)]

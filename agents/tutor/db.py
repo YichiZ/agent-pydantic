@@ -123,6 +123,9 @@ def _ensure_vector(conn: psycopg.Connection) -> None:
     conn.execute(f"CREATE EXTENSION vector SCHEMA {'extensions' if has_ext_schema else 'public'}")
 
 
+CONNECT_TIMEOUT_S = 10
+
+
 class MissingDatabaseURL(RuntimeError):
     pass
 
@@ -131,7 +134,7 @@ def connect(url: str | None = None) -> psycopg.Connection:
     url = url or DATABASE_URL
     if not url:
         raise MissingDatabaseURL(NO_DATABASE_URL)
-    conn = psycopg.connect(url, autocommit=True)
+    conn = psycopg.connect(url, autocommit=True, connect_timeout=CONNECT_TIMEOUT_S)
     conn.execute(f"SET search_path TO {_SEARCH_PATH}")  # a SET, not a startup option: poolers may drop those
     _ensure_vector(conn)  # register_vector needs the type; a fresh database has no extension yet
     register_vector(conn)
@@ -250,26 +253,75 @@ def _escape_like(s: str) -> str:
     return s.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
-def search(conn: psycopg.Connection, project_id: uuid.UUID, query: str, query_vec: list[float], k: int = 6, n: int = 30,
-           source_id: uuid.UUID | None = None, section_prefix: str | None = None) -> list[Hit]:
-    params = {
-        "pid": project_id,
-        "sid": source_id,
-        "query": query,
-        "vec": np.asarray(query_vec, dtype=np.float32),
-        "n": n,
-        "prefix": None if section_prefix is None else _escape_like(section_prefix),
-    }
-    legs = [[row[0] for row in conn.execute(sql, params).fetchall()] for sql in (_VECTOR_SQL, _TEXT_SQL)]
-    ids = rrf(legs)[:k]
-    if not ids:
-        return []
+def search_legs(conn: psycopg.Connection, project_id: uuid.UUID, query: str, query_vec: list[float], n: int,
+                source_id: uuid.UUID | None, like_prefix: str | None) -> list[list[uuid.UUID]]:
+    """The vector and full-text rankings; `like_prefix` is already LIKE-escaped."""
+    params = {"pid": project_id, "sid": source_id, "query": query, "vec": np.asarray(query_vec, dtype=np.float32),
+              "n": n, "prefix": like_prefix}
+    return [[row[0] for row in conn.execute(sql, params).fetchall()] for sql in (_VECTOR_SQL, _TEXT_SQL)]
+
+
+def hits(conn: psycopg.Connection, ids: list[uuid.UUID]) -> dict[uuid.UUID, Hit]:
     rows = conn.execute(
         "SELECT c.id, node_path, section_path, page_start, page_end, text, s.name, url "
         "FROM chunks c JOIN sources s ON s.id = c.source_id WHERE c.id = ANY(%s)", (ids,)
     ).fetchall()
-    by_id = {row[0]: Hit(*row[1:]) for row in rows}
+    return {row[0]: Hit(*row[1:]) for row in rows}
+
+
+def fused_search(store, project_id: uuid.UUID, query: str, query_vec: list[float], k: int = 6, n: int = 30,
+                 source_id: uuid.UUID | None = None, section_prefix: str | None = None) -> list[Hit]:
+    """Hybrid search through any store (Local or remote.Remote): both legs, RRF, then the top k hits."""
+    prefix = None if section_prefix is None else _escape_like(section_prefix)
+    ids = rrf(store.search_legs(project_id, query, query_vec, n, source_id, prefix))[:k]
+    if not ids:
+        return []
+    by_id = store.hits(ids)
     return [by_id[id_] for id_ in ids]
+
+
+def search(conn: psycopg.Connection, project_id: uuid.UUID, query: str, query_vec: list[float], k: int = 6, n: int = 30,
+           source_id: uuid.UUID | None = None, section_prefix: str | None = None) -> list[Hit]:
+    return fused_search(Local(conn), project_id, query, query_vec, k, n, source_id, section_prefix)
+
+
+def sources(conn: psycopg.Connection, project_id: uuid.UUID) -> dict[str, uuid.UUID]:
+    return dict(conn.execute("SELECT name, id FROM sources WHERE project_id = %s ORDER BY name", (project_id,)))
+
+
+def chapters(conn: psycopg.Connection, project_id: uuid.UUID, source_id: uuid.UUID | None = None) -> list[str]:
+    return [r[0] for r in conn.execute(
+        "SELECT DISTINCT chapter FROM chunks c JOIN sources s ON s.id = c.source_id "
+        "WHERE s.project_id = %s AND (%s::uuid IS NULL OR c.source_id = %s) ORDER BY 1",
+        (project_id, source_id, source_id))]
+
+
+ChunkRow = tuple[str, str, int | None, int | None, str, str | None]  # node_path, section_path, pages, text, url
+
+
+def section_chunks(conn: psycopg.Connection, source_id: uuid.UUID, section_key: str) -> list[ChunkRow]:
+    """The section's chunks in ingest (reading) order."""
+    return [tuple(r) for r in conn.execute(
+        "SELECT node_path, section_path, page_start, page_end, text, url FROM chunks "
+        "WHERE source_id = %s AND section_key = %s ORDER BY ord", (source_id, section_key))]
+
+
+def recent_questions(conn: psycopg.Connection, user_id: uuid.UUID, source_id: uuid.UUID, section_key: str,
+                     n: int) -> list[str]:
+    return [r[0] for r in conn.execute(
+        "SELECT question FROM attempts WHERE user_id = %s AND source_id = %s AND section_key = %s "
+        "ORDER BY asked_at DESC LIMIT %s", (user_id, source_id, section_key, n))]
+
+
+def section_ref(conn: psycopg.Connection, project_id: uuid.UUID, source: str,
+                section_path: str) -> tuple[uuid.UUID, str] | None:
+    """(source_id, section_key) of the section with this path in the named source (case-insensitive name)."""
+    # ponytail: two pages with the same title in one source share a section path; LIMIT 1 picks one of them.
+    row = conn.execute(
+        "SELECT c.source_id, c.section_key FROM chunks c JOIN sources s ON s.id = c.source_id "
+        "WHERE s.project_id = %s AND lower(s.name) = lower(%s) AND c.section_path = %s ORDER BY c.ord LIMIT 1",
+        (project_id, source, section_path)).fetchone()
+    return None if row is None else (row[0], row[1])
 
 
 # --- chats ---
@@ -285,9 +337,9 @@ class Chat:
 
 
 def load_chat(conn: psycopg.Connection, chat_id: uuid.UUID, user_id: uuid.UUID) -> Chat | None:
-    """The user's chat, row locked until the caller's transaction ends; None if missing or someone else's."""
-    row = conn.execute("SELECT id, user_id, project_id, title, history FROM chats WHERE id = %s AND user_id = %s "
-                       "FOR UPDATE", (chat_id, user_id)).fetchone()
+    """The user's chat; None if missing or someone else's. No lock: save with append_history."""
+    row = conn.execute("SELECT id, user_id, project_id, title, history FROM chats WHERE id = %s AND user_id = %s",
+                       (chat_id, user_id)).fetchone()
     if row is None:
         return None
     return Chat(*row[:4], ModelMessagesTypeAdapter.validate_python(row[4]))
@@ -296,6 +348,16 @@ def load_chat(conn: psycopg.Connection, chat_id: uuid.UUID, user_id: uuid.UUID) 
 def save_history(conn: psycopg.Connection, chat_id: uuid.UUID, messages: list[ModelMessage]) -> None:
     conn.execute("UPDATE chats SET history = %s::jsonb, updated_at = now() WHERE id = %s",
                  (ModelMessagesTypeAdapter.dump_json(messages).decode(), chat_id))
+
+
+def append_history(conn: psycopg.Connection, chat_id: uuid.UUID, user_id: uuid.UUID, expected_len: int,
+                   new_messages: list[ModelMessage]) -> bool:
+    """Append to the user's chat only if its history still has `expected_len` messages (as loaded); False if another
+    turn saved first (or the chat is gone or someone else's). Optimistic: no lock is held across the model call."""
+    return conn.execute(
+        "UPDATE chats SET history = history || %s::jsonb, updated_at = now() "
+        "WHERE id = %s AND user_id = %s AND jsonb_array_length(history) = %s",
+        (ModelMessagesTypeAdapter.dump_json(new_messages).decode(), chat_id, user_id, expected_len)).rowcount == 1
 
 
 _TODAY = "(now() AT TIME ZONE 'utc')::date"
@@ -380,9 +442,13 @@ def _label(s: Section) -> str:
 
 def pick_section(conn: psycopg.Connection, project_id: uuid.UUID, user_id: uuid.UUID, scope: str | None,
                  rng: random.Random, chapter: str | None = None) -> Section | None:
+    return choose_section(mastery(conn, project_id, user_id), scope, rng, chapter)
+
+
+def choose_section(scores: dict[Section, float | None], scope: str | None, rng: random.Random,
+                   chapter: str | None = None) -> Section | None:
     """Weighted pick favouring weak or unseen sections; scope matches "source › section path" by prefix, else
     substring, case-insensitive. `chapter` instead keeps the sections whose path is that chapter or lies under it."""
-    scores = mastery(conn, project_id, user_id)
     candidates = sorted(scores, key=lambda s: (s.source, s.section_path, s.section_key))
     if chapter:
         ch = chapter.lower()
@@ -395,3 +461,27 @@ def pick_section(conn: psycopg.Connection, project_id: uuid.UUID, user_id: uuid.
     if not candidates:
         return None
     return rng.choices(candidates, [_weight(scores[c]) for c in candidates])[0]
+
+
+# --- the store: what the server path reads and writes, by name ---
+
+# Every op the agent tools and the server call. Local binds each db function to a connection; remote.Remote sends the
+# same names to the tutor-data Edge Function (supabase/functions/_shared/data.ts), which runs the same SQL.
+STORE_OPS = ("sources", "chapters", "search_legs", "hits", "mastery", "section_chunks", "recent_questions",
+             "section_ref", "record_attempt", "load_chat", "append_history", "count_turn", "uncount_turn")
+
+
+class Local:
+    """The store over a direct connection (CLI, evals, local server): store.op(*args) is db.op(conn, *args)."""
+
+    def __init__(self, conn: psycopg.Connection):
+        self.conn = conn
+
+    def __getattr__(self, name: str):
+        if name not in STORE_OPS:
+            raise AttributeError(name)
+        fn = globals()[name]
+        return lambda *args, **kwargs: fn(self.conn, *args, **kwargs)
+
+    def close(self) -> None:
+        self.conn.close()

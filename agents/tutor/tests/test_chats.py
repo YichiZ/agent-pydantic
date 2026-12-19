@@ -172,3 +172,16 @@ def test_judge_model_ignores_tutor_chat_model():
     env = {**os.environ, "TUTOR_CHAT_MODEL": "openai:x"}
     out = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, check=True).stdout
     assert out.strip() == "openai-codex:gpt-6.1-terra"
+
+
+def test_append_history_is_optimistic_and_checks_owner(conn):
+    a, b = user(conn, "a@test"), user(conn, "b@test")
+    chat = new_chat(conn, a)
+    history = two_turn_history()
+    first, second = history[:4], history[4:]
+    assert db.append_history(conn, chat, a, 0, first)
+    assert not db.append_history(conn, chat, a, 0, second)  # someone else saved since we loaded: nothing changes
+    assert not db.append_history(conn, chat, b, 4, second)  # not b's chat
+    assert db.append_history(conn, chat, a, 4, second)
+    loaded = db.load_chat(conn, chat, a)
+    assert ModelMessagesTypeAdapter.dump_python(loaded.history) == ModelMessagesTypeAdapter.dump_python(history)

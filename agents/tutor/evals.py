@@ -100,7 +100,7 @@ async def _ask(conn, project_id: uuid.UUID, user_id: uuid.UUID, question: str):
     before = _db_now(conn)
     t0 = time.perf_counter()
     try:
-        result = await study_agent().run(question, deps=Deps(conn, random.Random(0), project_id, user_id))
+        result = await study_agent().run(question, deps=Deps(db.Local(conn), random.Random(0), project_id, user_id))
     finally:  # the user's quiz history must stay exactly as it was
         created = conn.execute("DELETE FROM attempts WHERE user_id = %s AND asked_at > %s",
                                (user_id, before)).rowcount

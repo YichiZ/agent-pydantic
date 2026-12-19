@@ -45,5 +45,5 @@ def test_live_answer_cites_book(book):
     if not os.environ.get("TUTOR_EVAL_USER"):
         pytest.skip("needs TUTOR_EVAL_USER: the email of an auth user in that database")
     uid = db.user_id_for(conn, os.environ["TUTOR_EVAL_USER"])
-    result = asyncio.run(study_agent().run("What is RAG?", deps=Deps(conn, random.Random(0), pid, uid)))
+    result = asyncio.run(study_agent().run("What is RAG?", deps=Deps(db.Local(conn), random.Random(0), pid, uid)))
     assert re.search(r"\[[^\]]+, pp?\. \d+", result.output)
