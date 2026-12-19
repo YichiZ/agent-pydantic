@@ -4,7 +4,9 @@ import { mb } from './limits'
 export type Source = {
   id: string; project_id: string; name: string; kind: 'web' | 'pdf'; origin: string | null; status: string
   byte_size: number | null; db_bytes: number | null; hidden_at: string | null
-  meta: { collection?: string; sort_order?: number; passages?: number } | null
+  meta: {
+    collection?: string; sort_order?: number; passages?: number; error?: string; parse_mode?: string; indexed_at?: string
+  } | null
   template_source_id: string | null; created_at: string
 }
 
@@ -38,8 +40,14 @@ const STATUS: Record<string, string> = { pending: 'Pending', indexing: 'Indexing
 export function sourceStatus(s: Source): string {
   if (s.status !== 'ready') return STATUS[s.status] ?? s.status
   const n = s.meta?.passages
-  return typeof n === 'number' ? `Ready · ${n} ${n === 1 ? 'passage' : 'passages'}` : 'Ready'
+  const parts = ['Ready']
+  if (typeof n === 'number') parts.push(`${n} ${n === 1 ? 'passage' : 'passages'}`)
+  if (s.db_bytes) parts.push(`${mb(s.db_bytes)} MB`)
+  return parts.join(' · ')
 }
+
+/** When the row was last indexed: `meta.indexed_at` once indexing has run, else when it was added. */
+export const indexedAt = (s: Source) => s.meta?.indexed_at ?? s.created_at
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
 

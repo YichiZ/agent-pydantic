@@ -115,7 +115,7 @@ export function Shell({ sb, session }: { sb: SupabaseClient; session: Session })
   return (
     <Workspace key={project.id} sb={sb} userId={session.user.id} email={email} project={project}
       switcher={(rail) => (
-        <ProjectSwitcher sb={sb} projects={projects!} current={project} templates={usage?.templates ?? []} rail={rail}
+        <ProjectSwitcher sb={sb} projects={projects!} current={project} templates={usage?.templates ?? []} usage={usage} rail={rail}
           onChoose={chooseProject} onChanged={(id) => void projectsChanged(id)} />
       )}
       usage={usage} usageError={usageError} refreshUsage={refreshUsage}
@@ -164,7 +164,7 @@ function Workspace({ sb, userId, email, project, switcher, usage, usageError, re
   const covered = sheet && !wide ? true : undefined  // the sheet is modal: the rest is inert behind it
 
   let page: React.ReactNode = null
-  if (route.page === 'kb') page = <KnowledgeBase sb={sb} project={project} usage={usage} />
+  if (route.page === 'kb') page = <KnowledgeBase sb={sb} project={project} usage={usage} refreshUsage={refreshUsage} email={email} />
   else if (route.page === 'plan') page = <Plan />
   else if (route.page === 'settings') page = <Settings dock={dock} sb={sb} email={email} onSignOut={onSignOut} />
   else if (route.page === 'profile') {

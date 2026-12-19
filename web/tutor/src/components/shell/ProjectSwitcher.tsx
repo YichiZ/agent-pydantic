@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { Check, ChevronsUpDown, MoreHorizontal, Pencil, Plus, Trash2 } from 'lucide-react'
+import { Check, ChevronsUpDown, FolderPlus, MoreHorizontal, Pencil, Plus, Trash2 } from 'lucide-react'
+import { NewProject } from '@/components/shell/NewProjectDialog'
 import { Button } from '@/components/ui/button'
 import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
@@ -12,6 +13,7 @@ import {
   PopoverTrigger,
 } from '@/components/ui/menu'
 import type { Project } from '@/lib/chats'
+import type { Usage } from '@/lib/limits'
 import {
   deleteProject, deleteSummary, NAME_MAX, projectCounts, renameProject, startFromTemplate, templateName,
 } from '@/lib/projects'
@@ -24,6 +26,7 @@ type Props = {
   current: Project
   /** Template slugs the user may start from (`my_usage().templates`). */
   templates: string[]
+  usage?: Usage | null
   rail: boolean
   onChoose: (id: string) => void
   /** Projects changed (renamed, deleted, started); `select`: switch to this one. */
@@ -40,8 +43,9 @@ export function missingTemplates(templates: string[], projects: Project[]): stri
 }
 
 /** Project switcher (design doc §3.1 Flow C): the user's projects, Rename and Delete per project, Start from … */
-export function ProjectSwitcher({ sb, projects, current, templates, rail, onChoose, onChanged }: Props) {
+export function ProjectSwitcher({ sb, projects, current, templates, usage = null, rail, onChoose, onChanged }: Props) {
   const [open, setOpen] = useState(false)
+  const [creating, setCreating] = useState(false)
   const [edit, setEdit] = useState<Edit>(null)
   const [error, setError] = useState('')
   const starts = missingTemplates(templates, projects)
@@ -109,6 +113,11 @@ export function ProjectSwitcher({ sb, projects, current, templates, rail, onChoo
               )
             })}
           </ul>
+          <div className="mt-1.5 border-t border-border pt-1.5">
+            <button type="button" onClick={() => { setOpen(false); setCreating(true) }} className={cn(MENU_ITEM, FOCUS)}>
+              <FolderPlus />New project
+            </button>
+          </div>
           {starts.length > 0 && (
             <div className="mt-1.5 border-t border-border pt-1.5">
               {starts.map((slug) => (
@@ -121,6 +130,12 @@ export function ProjectSwitcher({ sb, projects, current, templates, rail, onChoo
           {error && <p role="alert" className="px-2.5 py-1.5 text-sm text-destructive">{error}</p>}
         </PopoverContent>
       </Popover>
+      <Dialog open={creating} onOpenChange={setCreating}>
+        <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-lg">
+          {creating && <NewProject sb={sb} usage={usage} templates={starts} onCancel={() => setCreating(false)}
+            onDone={(id) => { setCreating(false); onChanged(id) }} />}
+        </DialogContent>
+      </Dialog>
       <ProjectEditDialog sb={sb} edit={edit} onClose={() => setEdit(null)}
         onDone={(deleted) => onChanged(deleted === current.id ? undefined : current.id)} />
     </>

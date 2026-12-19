@@ -57,6 +57,7 @@ describe('rows', () => {
     expect(sourceStatus(src({ meta: { passages: 18 } }))).toBe('Ready · 18 passages')
     expect(sourceStatus(src({ meta: { passages: 1 } }))).toBe('Ready · 1 passage')
     expect(sourceStatus(src({ meta: {} }))).toBe('Ready')
+    expect(sourceStatus(src({ meta: { passages: 40 }, db_bytes: 1_572_864 }))).toBe('Ready · 40 passages · 1.5 MB')
     expect(sourceStatus(src({ status: 'indexing' }))).toBe('Indexing…')
     expect(sourceStatus(src({ status: 'pending' }))).toBe('Pending')
     expect(sourceStatus(src({ status: 'failed' }))).toBe('Failed')
