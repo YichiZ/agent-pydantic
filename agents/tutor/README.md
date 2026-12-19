@@ -20,7 +20,8 @@ The data lives in Supabase Postgres. Put `DATABASE_URL=...` (the session pooler 
 database, each in its own schema; this one's tables are in schema `tutor`, created on the first command along with
 the `vector` extension if it is missing. Without `DATABASE_URL` every command but `capture-web` stops with a
 one-line error. Docker Postgres is only for tests, which use their own URL (`DATABASE_URL_TEST`, default
-localhost:5434) and never `DATABASE_URL`: `docker compose -f agents/tutor/docker-compose.yml up -d`.
+localhost:5434) and never `DATABASE_URL`: `docker compose -f agents/tutor/docker-compose.yml up -d`. That also
+starts PostgREST on localhost:3434, which the server tests use to run every turn through the REST API as well.
 
 Other agents in this repo (`intake`, `chat_topic_clustering`) also read `DATABASE_URL` and are not yet in their own
 schemas, so their resets and evals would act on the shared Supabase database too. Check before running them with
@@ -101,21 +102,23 @@ gitignored `agents/tutor/data/`.
 
 A React app (`web/tutor`) signs in with Supabase Auth and reads chats through PostgREST; each message goes through
 the `tutor-turn` Edge Function (which wakes the Daytona sandbox via `tutor-wake` when it sleeps) to this agent's HTTP
-server. The server in turn reads and writes its data through the `tutor-data` Edge Function over HTTPS, not a
-Postgres connection: Daytona's Tier 1/2 sandboxes allow outbound traffic only on port 443, so Postgres (5432/6543)
-times out from there. `tutor-data` runs a fixed list of named queries (the SQL of `db.py`), authenticated by the
-same `TUTOR_SECRET`. A chat saves only if no other turn saved since it was loaded; the loser gets "this chat is still
-answering" and its answer is dropped (a quiz grade it recorded stays). The CLI and evals still connect directly.
+server. Every query a chat runs is a Postgres function in schema `tutor` (`functions.sql`). The CLI calls them over
+its direct connection; the deployed server calls them through Supabase's REST API (`/rest/v1/rpc/<function>`) as
+role `tutor_agent`, because Daytona's Tier 1/2 sandboxes allow outbound traffic only on port 443, so Postgres
+(5432/6543) times out from there. `tutor_agent` may execute those functions and nothing else: no table grants, and
+the browser's roles (`anon`, `authenticated`) may not execute them. A chat saves only if no other turn saved since it
+was loaded; the loser gets "this chat is still answering" and its answer is dropped (a quiz grade it recorded stays).
 
 1. Once, and after upgrades: `uv run --env-file <main checkout>/.env python -m agents tutor migrate` (prints
-   `tutor schema migrated`). It adds the transcript view, row security and the browser's grants; other commands
-   never take those table locks. It waits at most 5 s for locks, so retry if a turn was running.
+   `tutor schema migrated`). It adds the transcript view, row security, the browser's grants, the agent's functions
+   and role `tutor_agent` (granted to Supabase's `authenticator`); other commands never take those table locks. The
+   CLI's `chat` needs those functions too, so run it once on a new database. It waits at most 5 s for locks, so retry if a turn was running.
 2. In Supabase → API settings, add `tutor` to the exposed schemas. **Do not run the `GRANT ALL ... TO anon,
    authenticated` snippet Supabase suggests**: it would let a user rewrite their chat's history. `tutor migrate`
    sets the right grants.
-3. The agent server (in the sandbox, env `OPENAI_API_KEY`, `TUTOR_SECRET`, `TUTOR_CHAT_MODEL`, `TUTOR_DATA_URL` =
-   `https://<ref>.supabase.co/functions/v1/tutor-data`, optional `TUTOR_DAILY_LIMIT`):
-   `TUTOR_SECRET=… TUTOR_CHAT_MODEL=… uv run python -m agents tutor serve` (port 8000). Without `TUTOR_DATA_URL`
+3. The agent server (in the sandbox, env `OPENAI_API_KEY`, `TUTOR_SECRET`, `TUTOR_CHAT_MODEL`, `SUPABASE_URL`,
+   `SUPABASE_ANON_KEY`, `TUTOR_AGENT_TOKEN`, optional `TUTOR_DAILY_LIMIT`):
+   `TUTOR_SECRET=… TUTOR_CHAT_MODEL=… uv run python -m agents tutor serve` (port 8000). Without `TUTOR_AGENT_TOKEN`
    it connects to `DATABASE_URL` directly, which is how it runs locally.
    One daily cap is shared by the whole site: `TUTOR_DAILY_LIMIT` answered turns per UTC day (default 1000), then
    every account gets a 429 until midnight UTC. The CLI and evals are not limited.
@@ -133,13 +136,19 @@ your own SMTP provider for real use.
 ### Deploy
 
 After the code is merged to `main` (the sandbox clones it from GitHub). Keep the server's deploy-only values
-(`TUTOR_SECRET`, `TUTOR_CHAT_MODEL`, `TUTOR_DATA_URL`, optionally `TUTOR_DAILY_LIMIT`) in their own env file rather than the main
-`.env`, so the CLI keeps chatting on Codex. Make the secret with `openssl rand -hex 32`.
+(`TUTOR_SECRET`, `TUTOR_CHAT_MODEL`, `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `TUTOR_AGENT_TOKEN`, optionally
+`TUTOR_DAILY_LIMIT`) in their own env file rather than the main
+`.env`, so the CLI keeps chatting on Codex. Make the secret with `openssl rand -hex 32`. Mint the token with
+`SUPABASE_JWT_SECRET=… uv run python -m agents tutor agent-token` (Supabase → Settings → JWT Keys → the legacy JWT
+secret): an HS256 JWT for role `tutor_agent`, valid 10 years. If the project moves to the new JWT signing keys, the
+legacy secret stops being accepted and the token must be reissued. Run `tutor migrate` before deploying, so the
+functions and the role exist.
 
 1. **Agent server on Daytona.**
    `uv run --group deploy --env-file <main checkout>/.env --env-file <prod.env> python -m agents.tutor.deploy.daytona create`
    (the main `.env` gives `DAYTONA_API_KEY` and `OPENAI_API_KEY`; the sandbox gets no `DATABASE_URL`, it couldn't
-   reach Postgres anyway). `create` refuses to run without `TUTOR_DATA_URL`. `TUTOR_CHAT_MODEL` must be an
+   reach Postgres anyway). `create` refuses to run without `SUPABASE_URL`, `SUPABASE_ANON_KEY` and
+   `TUTOR_AGENT_TOKEN`. `TUTOR_CHAT_MODEL` must be an
    `openai:` model such as `openai:gpt-6.1-terra`: the sandbox has no Codex login, so `create` refuses
    `openai-codex:`, and the deployed chat is billed to `OPENAI_API_KEY` (see Cost). It builds an image with the repo
    at `main`'s current commit (`--branch` picks another), starts a private sandbox in Daytona's US region that stops
@@ -150,10 +159,8 @@ After the code is merged to `main` (the sandbox clones it from GitHub). Keep the
 2. **Edge Functions.** Put `DAYTONA_API_KEY`, `DAYTONA_SANDBOX_ID`, `TUTOR_SECRET` (the server's value) and
    `ALLOWED_ORIGIN` (the Amplify origin, `https://main.<app id>.amplifyapp.com`, no trailing slash) in a file, then
    `supabase secrets set --project-ref <ref> --env-file <file>` and
-   `supabase functions deploy tutor-turn tutor-wake tutor-data --project-ref <ref>`. Passing a file keeps the values
-   out of your shell history. Supabase provides `SUPABASE_URL`, `SUPABASE_ANON_KEY` and `SUPABASE_DB_URL` to
-   functions itself. `tutor-data` has `verify_jwt = false` (`supabase/config.toml`): its caller is the agent server,
-   which has no Supabase JWT, so the function checks `x-tutor-secret` itself and sends no CORS headers.
+   `supabase functions deploy tutor-turn tutor-wake --project-ref <ref>`. Passing a file keeps the values out of your
+   shell history. Supabase provides `SUPABASE_URL` and `SUPABASE_ANON_KEY` to functions itself.
 3. **Web app on AWS Amplify Hosting.** Create an app from GitHub `YichiZ/agent-pydantic`, branch `main`, tick "My app
    is a monorepo" with root `web/tutor`; the build spec is `amplify.yml` at the repo root (it pins Node 22, which Vite
    needs). Under Advanced settings add `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`; Amplify adds
@@ -171,14 +178,15 @@ After the code is merged to `main` (the sandbox clones it from GitHub). Keep the
   back, so other sites' browsers refuse the reply.
 - Sleep and wake: run the deploy script's `stop`, then send a message on the site. While stopped, Daytona's proxy answers
   `400 SANDBOX_NOT_RUNNING`; `tutor-turn` reports that as asleep, the browser calls `tutor-wake` and resends once.
-- `tutor-data` refuses strangers: `curl -si -X POST https://<ref>.supabase.co/functions/v1/tutor-data -d '{"op":"count_turn","args":{}}'`
-  gives `401`.
+- The browser's roles can't call the agent's functions: `curl -si -X POST https://<ref>.supabase.co/rest/v1/rpc/bump_turns -H "apikey: $SUPABASE_ANON_KEY" -H 'Content-Profile: tutor' -H 'content-type: application/json' -d '{"p_delta":0}'`
+  gives `401` (permission denied); a signed-in user's token gets `403`.
 - The sandbox reaches its data (not just `/health`): get the preview URL and token with
   `curl -s -H "Authorization: Bearer $DAYTONA_API_KEY" https://app.daytona.io/api/sandbox/$DAYTONA_SANDBOX_ID/ports/8000/preview-url`,
   then post a turn for a chat that doesn't exist:
   `curl -si -X POST <url>/turn -H "x-daytona-preview-token: <token>" -H "x-tutor-secret: $TUTOR_SECRET" -H 'content-type: application/json' -d '{"user_id":"00000000-0000-0000-0000-000000000000","chat_id":"00000000-0000-0000-0000-000000000000","text":"hi"}'`.
-  `404 no such chat` means the server counted the turn, looked the chat up through `tutor-data` and took the count
-  back, with no model call; `502 the tutor can't reach its database` means `TUTOR_DATA_URL` or the secret is wrong.
+  `404 no such chat` means the server counted the turn, looked the chat up through the REST API and took the count
+  back, with no model call; `502 the tutor can't reach its database` means `SUPABASE_URL`, the anon key or the token
+  is wrong (or `tutor migrate` hasn't run).
 - The site: open the Amplify origin, sign in, ask a question, and check the reply cites its source.
 
 ## What you can ask
