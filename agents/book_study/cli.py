@@ -72,7 +72,7 @@ def _turn_failed(e: Exception) -> None:
 async def _repl(conn: psycopg.Connection) -> int:
     from agents.book_study.agent import Deps, study_agent
 
-    deps, history = Deps(conn, random.Random()), []
+    deps, history = Deps(conn, random.Random(), db.project_id(conn, None)), []  # interim: replaced in Task 7
     while True:
         try:
             line = input("you> ").strip()

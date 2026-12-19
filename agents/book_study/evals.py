@@ -91,17 +91,18 @@ async def run_answer(conn, cases: list[dict]) -> list[dict]:
         before = _attempt_max(conn)
         t0 = time.perf_counter()
         try:
-            result = await study_agent().run(c["question"], deps=Deps(conn, random.Random(0)))
+            result = await study_agent().run(c["question"], deps=Deps(  # interim: replaced in Task 8
+                conn, random.Random(0), db.project_id(conn, db.MIGRATED_PROJECT)))
         finally:  # the user's quiz history must stay exactly as it was
             created = conn.execute("DELETE FROM attempts WHERE id > %s", (before,)).rowcount
         secs = time.perf_counter() - t0
         out = result.output
         parts = [p for m in result.all_messages() for p in m.parts]
         calls = [p for p in parts if isinstance(p, ToolCallPart)]
-        # start_quiz must have found a section (it returns "Section: ..."), not just been called
+        # start_quiz must have found a section (it returns "Source: ..."), not just been called
         quiz_ok = any(isinstance(p, ToolReturnPart) and p.tool_name == "start_quiz"
-                      and str(p.content).startswith("Section:") for p in parts)
-        queries = [p.args_as_dict().get("query", "") for p in calls if p.tool_name == "search_book"]
+                      and str(p.content).startswith("Source:") for p in parts)
+        queries = [p.args_as_dict().get("query", "") for p in calls if p.tool_name == "search_sources"]
         if c["expect"] == "cite":
             passed = hit_rank(citations(out), c["expected"]) is not None
         elif c["expect"] == "not_covered":

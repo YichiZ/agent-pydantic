@@ -1,10 +1,12 @@
 import random
 from types import SimpleNamespace
 
-from pydantic_ai.messages import ModelRequest, ModelResponse, TextPart, ToolCallPart, ToolReturnPart, UserPromptPart
+from pydantic_ai.messages import (ModelRequest, ModelResponse, TextPart, ToolCallPart, ToolReturnPart,
+                                  UserPromptPart)
 from pydantic_ai.models.function import FunctionModel
 
 from agents.book_study import ingest
+from agents.book_study import db
 from agents.book_study.agent import KEEP_MESSAGES, Deps, keep_recent, start_quiz, study_agent
 from agents.book_study.db import record_attempt
 from agents.book_study.tests.conftest import source_id
@@ -12,12 +14,17 @@ from agents.book_study.tests.conftest import source_id
 VEC = [0.0] * 1535 + [1.0]
 
 
-def add(conn, node_path: str, text: str, page: int, page_end: int | None = None) -> None:
+def add(conn, node_path: str, text: str, page: int | None, page_end: int | None = None, source: str = "Book",
+        url: str | None = None) -> None:
     section_path = " › ".join(node_path.split(" › ")[:2])
+    sid = source_id(conn)
+    if source != "Book":
+        sid = db.upsert_source(conn, db.project_id(conn, "Test"), source, "web", "data/web/x")
     conn.execute(
-        "INSERT INTO chunks (source_id, section_key, node_path, section_path, chapter, page_start, page_end, text, embedding) "
-        "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s::vector)",
-        (source_id(conn), section_path, node_path, section_path, node_path.split(" › ")[0], page, page_end or page, text, VEC),
+        "INSERT INTO chunks (source_id, section_key, url, node_path, section_path, chapter, page_start, page_end, text, "
+        "embedding) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s::vector)",
+        (sid, url or section_path, url, node_path, section_path, node_path.split(" › ")[0], page,
+         page_end or page, text, VEC),
     )
 
 
@@ -31,7 +38,12 @@ def call_tool(conn, tool: str, args: dict) -> str:
         return ModelResponse(parts=[ToolCallPart(tool, args)])
 
     with study_agent().override(model=FunctionModel(model)):
-        return study_agent().run_sync("go", deps=Deps(conn, random.Random(0))).output
+        return study_agent().run_sync("go", deps=deps(conn)).output
+
+
+def deps(conn, seed: int = 0) -> Deps:
+    source_id(conn)  # the Test project exists even before any chunk
+    return Deps(conn, random.Random(seed), db.project_id(conn, "Test"))
 
 
 async def fake_embed(_text: str) -> list[float]:
@@ -40,26 +52,40 @@ async def fake_embed(_text: str) -> list[float]:
 
 def test_record_grade_tool_persists(conn):
     add(conn, "A › A1", "Invented filler about widgets.", 3)
-    out = call_tool(conn, "record_grade", {"section_path": "A › A1", "question": "Why?", "user_answer": "Because.",
+    out = call_tool(conn, "record_grade", {"source": "Book", "section": "A › A1", "question": "Why?", "user_answer": "Because.",
                                            "score": 1, "feedback": "Partly right."})
     assert out == "Recorded."
     assert conn.execute("SELECT section_path, score FROM attempts").fetchall() == [("A › A1", 1)]
 
 
-def test_record_grade_unknown_section_not_saved(conn):
+def test_record_grade_unknown_section_retries(conn):
     add(conn, "A › A1", "Invented filler about widgets.", 3)
-    calls = []
+    add(conn, "W › W1", "Invented web filler.", None, source="Web", url="https://ex.test/w")
+    calls, retry = [], []
 
     def model(messages, _info):
         calls.append(1)
-        if len(calls) == 1:
+        if len(calls) == 1:  # "A › A1" exists, but in Book, not in the named source
             return ModelResponse(parts=[ToolCallPart("record_grade", {
-                "section_path": "Nope › X", "question": "Q", "user_answer": "A", "score": 0, "feedback": "f"})])
+                "source": "Web", "section": "A › A1", "question": "Q", "user_answer": "A", "score": 0,
+                "feedback": "f"})])
+        retry.extend(str(p) for p in messages[-1].parts)
         return ModelResponse(parts=[TextPart("done")])
 
     with study_agent().override(model=FunctionModel(model)):
-        study_agent().run_sync("go", deps=Deps(conn, random.Random(0)))
+        study_agent().run_sync("go", deps=deps(conn))
+    assert "use the exact Source and Section" in " ".join(retry)
     assert conn.execute("SELECT count(*) FROM attempts").fetchone() == (0,)
+
+
+def test_record_grade_resolves_within_named_source(conn):
+    add(conn, "A › A1", "Invented filler about widgets.", 3)
+    add(conn, "A › A1", "Invented web filler.", None, source="Web", url="https://ex.test/a")
+    out = call_tool(conn, "record_grade", {"source": "Web", "section": "A › A1", "question": "Why?",
+                                           "user_answer": "Because.", "score": 2, "feedback": "Right."})
+    assert out == "Recorded."
+    assert conn.execute("SELECT s.name, a.section_key FROM attempts a JOIN sources s ON s.id = a.source_id"
+                        ).fetchall() == [("Web", "https://ex.test/a")]
 
 
 def test_start_quiz_unknown_scope_message(conn):
@@ -72,37 +98,86 @@ def test_start_quiz_returns_section_passages(conn):
     add(conn, "A › A1 › Deep", "Second invented passage.", 4, 5)
     add(conn, "B › B1", "Other chapter.", 9)
     out = call_tool(conn, "start_quiz", {"scope": "A"})
-    assert out.startswith("Section: A › A1")
-    assert "[A › A1, p. 3]\nFirst invented passage." in out
-    assert "[A › A1 › Deep, pp. 4–5]\nSecond invented passage." in out
+    assert out.startswith("Source: Book\nSection: A › A1")
+    assert "[Book › A › A1, p. 3]\nFirst invented passage." in out
+    assert "[Book › A › A1 › Deep, pp. 4–5]\nSecond invented passage." in out
     assert "Other chapter." not in out
 
 
-def test_search_book_formats_citations(conn, monkeypatch):
+def test_start_quiz_prints_source_and_section(conn):
+    add(conn, "Alpha", "Invented alpha gears.", 3)
+    assert call_tool(conn, "start_quiz", {"scope": "Book"}).startswith("Source: Book\nSection: Alpha\n")
+
+
+def test_start_quiz_web_scope_and_link(conn):
+    add(conn, "Alpha › One", "Invented alpha gears.", 3)
+    add(conn, "Widget Basics › Gears", "Invented web gears.", None, source="Web", url="https://ex.test/learn/w/basics")
+    out = start_quiz(ctx(conn), "Web")
+    assert out.startswith("Source: Web\nSection: Widget Basics › Gears\n")
+    assert "[Web › Widget Basics › Gears](https://ex.test/learn/w/basics)\nInvented web gears." in out
+
+
+def test_start_quiz_chapter_scope_across_sources_skips_longer_numbers(conn):
+    add(conn, "1. Alpha › Gears", "Invented book passage.", 1)
+    add(conn, "11. Alpha › Gears", "Invented later passage.", 9)
+    add(conn, "1. Alpha › Cogs", "Invented web passage.", None, source="Web", url="https://ex.test/1")
+    seen = {start_quiz(ctx(conn, seed), "1. Alpha").split("\n")[0] for seed in range(30)}
+    assert seen == {"Source: Book", "Source: Web"}
+    for seed in range(30):
+        assert "later" not in start_quiz(ctx(conn, seed), "1. Alpha")
+
+
+def test_search_labels_web_and_pdf(conn, monkeypatch):
     monkeypatch.setattr(ingest, "embed_query", fake_embed)
-    add(conn, "A › A1", "Widgets spin gears.", 3)
-    out = call_tool(conn, "search_book", {"query": "widgets"})
-    assert "[A › A1, p. 3]\nWidgets spin gears." in out
+    add(conn, "Alpha", "Invented book gear text.", 3)
+    add(conn, "Widget Basics › Gears", "Invented web gear text.", None, source="Web", url="https://ex.test/learn/w/basics")
+    out = call_tool(conn, "search_sources", {"query": "gear"})
+    assert "[Web › Widget Basics › Gears](https://ex.test/learn/w/basics)\nInvented web gear text." in out
+    assert "[Book › Alpha, p. 3]\nInvented book gear text." in out
 
 
-def test_search_book_chapter_filter(conn, monkeypatch):
+def test_search_filters_by_source(conn, monkeypatch):
+    monkeypatch.setattr(ingest, "embed_query", fake_embed)
+    add(conn, "Alpha", "Invented book gear text.", 3)
+    add(conn, "Widget Basics › Gears", "Invented web gear text.", None, source="Web", url="https://ex.test/learn/w/basics")
+    out = call_tool(conn, "search_sources", {"query": "gear", "source": "Book"})
+    assert "Invented book gear text." in out and "https://" not in out
+
+
+def test_search_unknown_source_lists_sources(conn, monkeypatch):
+    monkeypatch.setattr(ingest, "embed_query", fake_embed)
+    add(conn, "Alpha", "Invented book gear text.", 3)
+    add(conn, "Widget Basics › Gears", "Invented web gear text.", None, source="Web", url="https://ex.test/learn/w/basics")
+    out = call_tool(conn, "search_sources", {"query": "gear", "source": "Zebra"})
+    assert "Book" in out and "Web" in out and "gear text" not in out
+
+
+def test_search_chapter_within_chosen_source(conn, monkeypatch):
+    monkeypatch.setattr(ingest, "embed_query", fake_embed)
+    add(conn, "1. Intro › One", "Gears in the book.", 1)
+    add(conn, "Widget Basics › Gears", "Gears on the web.", None, source="Web", url="https://ex.test/learn/w/basics")
+    out = call_tool(conn, "search_sources", {"query": "gears", "source": "Web", "chapter": "1. intro"})
+    assert "Widget Basics" in out and "Gears in the book" not in out  # chapter unknown in Web: lists Web's chapters
+
+
+def test_search_sources_chapter_filter(conn, monkeypatch):
     monkeypatch.setattr(ingest, "embed_query", fake_embed)
     add(conn, "1. Intro › One", "Gears in chapter one.", 1)
     add(conn, "10. Later › Ten", "Gears in chapter ten.", 50)
-    out = call_tool(conn, "search_book", {"query": "gears", "chapter": "1. intro"})
+    out = call_tool(conn, "search_sources", {"query": "gears", "chapter": "1. intro"})
     assert "chapter one" in out and "chapter ten" not in out
 
 
-def test_search_book_unknown_chapter_lists_chapters(conn, monkeypatch):
+def test_search_sources_unknown_chapter_lists_chapters(conn, monkeypatch):
     monkeypatch.setattr(ingest, "embed_query", fake_embed)
     add(conn, "1. Intro › One", "Gears in chapter one.", 1)
     add(conn, "10. Later › Ten", "Gears in chapter ten.", 50)
-    out = call_tool(conn, "search_book", {"query": "gears", "chapter": "Zebra"})
+    out = call_tool(conn, "search_sources", {"query": "gears", "chapter": "Zebra"})
     assert "1. Intro" in out and "10. Later" in out and "Gears" not in out
 
 
 def ctx(conn, seed: int = 0) -> SimpleNamespace:
-    return SimpleNamespace(deps=Deps(conn, random.Random(seed)))
+    return SimpleNamespace(deps=deps(conn, seed))
 
 
 def test_start_quiz_chapter_number_scope_skips_longer_numbers(conn):
@@ -110,7 +185,7 @@ def test_start_quiz_chapter_number_scope_skips_longer_numbers(conn):
     add(conn, "10. Beta › Gears", "Invented beta passage.", 50)
     for scope in ("1.", "1"):
         for seed in range(30):
-            assert start_quiz(ctx(conn, seed), scope).startswith("Section: 1. Alpha › Gears"), scope
+            assert start_quiz(ctx(conn, seed), scope).startswith("Source: Book\nSection: 1. Alpha › Gears"), scope
 
 
 def test_start_quiz_samples_every_passage_over_calls(conn):
@@ -140,8 +215,8 @@ def user(text: str) -> ModelRequest:
 
 
 def tool_turn(n: int) -> list:
-    return [ModelResponse(parts=[ToolCallPart("search_book", {"query": "q"}, tool_call_id=f"c{n}")]),
-            ModelRequest(parts=[ToolReturnPart("search_book", "passages", tool_call_id=f"c{n}")])]
+    return [ModelResponse(parts=[ToolCallPart("search_sources", {"query": "q"}, tool_call_id=f"c{n}")]),
+            ModelRequest(parts=[ToolReturnPart("search_sources", "passages", tool_call_id=f"c{n}")])]
 
 
 def test_keep_recent_short_history_unchanged():

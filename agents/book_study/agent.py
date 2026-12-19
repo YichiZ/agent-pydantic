@@ -1,4 +1,5 @@
-"""The study agent: answers from the book with citations, quizzes one question at a time and records grades."""
+"""The study agent: answers from one project's sources with citations, quizzes one question at a time and records
+grades."""
 
 import random
 import re
@@ -12,8 +13,7 @@ from pydantic_ai.capabilities import ProcessHistory
 from pydantic_ai.messages import ModelMessage, ModelRequest, SystemPromptPart, UserPromptPart
 
 from agents.book_study import ingest
-from agents.book_study import db
-from agents.book_study.db import CHAT_MODEL, pick_section, record_attempt, search
+from agents.book_study.db import CHAT_MODEL, Hit, pick_section, record_attempt, search
 from agents.book_study.ingest import SEP
 
 QUIZ_PASSAGES = 6
@@ -21,19 +21,21 @@ RECENT_QUESTIONS = 3
 KEEP_MESSAGES = 30
 
 INSTRUCTIONS = """\
-You are a study partner for one book. The user owns their copy; it is copyrighted, so explain in your own words and \
-quote the book only in short phrases.
+You are a study partner for one project's sources (books and web pages). The user has access to them; they are \
+copyrighted, so explain in your own words and quote them only in short phrases.
 
 Answering questions:
-- Answer only from passages returned by search_book, and cite [section path, p. N] for each claim.
-- If the passages don't cover it, say "The book doesn't cover this" before anything else, and label any outside \
+- Answer only from passages returned by search_sources, and cite every claim with the bracket label exactly as \
+given ([Source › section, p. N] or [Source › section](url)).
+- Name which source each claim comes from. When sources disagree, say so and cite each side.
+- If the passages don't cover it, say "The project doesn't cover this" before anything else, and label any outside \
 knowledge as outside knowledge.
 
-Quizzing (when the user asks to be quizzed, optionally on a chapter or section):
+Quizzing (when the user asks to be quizzed, optionally on a source, chapter or section):
 - Call start_quiz with the scope, then ask exactly one question written from its passages.
 - Questions test understanding (explain, why, compare, when to use), never trivia.
 - One question at a time. After the user answers, grade it 0 (missed), 1 (partial) or 2 (got it); say what was right \
-and what was missed, with a citation; then call record_grade.
+and what was missed, with a citation; then call record_grade with the Source and Section start_quiz printed.
 - The user can ask follow-up questions mid-quiz; answer them, and when they say "next", call start_quiz again \
 with the same scope.
 """
@@ -43,11 +45,18 @@ with the same scope.
 class Deps:
     conn: psycopg.Connection
     rng: random.Random
+    project_id: int
 
 
-def _format(node_path: str, page_start: int, page_end: int, text: str) -> str:
-    pages = f"pp. {page_start}–{page_end}" if page_end > page_start else f"p. {page_start}"
-    return f"[{node_path}, {pages}]\n{text}"
+def _format(hit: Hit) -> str:
+    """PDF: [Source › node path, p. N]; web: [Source › node path](url)."""
+    label = f"{hit.source}{SEP}{hit.node_path}"
+    if hit.url:
+        return f"[{label}]({hit.url})\n{hit.text}"
+    if hit.page_start is None:
+        return f"[{label}]\n{hit.text}"
+    pages = f"pp. {hit.page_start}–{hit.page_end}" if hit.page_end > hit.page_start else f"p. {hit.page_start}"
+    return f"[{label}, {pages}]\n{hit.text}"
 
 
 def _resolve_chapter(chapters: list[str], name: str) -> list[str]:
@@ -58,45 +67,71 @@ def _resolve_chapter(chapters: list[str], name: str) -> list[str]:
             or [c for c in chapters if s in c.lower()])
 
 
-def _chapters(conn: psycopg.Connection) -> list[str]:
-    return [r[0] for r in conn.execute("SELECT DISTINCT chapter FROM chunks ORDER BY 1")]
+def _chapters(conn: psycopg.Connection, project_id: int, source_id: int | None = None) -> list[str]:
+    return [r[0] for r in conn.execute(
+        "SELECT DISTINCT chapter FROM chunks c JOIN sources s ON s.id = c.source_id "
+        "WHERE s.project_id = %s AND (%s::int IS NULL OR c.source_id = %s) ORDER BY 1",
+        (project_id, source_id, source_id))]
 
 
-async def search_book(ctx: RunContext[Deps], query: str, chapter: str | None = None) -> str:
-    """Search the book for passages about `query`, optionally only within one chapter."""
+def _sources(conn: psycopg.Connection, project_id: int) -> dict[str, int]:
+    return dict(conn.execute("SELECT name, id FROM sources WHERE project_id = %s ORDER BY name", (project_id,)))
+
+
+async def search_sources(ctx: RunContext[Deps], query: str, source: str | None = None,
+                         chapter: str | None = None) -> str:
+    """Search the project's sources for passages about `query`, optionally only one source and one chapter."""
+    conn, pid = ctx.deps.conn, ctx.deps.project_id
+    sid = None
+    if source:
+        sources = _sources(conn, pid)
+        if source not in sources:
+            return f"No source named {source!r}. Choose one of:\n" + "\n".join(sources)
+        sid = sources[source]
     prefix = None
     if chapter:
-        chapters = _chapters(ctx.deps.conn)
+        chapters = _chapters(conn, pid, sid)
         matches = _resolve_chapter(chapters, chapter)
         if len(matches) != 1:
             listed = "\n".join(matches or chapters)
             return f"Chapter {chapter!r} matches {'several' if matches else 'no'} chapters. Choose one of:\n{listed}"
         prefix = f"{matches[0]}{SEP.rstrip()}"  # "1. X ›" so "1." can't match "10."
-    pid = db.project_id(ctx.deps.conn, None)  # interim: replaced in Task 5
-    hits = search(ctx.deps.conn, pid, query, await ingest.embed_query(query), section_prefix=prefix)
+    hits = search(conn, pid, query, await ingest.embed_query(query), source_id=sid, section_prefix=prefix)
     if not hits:
         return "No passages found."
-    return "\n\n".join(_format(h.node_path, h.page_start, h.page_end, h.text) for h in hits)
+    return "\n\n".join(_format(h) for h in hits)
+
+
+def _quiz_scope(conn: psycopg.Connection, project_id: int, scope: str | None) -> str | None:
+    """pick_section's scope: a source name as "source ›", a single chapter as " › chapter ›" (matched as a
+    substring of "source › section path", so "1. X" can't match "11. X"), else the scope as given."""
+    if not scope:
+        return None
+    if scope.lower() in {s.lower() for s in _sources(conn, project_id)}:
+        return f"{scope}{SEP.rstrip()}"
+    if len(matches := _resolve_chapter(_chapters(conn, project_id), scope)) == 1:
+        return f"{SEP}{matches[0]}{SEP.rstrip()}"
+    return scope
 
 
 def start_quiz(ctx: RunContext[Deps], scope: str | None = None) -> str:
-    """Pick the next section to quiz (weak and unseen first), within `scope` if given, and return its passages."""
-    conn = ctx.deps.conn
-    section_scope = scope
-    if scope and len(matches := _resolve_chapter(_chapters(conn), scope)) == 1:
-        section_scope = f"{matches[0]}{SEP.rstrip()}"  # "1. X ›" so "1." can't match "10."
-    # interim: replaced in Task 5 — the only project; a chapter scope "1. X ›" now matches "Book › 1. X ›" by substring.
-    section = pick_section(conn, db.project_id(conn, None), section_scope, ctx.deps.rng)
+    """Pick the next section to quiz (weak and unseen first), within `scope` (a source, chapter or section) if given,
+    and return its passages."""
+    conn, pid = ctx.deps.conn, ctx.deps.project_id
+    section = pick_section(conn, pid, _quiz_scope(conn, pid, scope), ctx.deps.rng)
     if section is None:
         return f"no section matches {scope}"
     key = (section.source_id, section.section_key)
     rows = conn.execute(
-        "SELECT node_path, page_start, page_end, text FROM chunks WHERE source_id = %s AND section_key = %s ORDER BY id",
+        "SELECT node_path, section_path, page_start, page_end, text, url FROM chunks "
+        "WHERE source_id = %s AND section_key = %s ORDER BY id",
         key,
     ).fetchall()
+    hits = [Hit(node_path, path, start, end, text, section.source, url) for node_path, path, start, end, text, url in rows]
     # Rows come in ingest (reading) order; a sorted sample keeps that order while varying passages across quizzes.
-    picked = sorted(ctx.deps.rng.sample(range(len(rows)), min(QUIZ_PASSAGES, len(rows))))
-    out = f"Section: {section.section_path}\n\n" + "\n\n".join(_format(*rows[i]) for i in picked)
+    picked = sorted(ctx.deps.rng.sample(range(len(hits)), min(QUIZ_PASSAGES, len(hits))))
+    out = (f"Source: {section.source}\nSection: {section.section_path}\n\n"
+           + "\n\n".join(_format(hits[i]) for i in picked))
     recent = conn.execute(
         "SELECT question FROM attempts WHERE source_id = %s AND section_key = %s ORDER BY asked_at DESC, id DESC LIMIT %s",
         (*key, RECENT_QUESTIONS),
@@ -106,18 +141,21 @@ def start_quiz(ctx: RunContext[Deps], scope: str | None = None) -> str:
     return out
 
 
-def record_grade(ctx: RunContext[Deps], section_path: str, question: str, user_answer: str,
+def record_grade(ctx: RunContext[Deps], source: str, section: str, question: str, user_answer: str,
                  score: Literal[0, 1, 2], feedback: str) -> str:
-    """Save the grade for the user's answer; `section_path` is the one start_quiz returned."""
-    # interim: replaced in Task 5 — resolve the section by path within the only project.
+    """Save the grade for the user's answer; `source` and `section` are exactly the Source and Section start_quiz
+    printed."""
     conn = ctx.deps.conn
+    # ponytail: two pages with the same title in one source share a section path; LIMIT 1 picks one of them.
     row = conn.execute(
         "SELECT c.source_id, c.section_key FROM chunks c JOIN sources s ON s.id = c.source_id "
-        "WHERE s.project_id = %s AND c.section_path = %s LIMIT 1", (db.project_id(conn, None), section_path),
+        "WHERE s.project_id = %s AND s.name = %s AND c.section_path = %s ORDER BY c.id LIMIT 1",
+        (ctx.deps.project_id, source, section),
     ).fetchone()
     if row is None:
-        raise ModelRetry(f"Unknown section {section_path!r}: use the exact section path start_quiz returned.")
-    record_attempt(conn, *row, section_path, question, user_answer, score, feedback)
+        raise ModelRetry(f"Unknown section {section!r} in source {source!r}: use the exact Source and Section "
+                         "start_quiz printed.")
+    record_attempt(conn, *row, section, question, user_answer, score, feedback)
     return "Recorded."
 
 
@@ -137,7 +175,7 @@ def study_agent() -> Agent[Deps, str]:
         CHAT_MODEL,
         deps_type=Deps,
         instructions=INSTRUCTIONS,
-        tools=[search_book, start_quiz, record_grade],
+        tools=[search_sources, start_quiz, record_grade],
         capabilities=[ProcessHistory(keep_recent)],
         defer_model_check=True,
     )
