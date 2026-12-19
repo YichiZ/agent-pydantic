@@ -70,6 +70,8 @@ export type Options = {
   messagesUsed?: number
   /** Template slugs from `my_usage().templates`; by default an existing user also has `ai-engineering` (migrated). */
   templates?: string[]
+  /** Step 7: `delete_my_account` fails with this message. */
+  deleteAccountError?: string
 }
 
 const BUTTON_TEXT: Record<string, string> = { idk: "I don't know.", hint: 'Give me a hint.', end_quiz: 'End quiz.' }
@@ -123,6 +125,7 @@ export async function fakeSupabase(page: Page, opts: Options = {}) {
   const store = {
     chats, messages, projects, sources, seeded: !opts.newUser, ensures: 0, turns: 0, wakes: 0,
     bodies: [] as Record<string, unknown>[], messagesUsed: opts.messagesUsed ?? 0,
+    deleteRequests: 0,  // step 7
   }
   const usage = () => ({
     plan: 'free', messages: { used: store.messagesUsed, max: 100, resets_on: '2027-01-01' },
@@ -225,6 +228,12 @@ export async function fakeSupabase(page: Page, opts: Options = {}) {
       }
       case 'GET /rest/v1/chat_messages':
         return send(200, messages.filter((m) => m.chat_id === eq(url, 'chat_id')).map(({ ord, role, text }) => ({ ord, role, text })))
+      // --- step 7: Delete my account (the clean-up job deletes later; the request is all the browser does) ---
+      case 'POST /rest/v1/rpc/delete_my_account':
+        if (opts.deleteAccountError) return send(500, { message: opts.deleteAccountError })
+        store.deleteRequests++
+        return send(204)
+      // --- end step 7 ---
       case 'POST /functions/v1/tutor-wake':
         store.wakes++
         return send(200, { woke: opts.woke ?? false })

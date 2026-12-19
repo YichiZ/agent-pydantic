@@ -166,7 +166,7 @@ function Workspace({ sb, userId, email, project, switcher, usage, usageError, re
   let page: React.ReactNode = null
   if (route.page === 'kb') page = <KnowledgeBase sb={sb} project={project} usage={usage} />
   else if (route.page === 'plan') page = <Plan />
-  else if (route.page === 'settings') page = <Settings dock={dock} />
+  else if (route.page === 'settings') page = <Settings dock={dock} sb={sb} email={email} onSignOut={onSignOut} />
   else if (route.page === 'profile') {
     page = <Profile email={email} usage={usage} usageError={usageError} onSignOut={onSignOut} signOutError={signOutError} />
   }

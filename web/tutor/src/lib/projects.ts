@@ -68,3 +68,8 @@ export async function projectCounts(sb: SupabaseClient, id: string): Promise<{ c
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`
 export const deleteSummary = ({ chats, sources }: { chats: number; sources: number }) =>
   `Deletes ${plural(chats, 'chat')}, ${plural(sources, 'source')} and quiz history.`
+
+/** Asks for the caller's account to be deleted; the daily clean-up job deletes it (design doc §4.5, §4.7). */
+export async function deleteMyAccount(sb: SupabaseClient): Promise<void> {
+  must(await tutor(sb).rpc('delete_my_account'))
+}
