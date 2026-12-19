@@ -9,6 +9,7 @@ export function realDeps(): Deps {
     env,
     fetch: globalThis.fetch,
     sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+    now: Date.now,
     getUser: async (token) => (await supabase.auth.getUser(token)).data.user?.id ?? null,
   };
 }

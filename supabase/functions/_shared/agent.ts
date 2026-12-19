@@ -11,12 +11,14 @@
 export type Env = Readonly<Record<string, string | undefined>>;
 export type Fetch = typeof globalThis.fetch;
 export type Sleep = (ms: number) => Promise<void>;
+export type Now = () => number;
 /** Returns the user id for a valid access token, else null. */
 export type GetUser = (token: string) => Promise<string | null>;
 export interface Deps {
   env: Env;
   fetch: Fetch;
   sleep: Sleep;
+  now: Now;
   getUser: GetUser;
 }
 export interface AgentBase {
@@ -68,11 +70,11 @@ export async function agentBase(env: Env, fetch: Fetch): Promise<AgentBase> {
   };
 }
 
-async function healthy(base: AgentBase, fetch: Fetch): Promise<boolean> {
+async function healthy(base: AgentBase, fetch: Fetch, timeoutMs: number): Promise<boolean> {
   try {
     const res = await fetch(`${base.url}/health`, {
       headers: base.headers,
-      signal: AbortSignal.timeout(HEALTH_TIMEOUT_MS),
+      signal: AbortSignal.timeout(timeoutMs),
     });
     await res.body?.cancel();
     return res.status === 200;
@@ -82,7 +84,8 @@ async function healthy(base: AgentBase, fetch: Fetch): Promise<boolean> {
 }
 
 /** Starts the sandbox if it sleeps, then waits until /health answers 200. woke = we had to start it. */
-export async function wake(env: Env, fetch: Fetch, sleep: Sleep): Promise<{ woke: boolean }> {
+export async function wake(env: Env, fetch: Fetch, sleep: Sleep, now: Now): Promise<{ woke: boolean }> {
+  const deadline = now() + WAKE_TIMEOUT_MS; // wall clock, so the Daytona calls count too (Edge limit ~150 s)
   let woke = false;
   if (!env.AGENT_URL) {
     const { state } = await daytona(env, fetch, "GET", "");
@@ -94,9 +97,10 @@ export async function wake(env: Env, fetch: Fetch, sleep: Sleep): Promise<{ woke
     }
   }
   const base = await agentBase(env, fetch); // after start: a restart issues a new preview token
-  for (let waited = 0; waited < WAKE_TIMEOUT_MS; waited += POLL_MS) {
-    if (waited > 0) await sleep(POLL_MS);
-    if (await healthy(base, fetch)) return { woke };
+  while (now() < deadline) {
+    if (await healthy(base, fetch, Math.min(HEALTH_TIMEOUT_MS, deadline - now()))) return { woke };
+    if (now() + POLL_MS >= deadline) break;
+    await sleep(POLL_MS);
   }
   throw new HttpError(504, NOT_AWAKE);
 }
@@ -129,6 +133,10 @@ export async function turn(env: Env, fetch: Fetch, userId: string, body: unknown
   const error = (data as { error?: unknown } | null)?.error;
   if (res.ok && data !== null) return jsonResponse(res.status, data);
   // The agent's own errors always carry a string `error`; anything else came from the Daytona proxy.
+  // 401 = our TUTOR_SECRET is wrong; the browser would read a 401 as "sign in again", which can't fix that.
+  if (res.status === 401 && typeof error === "string") {
+    return jsonResponse(500, { error: "the tutor is misconfigured" });
+  }
   if (!res.ok && typeof error === "string") return jsonResponse(res.status, { error });
   if (res.ok) return jsonResponse(502, { error: "the tutor sent a bad reply" });
   return jsonResponse(503, { error: ASLEEP });
@@ -175,5 +183,5 @@ export const handleTurn = handler(async (req, deps, userId) => {
 });
 
 export const handleWake = handler(async (_req, deps) =>
-  jsonResponse(200, await wake(deps.env, deps.fetch, deps.sleep))
+  jsonResponse(200, await wake(deps.env, deps.fetch, deps.sleep, deps.now))
 );
