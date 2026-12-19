@@ -191,10 +191,11 @@ def test_search_matches_the_python_fusion_it_started_as(conn):
 
 FUNCTIONS = ("catalog", "search_candidates", "mastery", "quiz_material", "section_ref", "record_attempt", "claim_chat",
              "release_chat", "append_history", "begin_turn", "finish_turn")
-BROWSER_FUNCTIONS = ("ensure_starter_projects", "hide_source", "my_usage", "restore_starter_sources",
-                     "start_from_template")  # take the user from the JWT
+BROWSER_FUNCTIONS = ("delete_my_account", "ensure_starter_projects", "hide_source", "my_usage",
+                     "restore_starter_sources", "start_from_template")  # take the user from the JWT
 INTERNAL_FUNCTIONS = ("allowance", "allowed_templates", "capacity_paused", "copy_template", "limit_value",
-                      "touch_activity", "use_allowance")  # called only by the functions above
+                      "touch_activity", "use_allowance",  # called only by the functions above
+                      "capacity_usage", "cleanup_accounts", "cleanup_files", "fail_stuck_sources")  # tutor-cleanup
 BEGIN = "SELECT tutor.begin_turn(gen_random_uuid(), NULL, '{}')"
 
 
@@ -442,7 +443,7 @@ def test_mastery_is_per_user(conn):
     a, b = user(conn, "a@test"), user(conn, "b@test")
     record_attempt(conn, a, None, source_id(conn), "Ch1 › Basics", "Ch1 › Basics", "Q?", "A.", 2, "ok")
     assert by_path(mastery(conn, book_pid(conn), a)) == {"Ch1 › Basics": 2.0}
-    assert by_path(mastery(conn, book_pid(conn), b)) == {"Ch1 › Basics": None}
+    assert mastery(conn, book_pid(conn), b) == {}  # not b's project: nothing (§4.3 owner check)
 
 
 def test_pick_section_ignores_other_users(conn):

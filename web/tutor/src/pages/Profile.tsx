@@ -1,6 +1,7 @@
 import { Button } from '@/components/ui/button'
 import { Page } from '@/components/shell/Page'
 import { SupportLink } from '@/components/SupportLink'
+import { INACTIVE_RULE } from '@/components/DeleteAccount'
 import {
   filesLeft, kbLeft, left, messagesLeft, projectsLeft, resetDate, type Allowance, type Usage,
 } from '@/lib/limits'
@@ -21,6 +22,7 @@ export function Profile({ email, usage, usageError, onSignOut, signOutError }: P
         <dt className="text-graphite">Email</dt><dd className="truncate text-ink">{email}</dd>
         <dt className="text-graphite">Plan</dt><dd className="text-ink">{usage?.plan === 'free' || !usage ? 'Free' : usage.plan}</dd>
       </dl>
+      <p className="mt-3 max-w-prose text-sm text-graphite">{INACTIVE_RULE}</p>
 
       <section aria-labelledby="usage" className="mt-10">
         <h2 id="usage" className="font-serif text-xl font-medium text-ink">Usage</h2>

@@ -68,6 +68,7 @@ $$;
 -- [[source_id, source, section_key, section_path, [the user's last last_n scores, newest first]]] for every current
 -- section of the project (from chunks). Attempts key on (source_id, section_key), so a renamed lesson shows its new
 -- title with its old attempts. One jsonb value, not rows: hosted PostgREST cuts a set of rows at 1000.
+-- Only a project of uid's ([] otherwise): defence in depth behind claim_chat (§4.3).
 CREATE FUNCTION tutor.mastery(project uuid, uid uuid, last_n int DEFAULT 3) RETURNS jsonb
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = tutor, extensions, public, pg_temp AS $$
   SELECT coalesce(jsonb_agg(jsonb_build_array(x.source_id, x.source, x.section_key, x.section_path,
@@ -77,17 +78,19 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = tutor, extensions, public
            ORDER BY a.asked_at DESC LIMIT last_n) r))), '[]')
   FROM (SELECT DISTINCT c.source_id, s.name AS source, c.section_key, c.section_path
         FROM chunks c JOIN sources s ON s.id = c.source_id AND c.version = s.version
+                      JOIN projects p ON p.id = s.project_id AND p.user_id = uid
         WHERE s.project_id = project AND s.status = 'ready' AND s.hidden_at IS NULL) x
 $$;
 
 -- {"chunks": [[node_path, section_path, page_start, page_end, text, url]] in reading order, "recent": the user's last
--- `recent` questions on the section, newest first}.
+-- `recent` questions on the section, newest first}. No chunks unless the source is in a project of uid's (§4.3).
 CREATE FUNCTION tutor.quiz_material(src uuid, section text, uid uuid, recent int) RETURNS jsonb
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = tutor, extensions, public, pg_temp AS $$
   SELECT jsonb_build_object(
     'chunks', (SELECT coalesce(jsonb_agg(jsonb_build_array(c.node_path, c.section_path, c.page_start, c.page_end,
                                                            c.text, c.url) ORDER BY c.ord), '[]')
                FROM chunks c JOIN sources s ON s.id = c.source_id AND c.version = s.version
+                             JOIN projects p ON p.id = s.project_id AND p.user_id = uid
                WHERE c.source_id = src AND c.section_key = section AND s.status = 'ready' AND s.hidden_at IS NULL),
     'recent', (SELECT coalesce(jsonb_agg(r.question ORDER BY r.asked_at DESC), '[]')
                FROM (SELECT a.question, a.asked_at FROM attempts a
@@ -118,12 +121,15 @@ $$;
 -- Claims the user's chat for one turn and returns it: {"claimed": true, "busy_until", "id", ..., "turn_state"};
 -- {"claimed": false}
 -- if another turn holds it (refused before any model call); NULL if missing or someone else's. The claim lasts
--- 150 s, longer than a turn may run, so a crashed server's claim lapses by itself.
+-- 150 s, longer than a turn may run, so a crashed server's claim lapses by itself. A chat counts as the user's only
+-- in a project of theirs, so catalog, search_candidates and section_ref (which take the claimed chat's project) only
+-- ever search the user's own project (§4.3; RLS on chats_insert is the first guard).
 CREATE FUNCTION tutor.claim_chat(chat uuid, uid uuid) RETURNS jsonb
 LANGUAGE sql SECURITY DEFINER SET search_path = tutor, extensions, public, pg_temp AS $$
   WITH claimed AS (
     UPDATE chats c SET busy_until = now() + interval '150 seconds'
     WHERE c.id = chat AND c.user_id = uid AND (c.busy_until IS NULL OR c.busy_until < now())
+      AND EXISTS (SELECT FROM projects p WHERE p.id = c.project_id AND p.user_id = uid)
     RETURNING c.id, c.user_id, c.project_id, c.title, c.history, c.busy_until, c.turn_state
   )
   SELECT CASE
@@ -131,7 +137,8 @@ LANGUAGE sql SECURITY DEFINER SET search_path = tutor, extensions, public, pg_te
       (SELECT jsonb_build_object('claimed', true, 'busy_until', k.busy_until, 'id', k.id, 'user_id', k.user_id,
                                  'project_id', k.project_id, 'title', k.title, 'history', k.history,
                                  'turn_state', k.turn_state) FROM claimed k)
-    WHEN EXISTS (SELECT FROM chats c WHERE c.id = chat AND c.user_id = uid) THEN '{"claimed": false}'::jsonb
+    WHEN EXISTS (SELECT FROM chats c JOIN projects p ON p.id = c.project_id AND p.user_id = uid
+                 WHERE c.id = chat AND c.user_id = uid) THEN '{"claimed": false}'::jsonb
   END
 $$;
 
@@ -359,13 +366,122 @@ BEGIN
     'templates', to_jsonb(allowed_templates(uid)));
 END $$;
 
+-- Nothing: asks for the caller's account to be deleted (Settings → Delete my account). The clean-up job
+-- (tutor-cleanup) deletes it at its next run, with no warning; one request row per user, however often it's called.
+CREATE FUNCTION tutor.delete_my_account() RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = tutor, extensions, public, pg_temp AS $$
+DECLARE uid uuid := auth.uid();
+BEGIN
+  IF uid IS NULL THEN RAISE EXCEPTION 'unauthenticated'; END IF;
+  PERFORM pg_advisory_xact_lock(hashtextextended(uid::text, 0));
+  INSERT INTO activity_log (user_id, kind) SELECT uid, 'delete_request'
+  WHERE NOT EXISTS (SELECT FROM activity_log a WHERE a.user_id = uid AND a.kind = 'delete_request');
+END $$;
+
+-- --- The clean-up job (tutor-cleanup, as service_role; §4.7 and the plan's step 7 rules) ---
+
+-- {"free_accounts", "ever_warned", "accounts": [{id, email, state, last_active, warned_at, failed_days, passages,
+-- file_bytes}]} of every account (or only `only_user`, the re-check just before deleting) that has something due.
+-- User state is auth app_metadata (plan, never_delete, warned_at, warn_failed_days); last activity is the latest
+-- activity_log row, else sign-up. state:
+--   delete_request   asked in Settings; deleted at the next run, no warning
+--   delete_inactive  free, idle 45+ days, warned 7+ days ago and idle since
+--   warn             free, idle 38+ days, no warning since the last activity
+-- never_delete accounts are never listed, not even with a request; premium ones only with a request.
+CREATE FUNCTION tutor.cleanup_accounts(only_user uuid DEFAULT NULL) RETURNS jsonb
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = tutor, extensions, public, pg_temp AS $$
+  WITH u AS (
+    SELECT u.id, u.email, coalesce(u.raw_app_meta_data->>'plan', 'free') AS plan,
+           coalesce((u.raw_app_meta_data->>'never_delete')::boolean, false) AS never_delete,
+           (u.raw_app_meta_data->>'warned_at')::timestamptz AS warned_at,
+           coalesce(u.raw_app_meta_data->'warn_failed_days', '[]') AS failed_days,
+           coalesce((SELECT max(a.created_at) FROM activity_log a WHERE a.user_id = u.id), u.created_at) AS last_active,
+           EXISTS (SELECT FROM activity_log a WHERE a.user_id = u.id AND a.kind = 'delete_request') AS requested
+    FROM auth.users u WHERE only_user IS NULL OR u.id = only_user
+  ), s AS (
+    SELECT u.*, CASE
+      WHEN u.never_delete THEN 'exempt'
+      WHEN u.requested THEN 'delete_request'
+      WHEN u.plan <> 'free' THEN 'exempt'
+      WHEN u.last_active <= now() - interval '45 days' AND u.warned_at > u.last_active
+           AND u.warned_at <= now() - interval '7 days' THEN 'delete_inactive'
+      WHEN u.last_active <= now() - interval '38 days' AND (u.warned_at IS NULL OR u.warned_at <= u.last_active)
+           THEN 'warn'
+      ELSE 'active' END AS state
+    FROM u
+  )
+  SELECT jsonb_build_object(
+    'free_accounts', count(*) FILTER (WHERE s.plan = 'free' AND NOT s.never_delete),
+    'ever_warned', coalesce(bool_or(s.warned_at IS NOT NULL), false),
+    'accounts', coalesce(jsonb_agg(jsonb_build_object(
+      'id', s.id, 'email', s.email, 'state', s.state, 'last_active', s.last_active, 'warned_at', s.warned_at,
+      'failed_days', s.failed_days,
+      'passages', (SELECT coalesce(sum((x.meta->>'passages')::bigint), 0) FROM sources x JOIN projects p
+                   ON p.id = x.project_id WHERE p.user_id = s.id),
+      'file_bytes', (SELECT coalesce(sum(x.byte_size), 0) FROM sources x JOIN projects p ON p.id = x.project_id
+                     WHERE p.user_id = s.id)) ORDER BY s.last_active, s.id)
+      FILTER (WHERE s.state NOT IN ('active', 'exempt')), '[]'))
+  FROM s
+$$;
+
+-- {"stuck": [{id, user_id}] of user sources pending for over 30 minutes since they last moved (added, re-ingested
+-- or started), "orphans": [path] of kb-files objects over an hour old whose {uid}/{source_id}.ext matches no source
+-- of that user ([] when Storage isn't there). Read-only: the job removes the files through the Storage API, then
+-- calls fail_stuck_sources.
+CREATE FUNCTION tutor.cleanup_files() RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = tutor, extensions, public, pg_temp AS $$
+DECLARE stuck jsonb; orphans jsonb := '[]';
+BEGIN
+  SELECT coalesce(jsonb_agg(jsonb_build_object('id', s.id, 'user_id', p.user_id) ORDER BY s.id), '[]') INTO stuck
+  FROM sources s JOIN projects p ON p.id = s.project_id
+  WHERE s.status = 'pending' AND p.user_id IS NOT NULL
+    AND greatest(s.created_at, s.ingested_at, coalesce(s.job_started_at, '-infinity')) < now() - interval '30 minutes';
+  IF to_regclass('storage.objects') IS NOT NULL THEN
+    EXECUTE $q$
+      SELECT coalesce(jsonb_agg(o.name ORDER BY o.name), '[]') FROM storage.objects o
+      WHERE o.bucket_id = 'kb-files' AND o.created_at < now() - interval '1 hour'
+        AND NOT EXISTS (SELECT FROM tutor.sources s JOIN tutor.projects p ON p.id = s.project_id
+                        WHERE p.user_id::text = split_part(o.name, '/', 1)
+                          AND s.id::text = split_part(split_part(o.name, '/', 2), '.', 1))$q$ INTO orphans;
+  END IF;
+  RETURN jsonb_build_object('stuck', stuck, 'orphans', orphans);
+END $$;
+
+-- How many of these sources it failed (meta.error 'stuck'): only those still pending for over 30 minutes.
+CREATE FUNCTION tutor.fail_stuck_sources(ids uuid[]) RETURNS int
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = tutor, extensions, public, pg_temp AS $$
+DECLARE n int;
+BEGIN
+  UPDATE sources s SET status = 'failed', meta = s.meta || '{"error": "stuck"}'
+  WHERE s.id = ANY (ids) AND s.status = 'pending'
+    AND greatest(s.created_at, s.ingested_at, coalesce(s.job_started_at, '-infinity')) < now() - interval '30 minutes';
+  GET DIAGNOSTICS n = ROW_COUNT;
+  RETURN n;
+END $$;
+
+-- {"db_bytes", "db_max", "file_bytes", "file_max"}: how full Supabase Free is (500 MB database, 1 GB Storage, all
+-- buckets). The job alerts the owner at 80% (§4.5.1); step 5's capacity_paused() pauses at 95%.
+CREATE FUNCTION tutor.capacity_usage() RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = tutor, extensions, public, pg_temp AS $$
+DECLARE files bigint := 0;
+BEGIN
+  IF to_regclass('storage.objects') IS NOT NULL THEN
+    EXECUTE 'SELECT coalesce(sum((metadata->>''size'')::bigint), 0) FROM storage.objects' INTO files;
+  END IF;
+  RETURN jsonb_build_object('db_bytes', pg_database_size(current_database()), 'db_max', 500 * 1024 * 1024,
+                            'file_bytes', files, 'file_max', 1024 * 1024 * 1024);
+END $$;
+
 -- Least privilege: Postgres grants EXECUTE to PUBLIC by default, and the browser's roles (anon, authenticated) can
 -- reach schema tutor; a SECURITY DEFINER function they could call would read anyone's chats. Only tutor_agent (the
 -- server's JWT role, switched to by PostgREST's `authenticator`) may execute them.
 DO $$ BEGIN
   IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'tutor_agent') THEN CREATE ROLE tutor_agent NOLOGIN; END IF;
   IF EXISTS (SELECT FROM pg_roles WHERE rolname = 'authenticator') THEN GRANT tutor_agent TO authenticator; END IF;
+  -- Supabase's own; plain Postgres (tests) gets a stand-in so the clean-up grants below apply.
+  IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'service_role') THEN CREATE ROLE service_role NOLOGIN; END IF;
 END $$;
+GRANT USAGE ON SCHEMA tutor TO service_role;
 GRANT USAGE ON SCHEMA tutor TO tutor_agent;
 -- search_candidates takes a `vector`, and PostgREST casts arguments as the caller: tutor_agent needs USAGE on the
 -- type's schema (Supabase: `extensions`, which PUBLIC can't use; plain Postgres: `public`).
@@ -376,7 +492,7 @@ END $$;
 -- Every function in the schema, so one made by hand (say in the SQL editor) loses it at the next migrate.
 -- ponytail: until then it has PUBLIC's EXECUTE. Postgres can't revoke that default for one schema (per-schema
 -- default privileges only add), only database-wide for the creating role, which would reach other agents' functions.
-REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA tutor FROM PUBLIC, anon, authenticated;
+REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA tutor FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION tutor.catalog TO tutor_agent;
 GRANT EXECUTE ON FUNCTION tutor.search_candidates TO tutor_agent;
 GRANT EXECUTE ON FUNCTION tutor.mastery TO tutor_agent;
@@ -395,3 +511,9 @@ GRANT EXECUTE ON FUNCTION tutor.start_from_template TO authenticated;
 GRANT EXECUTE ON FUNCTION tutor.hide_source TO authenticated;
 GRANT EXECUTE ON FUNCTION tutor.restore_starter_sources TO authenticated;
 GRANT EXECUTE ON FUNCTION tutor.my_usage TO authenticated;
+GRANT EXECUTE ON FUNCTION tutor.delete_my_account TO authenticated;
+-- The clean-up job's (tutor-cleanup, service_role).
+GRANT EXECUTE ON FUNCTION tutor.cleanup_accounts TO service_role;
+GRANT EXECUTE ON FUNCTION tutor.cleanup_files TO service_role;
+GRANT EXECUTE ON FUNCTION tutor.fail_stuck_sources TO service_role;
+GRANT EXECUTE ON FUNCTION tutor.capacity_usage TO service_role;

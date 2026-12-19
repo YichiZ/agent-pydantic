@@ -2,11 +2,15 @@ import { Switch } from 'radix-ui'
 import { Button } from '@/components/ui/button'
 import { Page } from '@/components/shell/Page'
 import { DOCK_DEFAULT, type DockPrefs } from '@/components/shell/DockedChat'
+import { DeleteAccount, INACTIVE_RULE } from '@/components/DeleteAccount'
 import { cn } from '@/lib/utils'
 import { FOCUS } from '@/pages/landing/styles'
+import type { SupabaseClient } from '@supabase/supabase-js'
 
-/** Settings (§3.2.3): docked chat preferences. Delete my account comes in step 7. */
-export function Settings({ dock }: { dock: DockPrefs }) {
+type Props = { dock: DockPrefs; sb: SupabaseClient; email: string; onSignOut: () => void }
+
+/** Settings (§3.2.3): docked chat preferences; the account section last, with the 45-day rule and Delete my account. */
+export function Settings({ dock, sb, email, onSignOut }: Props) {
   return (
     <Page title="Settings">
       <section aria-labelledby="dock-settings">
@@ -33,6 +37,19 @@ export function Settings({ dock }: { dock: DockPrefs }) {
             <Button variant="outline" disabled={dock.width === DOCK_DEFAULT} onClick={() => dock.setWidth(DOCK_DEFAULT)}>
               Reset width</Button>
           </div>
+        </div>
+      </section>
+
+      <section aria-labelledby="account-settings" className="mt-12">
+        <h2 id="account-settings" className="text-sm font-medium text-ink">Account</h2>
+        <p className="mt-1 text-sm text-graphite">{INACTIVE_RULE}</p>
+        <div className="mt-4 flex flex-col gap-4 border-y border-destructive/25 py-4 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
+          <p className="text-sm">
+            <span className="block text-ink">Delete my account</span>
+            <span className="mt-0.5 block text-graphite">
+              Deletes your projects, chats, quiz history and uploaded files. This can't be undone.</span>
+          </p>
+          <DeleteAccount sb={sb} email={email} onSignOut={onSignOut} />
         </div>
       </section>
     </Page>
