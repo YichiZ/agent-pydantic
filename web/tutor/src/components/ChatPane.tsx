@@ -32,11 +32,16 @@ const markdownComponents = {
   a: (props: ComponentProps<'a'>) => <a {...props} target="_blank" rel="noreferrer" />,
 }
 
+// Drafts and in-flight sends are kept per chat, so switching chats mid-send neither shows nor loses another chat's.
+const NEW = 'new'
+type Pending = { text: string; waking: boolean }
+const without = <T,>(rec: Record<string, T>, key: string) =>
+  Object.fromEntries(Object.entries(rec).filter(([k]) => k !== key))
+
 export function ChatPane({ sb, projectId, userId, chatId, onChatCreated, onTurnDone }: Props) {
   const [messages, setMessages] = useState<ChatMessage[]>([])
-  const [text, setText] = useState('')
-  const [pendingText, setPendingText] = useState<string | null>(null)
-  const [waking, setWaking] = useState(false)
+  const [drafts, setDrafts] = useState<Record<string, string>>({})
+  const [pendings, setPendings] = useState<Record<string, Pending>>({})
   const [error, setError] = useState('')
   const current = useRef(chatId)
 
@@ -52,40 +57,53 @@ export function ChatPane({ sb, projectId, userId, chatId, onChatCreated, onTurnD
     return () => { live = false }
   }, [sb, chatId])
 
-  const sending = pendingText !== null
+  const key = chatId ?? NEW
+  const text = drafts[key] ?? ''
+  const pending = pendings[key]
+  const sending = pending !== undefined
   const shown = chatId ? messages : []
   const trimmed = text.trim()
   const tooLong = text.length > TEXT_MAX
+  const setDraft = (k: string, value: string) => setDrafts((d) => ({ ...d, [k]: value }))
 
-  async function reload(id: string) {
-    try { setMessages(await listMessages(sb, id)) } catch (e) { setError((e as Error).message) }
+  /** Re-reads `id`'s messages; applies them only if the pane still shows `view` when the read lands. */
+  async function reload(id: string, view: string | null) {
+    try {
+      const rows = await listMessages(sb, id)
+      if (current.current === view) setMessages(rows)
+    } catch (e) {
+      if (current.current === view) setError((e as Error).message)
+    }
   }
 
   async function send(e?: FormEvent) {
     e?.preventDefault()
     if (sending || !trimmed || tooLong) return
     const sentFrom = chatId
-    setPendingText(text)
-    setText('')
+    const sentKey = key
+    setPendings((p) => ({ ...p, [sentKey]: { text, waking: false } }))
+    setDraft(sentKey, '')
     setError('')
+    const onWaking = () => setPendings((p) => (p[sentKey] ? { ...p, [sentKey]: { ...p[sentKey], waking: true } } : p))
     let landed: string | null = sentFrom
+    let failed = false
     try {
-      landed = (await sendMessage({ chatId, projectId, userId, text }, { sb, onWaking: () => setWaking(true) })).chatId
+      landed = (await sendMessage({ chatId, projectId, userId, text }, { sb, onWaking })).chatId
     } catch (err) {
+      failed = true
       if (err instanceof SendError) landed = err.chatId
-      if (current.current === sentFrom) {
-        setText(text)
-        setError(`The tutor didn't answer: ${(err as Error).message}, try again`)
-      }
+      if (current.current === sentFrom) setError(`The tutor didn't answer: ${(err as Error).message}, try again`)
     }
-    // The server's history is the truth: re-read it, unless the user moved to another chat meanwhile.
-    if (landed && current.current === sentFrom) {
-      await reload(landed)
-      if (!sentFrom) onChatCreated(landed)
+    const stayed = current.current === sentFrom
+    // A failed first send that created a chat moves to it (if the user stayed), so its draft goes there too.
+    if (failed) setDraft(stayed && !sentFrom && landed ? landed : sentKey, text)
+    // The server's history is the truth: re-read it if the user is still on this chat.
+    if (landed && stayed) {
+      await reload(landed, sentFrom)
+      if (!sentFrom && current.current === sentFrom) onChatCreated(landed)
     }
     if (landed) onTurnDone()
-    setPendingText(null)
-    setWaking(false)
+    setPendings((p) => without(p, sentKey))
   }
 
   function onKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
@@ -107,15 +125,15 @@ export function ChatPane({ sb, projectId, userId, chatId, onChatCreated, onTurnD
                 </p>
               )}
               {shown.map((m) => <Turn key={m.ord} id={String(m.ord)} role={m.role} text={m.text} />)}
-              {pendingText !== null && (
+              {pending && (
                 <>
-                  <Turn id="pending-user" role="user" text={pendingText} />
+                  <Turn id="pending-user" role="user" text={pending.text} />
                   <MessageScrollerItem messageId="pending-reply">
                     <Message>
                       <MessageContent>
                         <Bubble variant="muted">
                           <BubbleContent className="text-muted-foreground" aria-live="polite">
-                            {waking ? 'Waking up the tutor…' : 'Thinking…'}
+                            {pending.waking ? 'Waking up the tutor…' : 'Thinking…'}
                           </BubbleContent>
                         </Bubble>
                       </MessageContent>
@@ -132,7 +150,7 @@ export function ChatPane({ sb, projectId, userId, chatId, onChatCreated, onTurnD
       <form onSubmit={send} className="mx-auto w-full max-w-3xl p-4 pt-0">
         <InputGroup>
           <InputGroupTextarea aria-label="Message" placeholder="Ask the tutor…" value={text} disabled={sending}
-            onChange={(e) => setText(e.target.value)} onKeyDown={onKeyDown} className="max-h-48" />
+            onChange={(e) => setDraft(key, e.target.value)} onKeyDown={onKeyDown} className="max-h-48" />
           <InputGroupAddon align="block-end" className="justify-end">
             <InputGroupButton type="submit" size="icon-sm" variant="default" aria-label="Send"
               disabled={sending || !trimmed || tooLong}><ArrowUp /></InputGroupButton>
