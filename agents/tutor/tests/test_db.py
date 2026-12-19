@@ -8,7 +8,8 @@ import psycopg
 import pytest
 
 from agents.tutor import db
-from agents.tutor.db import Hit, Section, mastery, pick_section, record_attempt, rrf, search
+from agents.tutor.db import Hit, Section, mastery, pick_section, record_attempt, search
+from agents.tutor.store import rrf
 from agents.tutor.tests.conftest import source_id, user
 
 def test_init_db_creates_tables(conn):
@@ -124,8 +125,103 @@ def by_path(m: dict) -> dict:
     return {s.section_path: v for s, v in m.items()}
 
 
-def test_rrf_prefers_items_in_both_lists():
-    assert rrf([[1, 2], [3, 2]]) == [2, 1, 3]
+# The search as it first was: two ranked legs in SQL, fused in Python. Kept here only to prove search_candidates
+# plus Store.search return the same hits in the same order (ties within a leg broken by chunk id).
+_FILTER = ("source_id IN (SELECT id FROM sources WHERE project_id = %(pid)s) "
+           "AND (%(sid)s::uuid IS NULL OR source_id = %(sid)s) "
+           "AND (%(prefix)s::text IS NULL OR section_path LIKE %(prefix)s || '%%')")
+_LEGS = (f"SELECT id FROM chunks WHERE {_FILTER} ORDER BY embedding <=> %(vec)s::vector, id LIMIT %(n)s",
+         f"SELECT id FROM chunks, websearch_to_tsquery('english', %(query)s) q WHERE tsv @@ q AND {_FILTER} "
+         "ORDER BY ts_rank(tsv, q) DESC, id LIMIT %(n)s")
+
+
+def legacy_search(conn, pid, query, vec, k=6, n=30, sid=None, prefix=None) -> list[Hit]:
+    def esc(s):
+        return s.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+    params = {"pid": pid, "sid": sid, "query": query, "vec": str(vec), "n": n,
+              "prefix": None if prefix is None else esc(prefix)}
+    scores: dict = {}
+    for sql in _LEGS:
+        for rank, (id_,) in enumerate(conn.execute(sql, params).fetchall(), start=1):
+            scores[id_] = scores.get(id_, 0.0) + 1 / (60 + rank)
+    ids = sorted(scores, key=lambda i: -scores[i])[:k]
+    rows = {r[0]: Hit(*r[1:]) for r in conn.execute(
+        "SELECT c.id, node_path, section_path, page_start, page_end, text, s.name, url "
+        "FROM chunks c JOIN sources s ON s.id = c.source_id WHERE c.id = ANY(%s)", (ids,))}
+    return [rows[i] for i in ids]
+
+
+def test_search_matches_the_python_fusion_it_started_as(conn):
+    rng = random.Random(3)
+    words = ["gears", "widgets", "LoRA", "adapters", "tuning", "frozen", "cheap", "model", "spin", "turn"]
+    for i in range(60):
+        vec = [rng.random() for _ in range(DIM)]
+        chapter = f"Ch{i % 7}{'_x' if i % 11 == 0 else ''}"
+        add(conn, f"{chapter} › S{i}", " ".join(rng.sample(words, 4)), vec, page=i)
+    pid, found = book_pid(conn), 0
+    for _ in range(12):
+        vec = [rng.random() for _ in range(DIM)]
+        query, k, n = rng.choice(words + ["the", "nothing matches"]), rng.choice([1, 6, 20]), rng.choice([5, 30])
+        prefix = rng.choice([None, "Ch1", "Ch0_", "Ch3 ›"])
+        hits = search(conn, pid, query, vec, k=k, n=n, section_prefix=prefix)
+        assert hits == legacy_search(conn, pid, query, vec, k=k, n=n, prefix=prefix), (query, k, n, prefix)
+        found += len(hits)
+    assert found > 30
+
+
+FUNCTIONS = ("catalog", "search_candidates", "mastery", "quiz_material", "section_ref", "record_attempt", "claim_chat",
+             "release_chat", "append_history", "bump_turns")
+
+
+def test_only_tutor_agent_may_execute_the_functions(conn):
+    rows = conn.execute(
+        "SELECT p.proname, has_function_privilege('anon', p.oid, 'EXECUTE'), "
+        "has_function_privilege('authenticated', p.oid, 'EXECUTE'), "
+        "has_function_privilege('tutor_agent', p.oid, 'EXECUTE'), p.prosecdef "
+        "FROM pg_proc p WHERE p.pronamespace = 'tutor'::regnamespace ORDER BY 1").fetchall()
+    assert rows == [(name, False, False, True, True) for name in sorted(FUNCTIONS)]
+    for role in ("anon", "authenticated"):
+        with conn.transaction(force_rollback=True), pytest.raises(psycopg.errors.InsufficientPrivilege):
+            conn.execute(f"SET LOCAL ROLE {role}")
+            conn.execute("SELECT tutor.bump_turns(1)")
+
+
+def test_tutor_agent_can_execute_but_not_read_tables(conn):
+    with conn.transaction(force_rollback=True):
+        conn.execute("SET LOCAL ROLE tutor_agent")
+        assert conn.execute("SELECT tutor.bump_turns(1)").fetchone() == (1,)
+    for table in ("chats", "attempts", "chunks", "sources", "projects", "usage"):
+        with conn.transaction(force_rollback=True), pytest.raises(psycopg.errors.InsufficientPrivilege):
+            conn.execute("SET LOCAL ROLE tutor_agent")
+            conn.execute(f"SELECT 1 FROM tutor.{table}")
+    assert conn.execute("SELECT pg_has_role('authenticator', 'tutor_agent', 'MEMBER')").fetchone() == (True,)
+
+
+def test_migrate_is_idempotent(conn):
+    db.migrate(conn)
+    test_only_tutor_agent_may_execute_the_functions(conn)
+
+
+def test_rrf_prefers_items_in_both_lists_and_ties_keep_first_appearance():
+    assert rrf([["a", "b"], ["c", "b"]]) == ["b", "a", "c"]  # a and c tie at 1/61: a (vector leg) came first
+    assert rrf([[], []]) == []
+
+
+def test_search_candidates_are_both_ranked_legs(conn):
+    add(conn, "Ch1 › Basics", "Gears turn widgets.", unit(0))
+    add(conn, "Ch2 › Tuning", "LoRA adapters.", unit(1))
+    rows = conn.execute("SELECT leg, rnk, section_path FROM tutor.search_candidates(project => %s, query => 'gears', "
+                        "vec => %s, n => 5) ORDER BY leg, rnk", (book_pid(conn), str(unit(1)))).fetchall()
+    assert rows == [(1, 1, "Ch2 › Tuning"), (1, 2, "Ch1 › Basics"), (2, 1, "Ch1 › Basics")]
+
+
+def test_search_legs_are_top_n_sorts_of_narrow_rows(conn):
+    # On 5,000 chunks, a window over every wide row, or a text `vec` cast per row, made it ~15x slower (report).
+    body, args = conn.execute("SELECT prosrc, pg_get_function_arguments(oid) FROM pg_proc "
+                              "WHERE proname = 'search_candidates'").fetchone()
+    assert body.count("LIMIT n") == 2 and "c.*" not in body and "::vector" not in body
+    assert "vec vector" in args
 
 
 def test_search_keyword_leg_finds_exact_term(conn):
@@ -374,3 +470,40 @@ def test_migrate_fails_fast_behind_a_live_turn(conn, monkeypatch):
         with pytest.raises(psycopg.errors.LockNotAvailable):
             db.migrate(conn)
     turn.close()
+
+
+def test_migrate_takes_execute_from_the_browser_on_functions_made_by_hand(conn):
+    conn.execute("CREATE FUNCTION tutor.by_hand() RETURNS int LANGUAGE sql AS 'SELECT 1'")
+    db.migrate(conn)
+    for role in ("anon", "authenticated"):
+        assert conn.execute(f"SELECT has_function_privilege('{role}', 'tutor.by_hand()', 'EXECUTE')").fetchone() == (
+            False,), role
+
+
+def test_no_parameter_shares_a_name_with_a_column(conn):
+    # in a SQL function a column silently wins over a parameter of the same name; record_attempt qualifies its three
+    shared = conn.execute(
+        "SELECT p.proname, a FROM pg_proc p, unnest(p.proargnames[1:p.pronargs]) a "  # inputs only, not RETURNS TABLE
+        "WHERE p.pronamespace = 'tutor'::regnamespace AND a IN "
+        "(SELECT column_name FROM information_schema.columns WHERE table_schema = 'tutor') ORDER BY 1, 2").fetchall()
+    assert shared == [("record_attempt", "feedback"), ("record_attempt", "question"), ("record_attempt", "score")]
+
+
+def test_functions_pin_pg_temp_last(conn):
+    configs = conn.execute("SELECT proname, proconfig FROM pg_proc WHERE pronamespace = 'tutor'::regnamespace"
+                           ).fetchall()
+    assert configs and all(c == ["search_path=tutor, extensions, public, pg_temp"] for _, c in configs), configs
+
+
+@pytest.mark.parametrize("delta", [0, 2, -2, 1000000])
+def test_bump_turns_only_steps_by_one(conn, delta):
+    with pytest.raises(psycopg.errors.RaiseException):
+        conn.execute("SELECT tutor.bump_turns(%s)", (delta,))
+
+
+def test_no_function_returns_an_unbounded_set(conn):
+    # hosted PostgREST cuts set-returning RPCs at max_rows (1000); search_candidates is capped at 2n, section_ref by
+    # LIMIT 1
+    sets = {r[0] for r in conn.execute("SELECT proname FROM pg_proc WHERE pronamespace = 'tutor'::regnamespace "
+                                       "AND proretset")}
+    assert sets <= {"search_candidates", "section_ref"}

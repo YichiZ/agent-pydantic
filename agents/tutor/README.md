@@ -20,7 +20,8 @@ The data lives in Supabase Postgres. Put `DATABASE_URL=...` (the session pooler 
 database, each in its own schema; this one's tables are in schema `tutor`, created on the first command along with
 the `vector` extension if it is missing. Without `DATABASE_URL` every command but `capture-web` stops with a
 one-line error. Docker Postgres is only for tests, which use their own URL (`DATABASE_URL_TEST`, default
-localhost:5434) and never `DATABASE_URL`: `docker compose -f agents/tutor/docker-compose.yml up -d`.
+localhost:5434) and never `DATABASE_URL`: `docker compose -f agents/tutor/docker-compose.yml up -d`. That also
+starts PostgREST on localhost:3434, which the server tests use to run every turn through the REST API as well.
 
 Other agents in this repo (`intake`, `chat_topic_clustering`) also read `DATABASE_URL` and are not yet in their own
 schemas, so their resets and evals would act on the shared Supabase database too. Check before running them with
@@ -101,7 +102,17 @@ gitignored `agents/tutor/data/`.
 
 A React app (`web/tutor`) signs in with Supabase Auth and reads chats through PostgREST; each message goes through
 the `tutor-turn` Edge Function (which wakes the Daytona sandbox via `tutor-wake` when it sleeps) to this agent's HTTP
-server.
+server. Every query a chat runs is a plain Postgres function in schema `tutor` (`functions.sql`); what is done with
+the rows (fusing search's two rankings, averaging mastery scores) is Python's, in `store.py`. The CLI calls them over
+its direct connection; the deployed server calls them through Supabase's REST API (`/rest/v1/rpc/<function>`) as
+role `tutor_agent`, because Daytona's Tier 1/2 sandboxes allow outbound traffic only on port 443, so Postgres
+(5432/6543) times out from there. `tutor_agent` may execute those functions and nothing else: no table grants, and
+the browser's roles (`anon`, `authenticated`) may not execute them. A turn claims its chat for at most 150 s; a
+second message to a busy chat gets "this chat is still answering" at once, before any model call, and isn't counted.
+The Edge Functions do only what the sandbox can't: check the user's JWT, wake the sandbox, and forward the browser's
+body with `user_id` set from the JWT; the server validates the body (400) and every other error is its own.
+The server gives the model 100 s per turn; with its data calls (a 10 s timeout per connect, read or write) it answers within the Edge
+Function's ~150 s wall clock, so the browser gets the tutor's own error rather than the platform's.
 
 Pages (`web/tutor/src/lib/route.ts`):
 
@@ -117,13 +128,20 @@ signed-out pages without a Supabase project, start the dev server with any place
 `VITE_SUPABASE_URL=http://127.0.0.1:59999 VITE_SUPABASE_ANON_KEY=x npm run dev`.
 
 1. Once, and after upgrades: `uv run --env-file <main checkout>/.env python -m agents tutor migrate` (prints
-   `tutor schema migrated`). It adds the transcript view, row security and the browser's grants; other commands
-   never take those table locks. It waits at most 5 s for locks, so retry if a turn was running.
+   `tutor schema migrated`). It adds the transcript view, row security, the browser's grants, the agent's functions
+   and role `tutor_agent` (granted to Supabase's `authenticator`); other commands never take those table locks. The
+   CLI's `chat` needs those functions too, so run it once on a new database. It waits at most 5 s for locks, so
+   retry if a turn was running.
 2. In Supabase → API settings, add `tutor` to the exposed schemas. **Do not run the `GRANT ALL ... TO anon,
    authenticated` snippet Supabase suggests**: it would let a user rewrite their chat's history. `tutor migrate`
    sets the right grants.
-3. The agent server (in the sandbox, env `OPENAI_API_KEY`, `DATABASE_URL`, `TUTOR_SECRET`, `TUTOR_CHAT_MODEL`):
-   `TUTOR_SECRET=… TUTOR_CHAT_MODEL=… uv run python -m agents tutor serve` (port 8000).
+3. The agent server (in the sandbox, env `OPENAI_API_KEY`, `TUTOR_SECRET`, `TUTOR_CHAT_MODEL`, `SUPABASE_URL`,
+   `SUPABASE_ANON_KEY`, `TUTOR_AGENT_TOKEN`, optional `TUTOR_DAILY_LIMIT`):
+   `TUTOR_SECRET=… TUTOR_CHAT_MODEL=… uv run python -m agents tutor serve` (port 8000). Without `TUTOR_AGENT_TOKEN`
+   it connects to `DATABASE_URL` directly, which is how it runs locally.
+   One daily cap is shared by the whole site: `TUTOR_DAILY_LIMIT` turns per UTC day (default 1000), then every
+   account gets a 429 until midnight UTC. A turn counts once the model is called, even if it then fails, since the
+   model bills it; one refused earlier (unknown or busy chat, the cap itself) doesn't. The CLI and evals are not limited.
 4. Edge Functions, env `DAYTONA_API_KEY`, `DAYTONA_SANDBOX_ID`, `TUTOR_SECRET` (the same value), `ALLOWED_ORIGIN`
    (the web app's origin), and locally `AGENT_URL` (e.g. `http://host.docker.internal:8000`, skips Daytona):
    `supabase functions serve --env-file <file>`.
@@ -131,40 +149,79 @@ signed-out pages without a Supabase project, start the dev server with any place
    `VITE_SUPABASE_ANON_KEY` (see `.env.example`).
 
 Sign-ups are open: anyone who reaches the app can create an account, confirm it by email and reset a forgotten
-password. In Supabase → Authentication → URL Configuration, set the Site URL and add redirect URLs for each origin
-the app runs on (`http://localhost:5173` now, the Amplify origin later) so confirmation and reset links come back to
-the app. Supabase's built-in email sender only sends a few emails an hour; connect your own SMTP provider for real
-use.
+password. The app asks Supabase to send those links back to its own origin, so every origin it runs on must be an
+allowed redirect URL (see Deploy, step 4). Supabase's built-in email sender only sends a few emails an hour; connect
+your own SMTP provider for real use.
 
 ### Deploy
 
-After the branch is merged to `main` (the sandbox clones it from GitHub):
+After the code is merged to `main` (the sandbox clones it from GitHub). Keep the server's deploy-only values
+(`TUTOR_SECRET`, `TUTOR_CHAT_MODEL`, `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `TUTOR_AGENT_TOKEN`, optionally
+`TUTOR_DAILY_LIMIT`) in their own env file rather than the main
+`.env`, so the CLI keeps chatting on Codex. Make the secret with `openssl rand -hex 32`. Mint the token with
+`SUPABASE_JWT_SECRET=… uv run python -m agents tutor agent-token` (Supabase → Settings → JWT Keys → the legacy JWT
+secret), e.g. `... agent-token >> prod.env` so it never lands in your scrollback: an HS256 JWT for role
+`tutor_agent`, valid 10 years. It stops working when the legacy JWT secret is revoked or rotated (moving to the new
+signing keys alone doesn't revoke it); re-run the data-path check below after any JWT or API-key change. If the
+token leaks, `REVOKE tutor_agent FROM authenticator;` in the SQL editor disables it at once; then rotate the legacy
+secret, re-grant (`tutor migrate`), mint a new token and recreate the sandbox. Run `tutor migrate` before deploying,
+so the functions and the role exist.
 
-1. **Agent server on Daytona.** With `DAYTONA_API_KEY` plus the four server variables in the main checkout's `.env`:
-   `uv run --group deploy --env-file <main checkout>/.env python -m agents.tutor.deploy.daytona create`.
-   `TUTOR_CHAT_MODEL` must be an `openai:` model such as `openai:gpt-6.1-terra` (the sandbox has no Codex login, so
-   `create` refuses `openai-codex:`); the deployed chat is billed to `OPENAI_API_KEY` (see Cost). It builds an
-   image with the repo at `main`'s current commit (`--branch` picks another), starts a private sandbox that stops
-   after 15 idle minutes, waits for `/health` and prints `DAYTONA_SANDBOX_ID=…`. The server is the image's entrypoint,
-   so it comes back when the sandbox restarts. `status|start|stop|delete [ID]` manage it. New code needs a new
-   `create` (then `delete` the old sandbox and update the secret below).
-2. **Edge Functions.** `supabase secrets set --project-ref <ref> DAYTONA_API_KEY=… DAYTONA_SANDBOX_ID=…
-   TUTOR_SECRET=… ALLOWED_ORIGIN=https://main.<app id>.amplifyapp.com` (`TUTOR_SECRET` the same value as the
-   server's; `ALLOWED_ORIGIN` the Amplify origin, no trailing slash), then
-   `supabase functions deploy tutor-turn tutor-wake --project-ref <ref>`.
+**When a release changes the functions' names or arguments** (as the move to `search_candidates` and short argument
+names did), `tutor migrate` replaces them at once, so the running sandbox's calls fail: every turn gets 502 "the
+tutor can't reach its database" until the new sandbox from step 1 is up and `DAYTONA_SANDBOX_ID` (step 4) points at
+it. Run `migrate`, `create` and the secret update back to back; the image build takes a few minutes of that window.
+A CLI on an older checkout breaks the same way.
+
+1. **Agent server on Daytona.**
+   `uv run --group deploy --env-file <main checkout>/.env --env-file <prod.env> python -m agents.tutor.deploy.daytona create`
+   (the main `.env` gives `DAYTONA_API_KEY` and `OPENAI_API_KEY`; the sandbox gets no `DATABASE_URL`, it couldn't
+   reach Postgres anyway). `create` refuses to run without `SUPABASE_URL`, `SUPABASE_ANON_KEY` and
+   `TUTOR_AGENT_TOKEN`. `TUTOR_CHAT_MODEL` must be an
+   `openai:` model such as `openai:gpt-6.1-terra`: the sandbox has no Codex login, so `create` refuses
+   `openai-codex:`, and the deployed chat is billed to `OPENAI_API_KEY` (see Cost). It builds an image with the repo
+   at `main`'s current commit (`--branch` picks another), starts a private sandbox in Daytona's US region that stops
+   after 15 idle minutes, waits for `/health` and prints `DAYTONA_SANDBOX_ID=…`. The first build takes a few minutes.
+   The server is the image's entrypoint, so it comes back on every start: a stopped sandbox answered `/health` 4 s
+   after `start` (measured 2026-12-19). `status|start|stop|delete [ID]` manage it. New code needs a new `create`;
+   then update the `DAYTONA_SANDBOX_ID` secret below and `delete` the old sandbox.
+2. **Edge Functions.** Put `DAYTONA_API_KEY`, `DAYTONA_SANDBOX_ID`, `TUTOR_SECRET` (the server's value) and
+   `ALLOWED_ORIGIN` (the Amplify origin, `https://main.<app id>.amplifyapp.com`, no trailing slash) in a file, then
+   `supabase secrets set --project-ref <ref> --env-file <file>` and
+   `supabase functions deploy tutor-turn tutor-wake --project-ref <ref>`. Passing a file keeps the values out of your
+   shell history. Supabase provides `SUPABASE_URL` and `SUPABASE_ANON_KEY` to functions itself.
 3. **Web app on AWS Amplify Hosting.** Create an app from GitHub `YichiZ/agent-pydantic`, branch `main`, tick "My app
-   is a monorepo" with root `web/tutor`; the build spec is `amplify.yml` at the repo root. Environment variables:
-   `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` (read at build time; redeploy after changing them). Under Rewrites and
-   redirects add the single-page-app rule: source
+   is a monorepo" with root `web/tutor`; the build spec is `amplify.yml` at the repo root (it pins Node 22, which Vite
+   needs). Under Advanced settings add `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`; Amplify adds
+   `AMPLIFY_MONOREPO_APP_ROOT` itself. These are read at build time, so redeploy after changing them. Under Rewrites
+   and redirects add the single-page-app rule: source
    `</^[^.]+$|\.(?!(css|gif|ico|jpg|js|png|txt|svg|woff|woff2|ttf|map|json|webp)$)([^.]+$)/>`, target `/index.html`,
    type `200 (Rewrite)`. Without it, opening `/login`, `/signup` or `/app` directly (or from an email link) is a 404.
    Every push to `main` builds and deploys. To check a deploy (after `aws login`):
    `aws amplify list-jobs --region us-east-1 --app-id <app id> --branch-name main --max-items 3` shows each job's
    commit and status; `aws amplify list-apps --region us-east-1` finds the app id.
+4. **Supabase Auth.** In Authentication → URL Configuration, set the Site URL to the Amplify origin and add the redirect
+   URLs `https://main.<app id>.amplifyapp.com/**` and `http://localhost:5173/**` (local dev). Without them,
+   confirmation and reset emails fall back to the default `http://localhost:3000`.
 
-   Deployed app: `https://main.<app id>.amplifyapp.com` (fill in the app id once the app exists).
-4. **Supabase Auth.** In Authentication → URL Configuration, set the Site URL to the Amplify origin and add it to the
-   redirect URLs, so confirmation and reset emails land on the deployed app.
+**Checking a deploy.**
+
+- CORS: a preflight must echo only the Amplify origin.
+  `curl -si -X OPTIONS https://<ref>.supabase.co/functions/v1/tutor-turn -H 'Origin: https://main.<app id>.amplifyapp.com' -H 'Access-Control-Request-Method: POST'`
+  shows `access-control-allow-origin: https://main.<app id>.amplifyapp.com`; any other `Origin` gets the same value
+  back, so other sites' browsers refuse the reply.
+- Sleep and wake: run the deploy script's `stop`, then send a message on the site. While stopped, Daytona's proxy answers
+  `400 SANDBOX_NOT_RUNNING`; `tutor-turn` reports that as asleep, the browser calls `tutor-wake` and resends once.
+- The browser's roles can't call the agent's functions: `curl -si -X POST https://<ref>.supabase.co/rest/v1/rpc/bump_turns -H "apikey: $SUPABASE_ANON_KEY" -H 'Content-Profile: tutor' -H 'content-type: application/json' -d '{"delta":0}'`
+  gives `401` (permission denied); a signed-in user's token gets `403`.
+- The sandbox reaches its data (not just `/health`): get the preview URL and token with
+  `curl -s -H "Authorization: Bearer $DAYTONA_API_KEY" https://app.daytona.io/api/sandbox/$DAYTONA_SANDBOX_ID/ports/8000/preview-url`,
+  then post a turn for a chat that doesn't exist:
+  `curl -si -X POST <url>/turn -H "x-daytona-preview-token: <token>" -H "x-tutor-secret: $TUTOR_SECRET" -H 'content-type: application/json' -d '{"user_id":"00000000-0000-0000-0000-000000000000","chat_id":"00000000-0000-0000-0000-000000000000","text":"hi"}'`.
+  `404 no such chat` means the server looked the chat up through the REST API, with no model call and nothing
+  counted; `502 the tutor can't reach its database` means `SUPABASE_URL`, the anon key or the token
+  is wrong (or `tutor migrate` hasn't run).
+- The site: open the Amplify origin, sign in, ask a question, and check the reply cites its source.
 
 ## What you can ask
 
@@ -213,6 +270,9 @@ part.
 - Chat and grading, locally: on your Codex subscription, no API charge.
 - Chat and grading in the deployed sandbox: on `OPENAI_API_KEY` (`openai:gpt-6.1-terra`, about $1 per million input
   and $5 per million output tokens). A turn is usually a few thousand input tokens, so well under a cent.
+  The server caps the whole site at `TUTOR_DAILY_LIMIT` turns per UTC day (default 1000), counting every turn that
+  reached the model, which bounds the deployed chat at roughly $5 a day.
+- Daytona: a sandbox costs compute only while it runs (it stops after 15 idle minutes) and disk while stopped.
 
 ## Evals
 

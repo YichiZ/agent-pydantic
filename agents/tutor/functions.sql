@@ -1,0 +1,173 @@
+-- Every query the agent runs during a chat, as Postgres functions. Plain queries only: any logic on the results
+-- (search fusion, mastery averages) is Python's, in store.py. The CLI calls them over psycopg; the deployed server
+-- calls them through Supabase's REST API (PostgREST RPC) as role tutor_agent, because its Daytona sandbox reaches
+-- only port 443. Run by `tutor migrate` in one transaction, so a function never exists without the REVOKE.
+--
+-- SECURITY DEFINER: they run as their owner (the migrating role), so tutor_agent has no table grants at all. Each
+-- chat or attempt function takes the user's id (`uid`) and filters on it.
+-- search_path ends in pg_temp so a session's temp tables can't shadow ours (Postgres docs, SECURITY DEFINER).
+-- Parameter names are the REST API's argument names. In a SQL function a column wins over a parameter of the same
+-- name, so parameters are named unlike any column, or written function.parameter where they share one.
+
+-- Every run drops and recreates them (and retired ones: search, load_chat), so a changed signature or return type
+-- just works. All in migrate's transaction: callers see the old set until it commits.
+DO $$ DECLARE f regprocedure; BEGIN
+  FOR f IN SELECT oid::regprocedure FROM pg_proc WHERE pronamespace = 'tutor'::regnamespace AND proname = ANY (
+    '{catalog,search_candidates,mastery,quiz_material,section_ref,record_attempt,claim_chat,release_chat,
+      append_history,bump_turns,search,load_chat}'::text[]) LOOP
+    EXECUTE format('DROP FUNCTION %s', f);
+  END LOOP;
+END $$;
+
+-- {"sources": [[name, id]] by name, "chapters": [[source_id, chapter]] by chapter} of the project.
+CREATE FUNCTION tutor.catalog(project uuid) RETURNS jsonb
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = tutor, extensions, public, pg_temp AS $$
+  SELECT jsonb_build_object(
+    'sources', (SELECT coalesce(jsonb_agg(jsonb_build_array(s.name, s.id) ORDER BY s.name), '[]')
+                FROM sources s WHERE s.project_id = project),
+    'chapters', (SELECT coalesce(jsonb_agg(jsonb_build_array(x.source_id, x.chapter) ORDER BY x.chapter), '[]')
+                 FROM (SELECT DISTINCT c.source_id, c.chapter FROM chunks c JOIN sources s ON s.id = c.source_id
+                       WHERE s.project_id = project) x))
+$$;
+
+-- The project's chunks (optionally of one source, optionally under a section path prefix) ranked two ways, as rows:
+-- leg 1 by vector distance, leg 2 by full-text rank of the query, each 1..n (ties by id). At most 2n rows.
+-- Each leg sorts only (id, distance or rank) and keeps n (a top-n sort); the wide columns are joined after. `vec` is
+-- typed vector so it is parsed once, not per row.
+CREATE FUNCTION tutor.search_candidates(project uuid, query text, vec vector, n int DEFAULT 30, src uuid DEFAULT NULL,
+                                        prefix text DEFAULT NULL)
+RETURNS TABLE (leg int, rnk int, id uuid, node_path text, section_path text, page_start int, page_end int,
+               text text, source text, url text)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = tutor, extensions, public, pg_temp AS $$
+  WITH pool AS (
+    SELECT c.id, c.embedding, c.tsv FROM chunks c JOIN sources s ON s.id = c.source_id
+    WHERE s.project_id = project AND (src IS NULL OR c.source_id = src)
+      AND (prefix IS NULL OR starts_with(c.section_path, prefix))
+  ), by_vector AS (
+    SELECT p.id, p.embedding <=> vec AS dist FROM pool p ORDER BY dist, p.id LIMIT n
+  ), by_text AS (
+    SELECT p.id, ts_rank(p.tsv, q) AS r FROM pool p, websearch_to_tsquery('english', query) q
+    WHERE p.tsv @@ q ORDER BY r DESC, p.id LIMIT n
+  ), legs AS (
+    SELECT 1 AS leg, row_number() OVER (ORDER BY v.dist, v.id) AS rnk, v.id FROM by_vector v
+    UNION ALL
+    SELECT 2, row_number() OVER (ORDER BY t.r DESC, t.id), t.id FROM by_text t
+  )
+  SELECT l.leg, l.rnk::int, c.id, c.node_path, c.section_path, c.page_start, c.page_end, c.text, s.name, c.url
+  FROM legs l JOIN chunks c ON c.id = l.id JOIN sources s ON s.id = c.source_id
+$$;
+
+-- [[source_id, source, section_key, section_path, [the user's last last_n scores, newest first]]] for every current
+-- section of the project (from chunks). Attempts key on (source_id, section_key), so a renamed lesson shows its new
+-- title with its old attempts. One jsonb value, not rows: hosted PostgREST cuts a set of rows at 1000.
+CREATE FUNCTION tutor.mastery(project uuid, uid uuid, last_n int DEFAULT 3) RETURNS jsonb
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = tutor, extensions, public, pg_temp AS $$
+  SELECT coalesce(jsonb_agg(jsonb_build_array(x.source_id, x.source, x.section_key, x.section_path,
+    (SELECT coalesce(jsonb_agg(r.score ORDER BY r.asked_at DESC), '[]')
+     FROM (SELECT a.score, a.asked_at FROM attempts a
+           WHERE a.user_id = uid AND a.source_id = x.source_id AND a.section_key = x.section_key
+           ORDER BY a.asked_at DESC LIMIT last_n) r))), '[]')
+  FROM (SELECT DISTINCT c.source_id, s.name AS source, c.section_key, c.section_path
+        FROM chunks c JOIN sources s ON s.id = c.source_id WHERE s.project_id = project) x
+$$;
+
+-- {"chunks": [[node_path, section_path, page_start, page_end, text, url]] in reading order, "recent": the user's last
+-- `recent` questions on the section, newest first}.
+CREATE FUNCTION tutor.quiz_material(src uuid, section text, uid uuid, recent int) RETURNS jsonb
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = tutor, extensions, public, pg_temp AS $$
+  SELECT jsonb_build_object(
+    'chunks', (SELECT coalesce(jsonb_agg(jsonb_build_array(c.node_path, c.section_path, c.page_start, c.page_end,
+                                                           c.text, c.url) ORDER BY c.ord), '[]')
+               FROM chunks c WHERE c.source_id = src AND c.section_key = section),
+    'recent', (SELECT coalesce(jsonb_agg(r.question ORDER BY r.asked_at DESC), '[]')
+               FROM (SELECT a.question, a.asked_at FROM attempts a
+                     WHERE a.user_id = uid AND a.source_id = src AND a.section_key = section
+                     ORDER BY a.asked_at DESC LIMIT recent) r))
+$$;
+
+-- (source_id, section_key) of the section with this path in the named source (name case-insensitive), or no row.
+-- ponytail: two pages with the same title in one source share a section path; LIMIT 1 picks one of them.
+CREATE FUNCTION tutor.section_ref(project uuid, source_name text, path text)
+RETURNS TABLE (source_id uuid, section_key text)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = tutor, extensions, public, pg_temp AS $$
+  SELECT c.source_id, c.section_key FROM chunks c JOIN sources s ON s.id = c.source_id
+  WHERE s.project_id = project AND lower(s.name) = lower(source_name) AND c.section_path = path
+  ORDER BY c.ord LIMIT 1
+$$;
+
+-- Nothing: saves one graded quiz answer.
+CREATE FUNCTION tutor.record_attempt(uid uuid, chat uuid, src uuid, section text, path text, question text,
+                                     answer text, score int, feedback text) RETURNS void
+LANGUAGE sql SECURITY DEFINER SET search_path = tutor, extensions, public, pg_temp AS $$
+  INSERT INTO attempts (user_id, chat_id, source_id, section_key, section_path, question, user_answer, score, feedback)
+  VALUES (uid, chat, src, section, path, record_attempt.question, answer, record_attempt.score,
+          record_attempt.feedback)
+$$;
+
+-- Claims the user's chat for one turn and returns it: {"claimed": true, "busy_until", "id", ...}; {"claimed": false}
+-- if another turn holds it (refused before any model call); NULL if missing or someone else's. The claim lasts
+-- 150 s, longer than a turn may run, so a crashed server's claim lapses by itself.
+CREATE FUNCTION tutor.claim_chat(chat uuid, uid uuid) RETURNS jsonb
+LANGUAGE sql SECURITY DEFINER SET search_path = tutor, extensions, public, pg_temp AS $$
+  WITH claimed AS (
+    UPDATE chats c SET busy_until = now() + interval '150 seconds'
+    WHERE c.id = chat AND c.user_id = uid AND (c.busy_until IS NULL OR c.busy_until < now())
+    RETURNING c.id, c.user_id, c.project_id, c.title, c.history, c.busy_until
+  )
+  SELECT CASE
+    WHEN EXISTS (SELECT FROM claimed) THEN
+      (SELECT jsonb_build_object('claimed', true, 'busy_until', k.busy_until, 'id', k.id, 'user_id', k.user_id,
+                                 'project_id', k.project_id, 'title', k.title, 'history', k.history) FROM claimed k)
+    WHEN EXISTS (SELECT FROM chats c WHERE c.id = chat AND c.user_id = uid) THEN '{"claimed": false}'::jsonb
+  END
+$$;
+
+-- Nothing: lets go of a claim after a turn that didn't save; only that claim, so a lapsed turn can't free a newer one.
+CREATE FUNCTION tutor.release_chat(chat uuid, uid uuid, claimed_until timestamptz) RETURNS void
+LANGUAGE sql SECURITY DEFINER SET search_path = tutor, extensions, public, pg_temp AS $$
+  UPDATE chats c SET busy_until = NULL WHERE c.id = chat AND c.user_id = uid AND c.busy_until = claimed_until
+$$;
+
+-- Whether it saved the turn (and let go of the chat). Second guard behind claim_chat: appends only if the history
+-- still has expected_len messages (as claimed), so a turn whose claim lapsed can't save over a newer one.
+CREATE FUNCTION tutor.append_history(chat uuid, uid uuid, expected_len int, messages jsonb) RETURNS boolean
+LANGUAGE sql SECURITY DEFINER SET search_path = tutor, extensions, public, pg_temp AS $$
+  WITH saved AS (
+    UPDATE chats c SET history = c.history || messages, updated_at = now(), busy_until = NULL
+    WHERE c.id = chat AND c.user_id = uid AND jsonb_array_length(c.history) = expected_len
+    RETURNING 1
+  )
+  SELECT count(*) = 1 FROM saved
+$$;
+
+-- Today's (UTC) site-wide turn count after adding delta (1 counts a turn, -1 gives it back). Any other step is
+-- refused, so a leaked token can't switch the cap off or lock the site out in one call.
+-- ponytail: a turn that spans midnight UTC takes its count back from the new day; pass the day if that matters.
+CREATE FUNCTION tutor.bump_turns(delta int) RETURNS int
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = tutor, extensions, public, pg_temp AS $$
+DECLARE n int;
+BEGIN
+  IF delta IS NULL OR delta NOT IN (1, -1) THEN
+    RAISE EXCEPTION 'bump_turns: delta must be 1 or -1, not %', delta;
+  END IF;
+  INSERT INTO usage AS u (day, turns) VALUES ((now() AT TIME ZONE 'utc')::date, greatest(delta, 0))
+  ON CONFLICT (day) DO UPDATE SET turns = u.turns + delta
+  RETURNING u.turns INTO n;
+  RETURN n;
+END $$;
+
+-- Least privilege: Postgres grants EXECUTE to PUBLIC by default, and the browser's roles (anon, authenticated) can
+-- reach schema tutor; a SECURITY DEFINER function they could call would read anyone's chats. Only tutor_agent (the
+-- server's JWT role, switched to by PostgREST's `authenticator`) may execute them.
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'tutor_agent') THEN CREATE ROLE tutor_agent NOLOGIN; END IF;
+  IF EXISTS (SELECT FROM pg_roles WHERE rolname = 'authenticator') THEN GRANT tutor_agent TO authenticator; END IF;
+END $$;
+GRANT USAGE ON SCHEMA tutor TO tutor_agent;
+-- Every function in the schema, so one made by hand (say in the SQL editor) loses it at the next migrate.
+-- ponytail: until then it has PUBLIC's EXECUTE. Postgres can't revoke that default for one schema (per-schema
+-- default privileges only add), only database-wide for the creating role, which would reach other agents' functions.
+REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA tutor FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION tutor.catalog, tutor.search_candidates, tutor.mastery, tutor.quiz_material,
+  tutor.section_ref, tutor.record_attempt, tutor.claim_chat, tutor.release_chat, tutor.append_history,
+  tutor.bump_turns TO tutor_agent;

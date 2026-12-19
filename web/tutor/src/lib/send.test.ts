@@ -73,9 +73,26 @@ describe('sendMessage', () => {
     expect(invoke.mock.calls.map((c) => (c as unknown[])[0])).toEqual(['tutor-turn', 'tutor-wake'])
   })
 
-  it.each([502, 504])('%i (the turn may have run) → error, no wake, no resend', async (status) => {
+  it.each([500, 502, 504])('%i (the turn may have run) → error, no wake, no resend', async (status) => {
     const error = "the tutor didn't answer in time; check the chat before resending"
     const { sb, invoke } = fakeSb([{ status, error }])
+    await expect(sendMessage(base, { sb })).rejects.toThrow(error)
+    expect(invoke).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    [400, 'bad request: invalid text'],
+    [404, 'no such chat'],
+    [409, 'this chat is still answering; try again in a moment'],
+  ])('the agent\'s %i → throws its line, no wake, no resend', async (status, error) => {
+    const { sb, invoke } = fakeSb([{ status, error }])
+    await expect(sendMessage(base, { sb })).rejects.toThrow(error)
+    expect(invoke).toHaveBeenCalledTimes(1)
+  })
+
+  it('429 daily limit → throws its line, no wake, no resend', async () => {
+    const error = "the tutor has reached today's limit for everyone; it resets at midnight UTC"
+    const { sb, invoke } = fakeSb([{ status: 429, error }])
     await expect(sendMessage(base, { sb })).rejects.toThrow(error)
     expect(invoke).toHaveBeenCalledTimes(1)
   })
@@ -98,6 +115,26 @@ describe('sendMessage', () => {
 })
 
 describe('sendMessage errors', () => {
+  const failWith = (context: unknown) => ({
+    functions: { invoke: vi.fn(async () => ({ data: null, error: new FunctionsHttpError(context) })) },
+  }) as unknown as SupabaseClient
+
+  it("shows the platform's own {message} when there is no {error} (e.g. a function timeout)", async () => {
+    const res = new Response(JSON.stringify({ code: 'WORKER_LIMIT', message: 'Function exceeded its time limit' }),
+      { status: 546 })
+    await expect(sendMessage(base, { sb: failWith(res) })).rejects.toThrow(/^Function exceeded its time limit$/)
+  })
+
+  it('a non-JSON error body → a line with the status, never the generic supabase-js text', async () => {
+    const res = new Response('<html>upstream timeout</html>', { status: 504 })
+    await expect(sendMessage(base, { sb: failWith(res) })).rejects.toThrow(/^the tutor's server answered HTTP 504$/)
+  })
+
+  it('reads {error} from a response object that is not this realm\'s Response', async () => {
+    const context = { status: 500, text: async () => JSON.stringify({ error: 'the tutor is misconfigured' }) }
+    await expect(sendMessage(base, { sb: failWith(context) })).rejects.toThrow(/^the tutor is misconfigured$/)
+  })
+
   it('a failed first send keeps the created chat id on the error', async () => {
     const { sb } = fakeSb([{ status: 500, error: 'boom' }])
     await expect(sendMessage({ ...base, chatId: null }, { sb })).rejects.toMatchObject({ message: 'boom', chatId: 'new-chat' })

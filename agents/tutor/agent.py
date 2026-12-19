@@ -1,6 +1,7 @@
 """The study agent: answers from one project's sources with citations, quizzes one question at a time and records
 grades."""
 
+import asyncio
 import random
 import re
 import uuid
@@ -8,13 +9,13 @@ from dataclasses import dataclass
 from functools import cache
 from typing import Literal
 
-import psycopg
 from pydantic_ai import Agent, ModelRetry, RunContext
 from pydantic_ai.capabilities import ProcessHistory
 from pydantic_ai.messages import ModelMessage, ModelRequest, SystemPromptPart, UserPromptPart
 
 from agents.tutor import ingest
-from agents.tutor.db import CHAT_MODEL, Hit, pick_section, record_attempt, search
+from agents.tutor.db import CHAT_MODEL, choose_section
+from agents.tutor.store import Catalog, Hit, Store
 from agents.tutor.ingest import SEP
 
 QUIZ_PASSAGES = 6
@@ -44,7 +45,7 @@ with the same scope.
 
 @dataclass
 class Deps:
-    conn: psycopg.Connection
+    store: Store  # store.local(conn), or store.rest(...) on the deployed server: the same functions either way
     rng: random.Random
     project_id: uuid.UUID
     user_id: uuid.UUID
@@ -70,49 +71,42 @@ def _resolve_chapter(chapters: list[str], name: str) -> list[str]:
             or [c for c in chapters if s in c.lower()])
 
 
-def _chapters(conn: psycopg.Connection, project_id: uuid.UUID, source_id: uuid.UUID | None = None) -> list[str]:
-    return [r[0] for r in conn.execute(
-        "SELECT DISTINCT chapter FROM chunks c JOIN sources s ON s.id = c.source_id "
-        "WHERE s.project_id = %s AND (%s::uuid IS NULL OR c.source_id = %s) ORDER BY 1",
-        (project_id, source_id, source_id))]
-
-
-def _sources(conn: psycopg.Connection, project_id: uuid.UUID) -> dict[str, uuid.UUID]:
-    return dict(conn.execute("SELECT name, id FROM sources WHERE project_id = %s ORDER BY name", (project_id,)))
-
-
 async def search_sources(ctx: RunContext[Deps], query: str, source: str | None = None,
                          chapter: str | None = None) -> str:
     """Search the project's sources for passages about `query`, optionally only one source and one chapter."""
-    conn, pid = ctx.deps.conn, ctx.deps.project_id
+    store, pid = ctx.deps.store, ctx.deps.project_id
     sid = None
+    # Off the event loop: a store call blocks (up to the REST timeout) and would stall every other turn.
+    catalog = await asyncio.to_thread(store.catalog, pid) if source or chapter else None
     if source:
-        sources = _sources(conn, pid)
+        sources = catalog.sources
         sid = next((i for name, i in sources.items() if name.lower() == source.lower()), None)
         if sid is None:
             return f"No source named {source!r}. Choose one of:\n" + "\n".join(sources)
     prefix = None
     if chapter:
-        chapters = _chapters(conn, pid, sid)
+        chapters = catalog.chapters(sid)
         matches = _resolve_chapter(chapters, chapter)
         if len(matches) != 1:
             listed = "\n".join(matches or chapters)
             return f"Chapter {chapter!r} matches {'several' if matches else 'no'} chapters. Choose one of:\n{listed}"
         prefix = f"{matches[0]}{SEP.rstrip()}"  # "1. X ›" so "1." can't match "10."
-    hits = search(conn, pid, query, await ingest.embed_query(query), source_id=sid, section_prefix=prefix)
+    vec = await ingest.embed_query(query)
+    hits = await asyncio.to_thread(store.search, pid, query, vec, source_id=sid, section_prefix=prefix)
     if not hits:
         return "No passages found."
     return "\n\n".join(_format(h) for h in hits)
 
 
-def _quiz_scope(conn: psycopg.Connection, project_id: uuid.UUID, scope: str | None) -> tuple[str | None, str | None]:
+def _quiz_scope(store: Store, project_id: uuid.UUID, scope: str | None) -> tuple[str | None, str | None]:
     """pick_section's (scope, chapter): a source name becomes scope "source ›"; a scope naming exactly one chapter
     becomes that chapter, matched as a whole path segment so "1. X" can't match "11. X"; else the scope as given."""
     if not scope:
         return None, None
-    if scope.lower() in {s.lower() for s in _sources(conn, project_id)}:
+    catalog: Catalog = store.catalog(project_id)
+    if scope.lower() in {s.lower() for s in catalog.sources}:
         return f"{scope}{SEP.rstrip()}", None
-    if len(matches := _resolve_chapter(_chapters(conn, project_id), scope)) == 1:
+    if len(matches := _resolve_chapter(catalog.chapters(), scope)) == 1:
         return None, matches[0]
     return scope, None
 
@@ -120,29 +114,19 @@ def _quiz_scope(conn: psycopg.Connection, project_id: uuid.UUID, scope: str | No
 def start_quiz(ctx: RunContext[Deps], scope: str | None = None) -> str:
     """Pick the next section to quiz (weak and unseen first), within `scope` (a source, chapter or section) if given,
     and return its passages."""
-    conn, pid = ctx.deps.conn, ctx.deps.project_id
-    section_scope, chapter = _quiz_scope(conn, pid, scope)
-    section = pick_section(conn, pid, ctx.deps.user_id, section_scope, ctx.deps.rng, chapter=chapter)
+    store, pid = ctx.deps.store, ctx.deps.project_id
+    section_scope, chapter = _quiz_scope(store, pid, scope)
+    section = choose_section(store.mastery(pid, ctx.deps.user_id), section_scope, ctx.deps.rng, chapter=chapter)
     if section is None:
         return f"no section matches {scope}"
-    key = (section.source_id, section.section_key)
-    rows = conn.execute(
-        "SELECT node_path, section_path, page_start, page_end, text, url FROM chunks "
-        "WHERE source_id = %s AND section_key = %s ORDER BY ord",
-        key,
-    ).fetchall()
+    rows, recent = store.quiz_material(section.source_id, section.section_key, ctx.deps.user_id, RECENT_QUESTIONS)
     hits = [Hit(node_path, path, start, end, text, section.source, url) for node_path, path, start, end, text, url in rows]
     # Rows come in ingest (reading) order; a sorted sample keeps that order while varying passages across quizzes.
     picked = sorted(ctx.deps.rng.sample(range(len(hits)), min(QUIZ_PASSAGES, len(hits))))
     out = (f"Source: {section.source}\nSection: {section.section_path}\n\n"
            + "\n\n".join(_format(hits[i]) for i in picked))
-    recent = conn.execute(
-        "SELECT question FROM attempts WHERE user_id = %s AND source_id = %s AND section_key = %s "
-        "ORDER BY asked_at DESC LIMIT %s",
-        (ctx.deps.user_id, *key, RECENT_QUESTIONS),
-    ).fetchall()
     if recent:
-        out += "\n\nRecently asked (don't repeat):\n" + "\n".join(f"- {q}" for (q,) in recent)
+        out += "\n\nRecently asked (don't repeat):\n" + "\n".join(f"- {q}" for q in recent)
     return out
 
 
@@ -150,17 +134,12 @@ def record_grade(ctx: RunContext[Deps], source: str, section: str, question: str
                  score: Literal[0, 1, 2], feedback: str) -> str:
     """Save the grade for the user's answer; `source` and `section` are exactly the Source and Section start_quiz
     printed."""
-    conn = ctx.deps.conn
-    # ponytail: two pages with the same title in one source share a section path; LIMIT 1 picks one of them.
-    row = conn.execute(
-        "SELECT c.source_id, c.section_key FROM chunks c JOIN sources s ON s.id = c.source_id "
-        "WHERE s.project_id = %s AND lower(s.name) = lower(%s) AND c.section_path = %s ORDER BY c.ord LIMIT 1",
-        (ctx.deps.project_id, source, section),
-    ).fetchone()
+    store = ctx.deps.store
+    row = store.section_ref(ctx.deps.project_id, source, section)
     if row is None:
         raise ModelRetry(f"Unknown section {section!r} in source {source!r}: use the exact Source and Section "
                          "start_quiz printed.")
-    record_attempt(conn, ctx.deps.user_id, ctx.deps.chat_id, *row, section, question, user_answer, score, feedback)
+    store.record_attempt(ctx.deps.user_id, ctx.deps.chat_id, *row, section, question, user_answer, score, feedback)
     return "Recorded."
 
 

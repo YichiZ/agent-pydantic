@@ -1,22 +1,29 @@
 import asyncio
 import contextvars
+import os
 import threading
+import time
 import uuid
+
+import httpx
 
 import psycopg
 import pytest
 from fastapi.testclient import TestClient
 from pydantic_ai import models
 from pydantic_ai.exceptions import ModelHTTPError
-from pydantic_ai.messages import ModelResponse, TextPart, ToolCallPart, ToolReturnPart, UserPromptPart
+from pydantic_ai.messages import ModelRequest, ModelResponse, TextPart, ToolCallPart, ToolReturnPart, UserPromptPart
 from pydantic_ai.models.function import FunctionModel
 
 from agents.tutor import db
+from agents.tutor import store as stores
+from agents.tutor.agent_token import agent_token
 from agents.tutor.agent import study_agent
 from agents.tutor.server import app
-from agents.tutor.tests.conftest import TEST_URL, user
+from agents.tutor.tests.conftest import JWT_SECRET, REST_URL, TEST_URL, source_id, user
 from agents.tutor.tests.test_agent import add
 from agents.tutor.tests.test_chats import new_chat
+from agents.tutor.tests.test_db import FUNCTIONS
 
 SECRET = "s3cret"
 OK = {"X-Tutor-Secret": SECRET}
@@ -31,10 +38,59 @@ async def echo(messages, _info):
     return ModelResponse(parts=[TextPart(f"re: {last_prompt(messages)}")])
 
 
+@pytest.fixture(scope="module")
+def rest_url():
+    """PostgREST on the local test database (docker-compose.yml's `rest`), the same REST API Supabase serves."""
+    try:
+        httpx.get(f"{REST_URL}/", timeout=2)
+    except httpx.TransportError:
+        pytest.skip("needs PostgREST: docker compose -f agents/tutor/docker-compose.yml up -d")
+    return REST_URL
+
+
+STEADY_S = 0.3  # PostgREST can finish an earlier, mid-reset reload after ours; wait it out
+
+
+def wait_for_functions(conn, url: str, token: str) -> None:
+    """The schema was just recreated: mark it, have PostgREST reload its cache, and wait until the cache it serves
+    has had the mark and every function for STEADY_S. A cache loaded mid-reset lacks the mark."""
+    mark = str(uuid.uuid4())
+    conn.execute(f"COMMENT ON SCHEMA tutor IS '{mark}'")
+    conn.execute("NOTIFY pgrst, 'reload schema'")
+    headers = {"Authorization": f"Bearer {token}", "Accept-Profile": "tutor"}
+    wanted = {f"/rpc/{fn}" for fn in FUNCTIONS}
+    deadline, ready_at = time.monotonic() + 10, None
+    while (now := time.monotonic()) < deadline:
+        api = httpx.get(f"{url}/", headers=headers).json()  # OpenAPI: info.title is the schema comment
+        if api.get("info", {}).get("title") == mark and wanted <= set(api.get("paths", {})):
+            ready_at = ready_at or now
+            if now - ready_at >= STEADY_S:
+                return
+        else:
+            ready_at = None
+        time.sleep(0.05)
+    pytest.fail(f"PostgREST never served the reloaded schema: {api.get('info')}")
+
+
+@pytest.fixture(params=["local", "rest"])
+def store_kind(request):
+    return request.param
+
+
 @pytest.fixture
-def client(conn, monkeypatch):
+def client(conn, monkeypatch, store_kind, request):
     monkeypatch.setenv("TUTOR_SECRET", SECRET)
     monkeypatch.setattr(db, "DATABASE_URL", TEST_URL)
+    if store_kind == "rest":  # the deployed path: every read and write is an RPC as tutor_agent
+        url, token = request.getfixturevalue("rest_url"), agent_token(JWT_SECRET)
+        wait_for_functions(conn, url, token)
+        monkeypatch.setattr(stores, "REST_PATH", "")  # bare PostgREST; Supabase mounts it at /rest/v1
+        monkeypatch.setenv("SUPABASE_URL", url)
+        monkeypatch.setenv("SUPABASE_ANON_KEY", "anon-key")
+        monkeypatch.setenv("TUTOR_AGENT_TOKEN", token)
+        monkeypatch.setattr(db, "DATABASE_URL", None)  # any direct connection would fail
+    else:
+        monkeypatch.delenv("TUTOR_AGENT_TOKEN", raising=False)
     monkeypatch.setattr(models, "ALLOW_MODEL_REQUESTS", False)  # a missed override fails, never calls out
     with TestClient(app) as c:
         yield c
@@ -88,10 +144,15 @@ def test_turn_appends_history_and_returns_reply(client, conn):
     assert conn.execute("SELECT updated_at FROM chats WHERE id = %s", (chat,)).fetchone()[0] > before
 
 
-def test_concurrent_turns_serialize(client, conn):
+def test_concurrent_turns_one_wins_the_other_is_busy(client, conn):
     chat = new_chat(conn, uid := user(conn))
-    codes = []
-    with study_agent().override(model=FunctionModel(echo)):
+    codes, model_calls = [], []
+
+    async def counted(messages, info):
+        model_calls.append(1)
+        return await echo(messages, info)
+
+    with study_agent().override(model=FunctionModel(counted)):
         post = lambda q: codes.append(turn(client, uid, chat, q).status_code)  # noqa: E731
         # each thread carries the override, which lives in a context variable
         threads = [threading.Thread(target=contextvars.copy_context().run, args=(post, q)) for q in ("Q1", "Q2")]
@@ -99,11 +160,20 @@ def test_concurrent_turns_serialize(client, conn):
             t.start()
         for t in threads:
             t.join()
-    assert codes == [200, 200]
+    assert sorted(codes) == [200, 409]
     rows = chat_rows(conn, chat)
-    assert [r for r, _ in rows] == ["user", "assistant", "user", "assistant"]
-    assert {rows[0][1], rows[2][1]} == {"Q1", "Q2"}
-    assert rows[1][1] == f"re: {rows[0][1]}" and rows[3][1] == f"re: {rows[2][1]}"
+    assert [r for r, _ in rows] == ["user", "assistant"] and rows[1][1] == f"re: {rows[0][1]}"
+    assert len(model_calls) == 1  # the busy turn was refused before the model ran
+    assert turns_today(conn) == 1  # and wasn't counted
+
+
+def saved_elsewhere(conn, chat, uid):
+    """A model that, mid-turn, lets another turn on the same chat save first."""
+    async def model(messages, _info):
+        db.append_history(conn, chat, uid, 0, [ModelRequest(parts=[UserPromptPart("other")]),
+                                               ModelResponse(parts=[TextPart("re: other")])])
+        return ModelResponse(parts=[TextPart(f"re: {last_prompt(messages)}")])
+    return FunctionModel(model)
 
 
 def test_model_error_leaves_history(client, conn):
@@ -119,6 +189,33 @@ def test_model_error_leaves_history(client, conn):
     assert r.status_code == 502
     assert r.json() == {"error": "that turn failed; ask again"}  # fixed: no exception text to the browser
     assert chat_rows(conn, chat) == [("user", "Q1"), ("assistant", "re: Q1")]
+    with study_agent().override(model=FunctionModel(echo)):  # the failed turn let go of the chat
+        assert turn(client, uid, chat, "Q3").status_code == 200
+
+
+def busy_until(conn, chat):
+    return conn.execute("SELECT busy_until FROM chats WHERE id = %s", (chat,)).fetchone()[0]
+
+
+def test_busy_chat_is_refused_before_the_model_and_not_counted(client, conn):
+    chat = new_chat(conn, uid := user(conn))
+    conn.execute("UPDATE chats SET busy_until = now() + interval '1 minute' WHERE id = %s", (chat,))
+
+    def never(_messages, _info):
+        pytest.fail("the model must not run for a busy chat")
+
+    with study_agent().override(model=FunctionModel(never)):
+        r = turn(client, uid, chat, "Q1")
+    assert r.status_code == 409 and r.json() == {"error": "this chat is still answering; try again in a moment"}
+    assert turns_today(conn) == 0
+
+
+def test_expired_claim_is_reclaimable_and_a_saved_turn_lets_go(client, conn):
+    chat = new_chat(conn, uid := user(conn))
+    conn.execute("UPDATE chats SET busy_until = now() - interval '1 second' WHERE id = %s", (chat,))  # crashed server
+    with study_agent().override(model=FunctionModel(echo)):
+        assert turn(client, uid, chat, "Q1").status_code == 200
+    assert busy_until(conn, chat) is None
 
 
 def test_quiz_attempt_gets_user_and_chat(client, conn):
@@ -137,8 +234,17 @@ def test_quiz_attempt_gets_user_and_chat(client, conn):
     assert conn.execute("SELECT user_id, chat_id FROM attempts").fetchall() == [(uid, chat)]
 
 
-def test_db_unreachable_hides_connection_details(client, conn, monkeypatch):
+def test_db_unreachable_hides_connection_details(client, conn, monkeypatch, store_kind):
     chat = new_chat(conn, uid := user(conn))
+    if store_kind == "rest":
+        real = os.environ["SUPABASE_URL"]
+        monkeypatch.setenv("SUPABASE_URL", "http://127.0.0.1:1")
+        assert turn(client, uid, chat, "Q1").json() == {"error": "the tutor can't reach its database; try again"}
+        monkeypatch.setenv("SUPABASE_URL", real)
+        monkeypatch.setenv("TUTOR_AGENT_TOKEN", agent_token("not-the-jwt-secret"))  # PostgREST says 401
+        r = turn(client, uid, chat, "Q1")
+        assert r.status_code == 502 and r.json() == {"error": "the tutor can't reach its database; try again"}
+        return
     monkeypatch.setattr(db, "DATABASE_URL", "postgresql://secretuser:pw@127.0.0.1:1/nope")
     r = turn(client, uid, chat, "Q1")
     assert r.status_code == 502 and r.json() == {"error": "the tutor can't reach its database; try again"}
@@ -146,17 +252,20 @@ def test_db_unreachable_hides_connection_details(client, conn, monkeypatch):
     assert turn(client, uid, chat, "Q1").json() == {"error": "the tutor can't reach its database; try again"}
 
 
-def test_bad_request_is_one_line_error(client, conn):
-    r = turn(client, user(conn), uuid.uuid4(), "")
-    assert r.status_code == 422 and r.json() == {"error": "bad request: invalid text"}
+def test_bad_request_is_400_with_one_line_error(client, conn):
+    # the Edge Function forwards the browser's body unchecked, so this is the only validation
+    for text in ("", "  \n "):
+        r = turn(client, user(conn), uuid.uuid4(), text)
+        assert r.status_code == 400 and r.json() == {"error": "bad request: invalid text"}
     r = client.post("/turn", json={"user_id": "not-a-uuid-SECRETINPUT", "text": "x" * 4001}, headers=OK)
-    assert r.status_code == 422 and r.json() == {"error": "bad request: invalid chat_id, text, user_id"}
+    assert r.status_code == 400 and r.json() == {"error": "bad request: invalid chat_id, text, user_id"}
+    for body in ({"user_id": str(user(conn)), "chat_id": "", "text": "hi"}, {"user_id": str(user(conn))}):
+        r = client.post("/turn", json=body, headers=OK)
+        assert r.status_code == 400 and r.json()["error"].startswith("bad request: invalid chat_id")
 
 
 def test_long_chat_keeps_full_history(client, conn):
     # the agent trims what the model sees to KEEP_MESSAGES; the saved history must stay whole
-    from pydantic_ai.messages import ModelRequest
-
     chat = new_chat(conn, uid := user(conn))
     old = [m for i in range(20) for m in (ModelRequest(parts=[UserPromptPart(f"old{i}")]),
                                           ModelResponse(parts=[TextPart(f"re: old{i}")]))]
@@ -203,14 +312,116 @@ def test_turn_over_time_limit_is_504_and_saves_nothing(client, conn, monkeypatch
     assert chat_rows(conn, chat) == []
 
 
-def test_busy_chat_fails_fast_with_409(client, conn, monkeypatch):
+def test_turn_and_its_data_calls_end_before_the_edge_gives_up():
+    # Edge Function wall clock ~150 s; the turn, then claim, count, save and release at up to 10 s each
+    from agents.tutor import server
+
+    assert server.TURN_TIMEOUT_S == 100
+    assert server.TURN_TIMEOUT_S + 4 * stores.TIMEOUT_S < 150
+
+
+def test_chat_saved_mid_turn_is_409_and_keeps_the_other_turn(client, conn):
+    chat = new_chat(conn, uid := user(conn))
+    with study_agent().override(model=saved_elsewhere(conn, chat, uid)):
+        r = turn(client, uid, chat, "Q1")
+    assert r.status_code == 409 and r.json() == {"error": "this chat is still answering; try again in a moment"}
+    assert chat_rows(conn, chat) == [("user", "other"), ("assistant", "re: other")]
+
+
+def turns_today(conn) -> int:
+    row = conn.execute("SELECT turns FROM usage WHERE day = (now() AT TIME ZONE 'utc')::date").fetchone()
+    return row[0] if row else 0
+
+
+def test_daily_limit_is_shared_by_everyone(client, conn, monkeypatch):
+    from agents.tutor import server
+
+    monkeypatch.setattr(server, "DAILY_LIMIT", 2)
+    a, b = user(conn, "a@test"), user(conn, "b@test")
+    chat_a, chat_b = new_chat(conn, a), new_chat(conn, b)
+    with study_agent().override(model=FunctionModel(echo)):
+        assert turn(client, a, chat_a, "Q1").status_code == 200
+        assert turn(client, b, chat_b, "Q1").status_code == 200
+        r = turn(client, b, chat_b, "Q2")
+    assert r.status_code == 429 and r.json() == {"error": server.LIMIT_REACHED}
+    assert chat_rows(conn, chat_b) == [("user", "Q1"), ("assistant", "re: Q1")]
+    assert turns_today(conn) == 2  # the refused turn doesn't count
+
+
+def test_new_day_starts_at_zero(client, conn, monkeypatch):
+    from agents.tutor import server
+
+    monkeypatch.setattr(server, "DAILY_LIMIT", 1)
+    conn.execute("INSERT INTO usage (day, turns) VALUES ((now() AT TIME ZONE 'utc')::date - 1, 1)")
+    chat = new_chat(conn, uid := user(conn))
+    with study_agent().override(model=FunctionModel(echo)):
+        assert turn(client, uid, chat, "Q1").status_code == 200
+    assert turns_today(conn) == 1
+
+
+def test_turns_that_reached_the_model_stay_counted(client, conn, monkeypatch):
+    # the model bills for them, so a failure after it started can't be used to dodge the daily cap
     from agents.tutor import server
 
     chat = new_chat(conn, uid := user(conn))
-    monkeypatch.setattr(server, "LOCK_TIMEOUT", "100ms")
-    with conn.transaction():  # another turn holds the chat's row lock
-        conn.execute("SELECT 1 FROM chats WHERE id = %s FOR UPDATE", (chat,))
-        with study_agent().override(model=FunctionModel(echo)):
-            r = turn(client, uid, chat, "Q1")
-    assert r.status_code == 409 and r.json() == {"error": "this chat is still answering; try again in a moment"}
-    assert chat_rows(conn, chat) == []
+
+    def broken(_messages, _info):
+        raise RuntimeError("model down")
+
+    with study_agent().override(model=FunctionModel(broken)):
+        assert turn(client, uid, chat, "Q1").status_code == 502
+    monkeypatch.setattr(server, "TURN_TIMEOUT_S", 0.05)
+    with study_agent().override(model=FunctionModel(echo)):
+        assert turn(client, uid, chat, "Q1").status_code == 504
+    monkeypatch.setattr(server, "TURN_TIMEOUT_S", 100)
+    with study_agent().override(model=saved_elsewhere(conn, chat, uid)):
+        assert turn(client, uid, chat, "Q1").status_code == 409
+    assert turns_today(conn) == 3
+    assert busy_until(conn, chat) is None  # every failure let go of the chat
+
+
+def test_failures_before_the_model_dont_count(client, conn, monkeypatch):
+    from agents.tutor import server
+
+    chat = new_chat(conn, uid := user(conn))
+    with study_agent().override(model=FunctionModel(echo)):
+        assert turn(client, uid, uuid.uuid4(), "Q1").status_code == 404
+        monkeypatch.setattr(server, "DAILY_LIMIT", 0)
+        assert turn(client, uid, chat, "Q1").status_code == 429
+    assert turns_today(conn) == 0
+    assert busy_until(conn, chat) is None
+
+
+def test_tools_read_through_the_store(client, conn, monkeypatch):
+    from agents.tutor import ingest
+    from agents.tutor.tests.test_agent import fake_embed
+
+    monkeypatch.setattr(ingest, "embed_query", fake_embed)
+    add(conn, "1. Intro › Gears", "Invented gears passage.", 1)
+    add(conn, "10. Later › Cogs", "Invented cogs passage.", 9)
+    chat = new_chat(conn, uid := user(conn))
+    db.record_attempt(conn, uid, None, source_id(conn), "1. Intro › Gears", "1. Intro › Gears", "Old q?", "a", 1, "f")
+
+    def model(messages, _info):
+        returns = [str(p.content) for m in messages for p in m.parts if isinstance(p, ToolReturnPart)]
+        if returns:
+            return ModelResponse(parts=[TextPart("\n---\n".join(returns))])
+        return ModelResponse(parts=[ToolCallPart("search_sources", {"query": "gears", "source": "book", "chapter": "1"}),
+                                    ToolCallPart("start_quiz", {"scope": "1"})])
+
+    with study_agent().override(model=FunctionModel(model)):
+        reply = turn(client, uid, chat, "Q1").json()["reply"]
+    searched, quiz = reply.split("\n---\n")
+    assert searched == "[Book › 1. Intro › Gears, p. 1]\nInvented gears passage."
+    assert quiz.startswith("Source: Book\nSection: 1. Intro › Gears\n\n[Book › 1. Intro › Gears, p. 1]")
+    assert quiz.endswith("Recently asked (don't repeat):\n- Old q?")
+
+
+def test_rest_api_refuses_the_browser_roles(rest_url, conn):
+    # through the REST API itself: no token (anon) or a signed-in user's token can't call the agent's functions
+    wait_for_functions(conn, rest_url, agent_token(JWT_SECRET))
+    profile = {"Content-Profile": "tutor", "Accept-Profile": "tutor"}
+    for headers in ({}, {"Authorization": f"Bearer {agent_token(JWT_SECRET, role='authenticated')}"}):
+        r = httpx.post(f"{rest_url}/rpc/bump_turns", json={"delta": 1}, headers={**profile, **headers})
+        assert r.status_code in (401, 403), r.text
+    assert turns_today(conn) == 0

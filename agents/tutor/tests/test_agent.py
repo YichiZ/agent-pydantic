@@ -43,7 +43,7 @@ def call_tool(conn, tool: str, args: dict) -> str:
 
 def deps(conn, seed: int = 0) -> Deps:
     source_id(conn)  # the Test project exists even before any chunk
-    return Deps(conn, random.Random(seed), db.project_id(conn, "Test"), new_user(conn))
+    return Deps(db.local(conn), random.Random(seed), db.project_id(conn, "Test"), new_user(conn))
 
 
 async def fake_embed(_text: str) -> list[float]:
@@ -263,6 +263,38 @@ def test_keep_recent_keeps_all_without_a_safe_start():
 def test_record_grade_files_user_and_chat(conn):
     add(conn, "A › A1", "Invented filler about widgets.", 3)
     a = new_user(conn, "a@test")
-    d = Deps(conn, random.Random(0), db.project_id(conn, "Test"), user_id=a, chat_id=None)
+    d = Deps(db.local(conn), random.Random(0), db.project_id(conn, "Test"), user_id=a, chat_id=None)
     record_grade(SimpleNamespace(deps=d), "Book", "A › A1", "Why?", "Because.", 1, "Partly right.")
     assert conn.execute("SELECT user_id, chat_id FROM attempts").fetchall() == [(a, None)]
+
+
+def test_search_sources_keeps_store_calls_off_the_event_loop(conn, monkeypatch):
+    # a blocking REST call on the loop would stall every other turn and /health
+    import asyncio
+
+    monkeypatch.setattr(ingest, "embed_query", fake_embed)
+    add(conn, "1. Intro › One", "Gears in chapter one.", 1)
+    real, on_loop = deps(conn), []
+
+    class Spy:
+        def __getattr__(self, name):
+            def call(*args, **kwargs):
+                try:
+                    asyncio.get_running_loop()
+                    on_loop.append(name)
+                except RuntimeError:
+                    pass
+                return getattr(real.store, name)(*args, **kwargs)
+            return call
+
+    d = Deps(Spy(), real.rng, real.project_id, real.user_id)
+
+    def model(messages, _info):
+        if any(isinstance(p, ToolReturnPart) for m in messages for p in m.parts):
+            return ModelResponse(parts=[TextPart("done")])
+        return ModelResponse(parts=[ToolCallPart("search_sources", {"query": "gears", "source": "Book",
+                                                                    "chapter": "1"})])
+
+    with study_agent().override(model=FunctionModel(model)):
+        study_agent().run_sync("go", deps=d)
+    assert on_loop == []

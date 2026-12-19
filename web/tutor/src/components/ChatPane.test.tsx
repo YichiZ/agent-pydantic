@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SupabaseClient } from '@supabase/supabase-js'
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { listMessages, type Message } from '@/lib/chats'
 import { SendError, sendMessage } from '@/lib/send'
 import { ChatPane } from './ChatPane'
@@ -106,6 +106,43 @@ describe('ChatPane first send of a new chat', () => {
     await act(async () => {})
     expect(screen.getByRole('alert').textContent).toMatch(/didn't answer: model failed/)
     expect(box().value).toBe('first question')
+  })
+})
+
+describe('ChatPane failed first send, wired like App', () => {
+  function Host() {
+    const [chatId, setChatId] = useState<string | null>(null)
+    return <ChatPane {...props} chatId={chatId} onChatCreated={setChatId} />
+  }
+
+  it('keeps the unsent question on screen so it can be resent', async () => {
+    vi.mocked(listMessages).mockResolvedValue([])
+    vi.mocked(sendMessage).mockRejectedValue(new SendError('the tutor is misconfigured', 'N'))
+    render(<Host />)
+    typeAndSend('my first question')
+    await act(async () => {})
+    await act(async () => {})
+    expect(box().value).toBe('my first question')
+    expect(box().disabled).toBe(false)
+    expect(screen.getByRole('alert').textContent).toMatch(/the tutor is misconfigured/)
+    // and in the conversation, marked unanswered, instead of "No messages yet."
+    expect(screen.queryByText('No messages yet.')).toBeNull()
+    expect(screen.getAllByText('my first question').some((el) => el.tagName !== 'TEXTAREA')).toBe(true)
+    expect(screen.getByText(/Not answered/)).toBeTruthy()
+  })
+
+  it('the unanswered bubble goes away when the question is sent again', async () => {
+    vi.mocked(listMessages).mockResolvedValue([])
+    vi.mocked(sendMessage).mockRejectedValueOnce(new SendError('boom', 'N'))
+    render(<Host />)
+    typeAndSend('my first question')
+    await act(async () => {})
+    await act(async () => {})
+    const again = deferred<{ chatId: string; reply: string }>()
+    vi.mocked(sendMessage).mockReturnValueOnce(again.promise)
+    fireEvent.keyDown(box(), { key: 'Enter' })
+    expect(screen.queryByText(/Not answered/)).toBeNull()
+    expect(screen.getByText('Thinking…')).toBeTruthy()
   })
 })
 
