@@ -149,3 +149,19 @@ def test_bad_request_is_one_line_error(client, conn):
     assert r.status_code == 422 and r.json() == {"error": "bad request: invalid text"}
     r = client.post("/turn", json={"user_id": "not-a-uuid-SECRETINPUT", "text": "x" * 4001}, headers=OK)
     assert r.status_code == 422 and r.json() == {"error": "bad request: invalid chat_id, text, user_id"}
+
+
+def test_long_chat_keeps_full_history(client, conn):
+    # the agent trims what the model sees to KEEP_MESSAGES; the saved history must stay whole
+    from pydantic_ai.messages import ModelRequest
+
+    chat = new_chat(conn, uid := user(conn))
+    old = [m for i in range(20) for m in (ModelRequest(parts=[UserPromptPart(f"old{i}")]),
+                                          ModelResponse(parts=[TextPart(f"re: old{i}")]))]
+    db.save_history(conn, chat, old)
+    with study_agent().override(model=FunctionModel(echo)):
+        assert turn(client, uid, chat, "new").json()["reply"] == "re: new"
+    rows = chat_rows(conn, chat)
+    assert len(rows) == 42
+    assert rows[:2] == [("user", "old0"), ("assistant", "re: old0")]
+    assert rows[-2:] == [("user", "new"), ("assistant", "re: new")]

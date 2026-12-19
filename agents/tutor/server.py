@@ -74,7 +74,7 @@ async def turn(body: TurnIn, x_tutor_secret: str = Header("")):
                 return _error(404, "no such chat")
             deps = Deps(conn, random.Random(), chat.project_id, body.user_id, chat.id)
             result = await study_agent().run(body.text, deps=deps, message_history=chat.history)
-            db.save_history(conn, chat.id, result.all_messages())
+            db.save_history(conn, chat.id, [*chat.history, *result.new_messages()])  # all_messages() is trimmed
     except Exception as e:  # the transaction rolled back: history and grades as before the turn
         log.exception("turn failed for chat %s", body.chat_id)
         return _error(502, turn_failed(e))
