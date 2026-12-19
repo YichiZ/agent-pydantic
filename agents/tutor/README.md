@@ -114,6 +114,19 @@ body with `user_id` set from the JWT; the server validates the body (400) and ev
 The server gives the model 100 s per turn; with its data calls (a 10 s timeout per connect, read or write) it answers within the Edge
 Function's ~150 s wall clock, so the browser gets the tutor's own error rather than the platform's.
 
+Pages (`web/tutor/src/lib/route.ts`):
+
+| Path | Page |
+|---|---|
+| `/` | Landing page, with Log in and Sign up at the top right |
+| `/login`, `/signup`, `/forgot-password` | Sign-in pages |
+| `/app` | Dashboard: project picker, chat list, chat |
+
+A signed-in visitor on any page but `/app` is sent to `/app`; a signed-out one on `/app` goes to `/login`; an unknown
+path goes to `/`. A password-reset link shows "Choose a new password" first, whatever the path. To look at the
+signed-out pages without a Supabase project, start the dev server with any placeholder values, e.g.
+`VITE_SUPABASE_URL=http://127.0.0.1:59999 VITE_SUPABASE_ANON_KEY=x npm run dev`.
+
 1. Once, and after upgrades: `uv run --env-file <main checkout>/.env python -m agents tutor migrate` (prints
    `tutor schema migrated`). It adds the transcript view, row security, the browser's grants, the agent's functions
    and role `tutor_agent` (granted to Supabase's `authenticator`); other commands never take those table locks. The
@@ -180,8 +193,13 @@ A CLI on an older checkout breaks the same way.
 3. **Web app on AWS Amplify Hosting.** Create an app from GitHub `YichiZ/agent-pydantic`, branch `main`, tick "My app
    is a monorepo" with root `web/tutor`; the build spec is `amplify.yml` at the repo root (it pins Node 22, which Vite
    needs). Under Advanced settings add `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`; Amplify adds
-   `AMPLIFY_MONOREPO_APP_ROOT` itself. These are read at build time, so redeploy after changing them. Every push to
-   `main` rebuilds the site. No rewrite rule is needed: the app has no page routes, everything is served from `/`.
+   `AMPLIFY_MONOREPO_APP_ROOT` itself. These are read at build time, so redeploy after changing them. Under Rewrites
+   and redirects add the single-page-app rule: source
+   `</^[^.]+$|\.(?!(css|gif|ico|jpg|js|png|txt|svg|woff|woff2|ttf|map|json|webp)$)([^.]+$)/>`, target `/index.html`,
+   type `200 (Rewrite)`. Without it, opening `/login`, `/signup` or `/app` directly (or from an email link) is a 404.
+   Every push to `main` builds and deploys. To check a deploy (after `aws login`):
+   `aws amplify list-jobs --region us-east-1 --app-id <app id> --branch-name main --max-items 3` shows each job's
+   commit and status; `aws amplify list-apps --region us-east-1` finds the app id.
 4. **Supabase Auth.** In Authentication → URL Configuration, set the Site URL to the Amplify origin and add the redirect
    URLs `https://main.<app id>.amplifyapp.com/**` and `http://localhost:5173/**` (local dev). Without them,
    confirmation and reset emails fall back to the default `http://localhost:3000`.

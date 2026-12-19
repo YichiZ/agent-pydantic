@@ -3,6 +3,7 @@ name = "agent-pydantic"
 version = "0.1.0"
 description = "Independent AI agents built with Pydantic AI, one package each under agents/"
 readme = "README.md"
+license = "MIT"
 requires-python = ">=3.13"
 dependencies = [
     "celery[redis]>=5.7.0",

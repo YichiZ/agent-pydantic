@@ -4,7 +4,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { Auth } from './Auth'
 
-afterEach(cleanup)
+window.scrollTo = () => {}  // jsdom doesn't implement it; navigate() calls it
+afterEach(() => { cleanup(); window.history.pushState(null, '', '/') })
 
 function fakeSb() {
   const auth = {
@@ -21,8 +22,8 @@ const type = (label: string, value: string) =>
 describe('Auth', () => {
   it('signs up with a redirect back to the app and asks to confirm when no session comes back', async () => {
     const { auth, sb } = fakeSb()
+    window.history.pushState(null, '', '/signup')
     render(<Auth sb={sb} />)
-    fireEvent.click(screen.getByRole('button', { name: 'Sign up' }))
     type('Email', ' a@b.co ')
     type('Password', 'secret123')
     type('Repeat password', 'secret123')
@@ -37,8 +38,8 @@ describe('Auth', () => {
 
   it('refuses to sign up when the passwords differ', async () => {
     const { auth, sb } = fakeSb()
+    window.history.pushState(null, '', '/signup')
     render(<Auth sb={sb} />)
-    fireEvent.click(screen.getByRole('button', { name: 'Sign up' }))
     type('Email', 'a@b.co')
     type('Password', 'one')
     type('Repeat password', 'two')
@@ -49,8 +50,11 @@ describe('Auth', () => {
 
   it('sends a reset link that comes back to the app', async () => {
     const { auth, sb } = fakeSb()
+    window.history.pushState(null, '', '/login')
     render(<Auth sb={sb} />)
-    fireEvent.click(screen.getByRole('button', { name: 'Forgot your password?' }))
+    fireEvent.click(screen.getByRole('link', { name: 'Forgot your password?' }))
+    expect(window.location.pathname).toBe('/forgot-password')
+    expect(screen.getByRole('heading', { name: 'Reset your password' })).toBeTruthy()
     type('Email', 'a@b.co')
     fireEvent.submit(screen.getByLabelText('Email').closest('form')!)
     expect(await screen.findByText('Check your email for a reset link.')).toBeTruthy()
@@ -65,5 +69,19 @@ describe('Auth', () => {
     type('Password', 'x')
     fireEvent.submit(screen.getByLabelText('Email').closest('form')!)
     expect((await screen.findByRole('alert')).textContent).toBe('Invalid login credentials')
+  })
+
+  it('links between the pages by path: Log in -> Sign up -> Log in', () => {
+    const { sb } = fakeSb()
+    window.history.pushState(null, '', '/login')
+    render(<Auth sb={sb} />)
+    expect(screen.getByRole('heading', { name: 'Log in to Tutor' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('link', { name: 'Sign up' }))
+    expect(window.location.pathname).toBe('/signup')
+    expect(screen.getByRole('heading', { name: 'Create your account' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Create account' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('link', { name: 'Log in' }))
+    expect(window.location.pathname).toBe('/login')
+    expect(screen.getByRole('button', { name: 'Log in' })).toBeTruthy()
   })
 })
