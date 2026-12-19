@@ -29,18 +29,31 @@ describe('chatTitle', () => {
     const text = 'a'.repeat(60)
     expect(chatTitle(text)).toBe(text)
   })
-  it('cuts long text at a word boundary within 60 characters and adds an ellipsis', () => {
+  it('cuts long text at a word boundary so the title with its ellipsis is at most 60 characters', () => {
     const text = 'Why would a retrieval system add a reranker after the first vector search step at all?'
     const title = chatTitle(text)
     expect(title.endsWith('…')).toBe(true)
     const body = title.slice(0, -1)
-    expect(body.length).toBeLessThanOrEqual(60)
+    expect(title.length).toBeLessThanOrEqual(60)
     expect(text.startsWith(body)).toBe(true)
     expect(text[body.length]).toBe(' ')
     expect(body).toBe('Why would a retrieval system add a reranker after the first')
   })
   it('hard-cuts a single long word', () => {
-    expect(chatTitle('x'.repeat(80))).toBe('x'.repeat(60) + '…')
+    expect(chatTitle('x'.repeat(80))).toBe('x'.repeat(59) + '…')
+  })
+  it('drops a 60-character body that would make a 61-character title', () => {
+    // Words end exactly at index 60; keeping them plus "…" would be 61 characters.
+    expect(chatTitle('y'.repeat(30) + ' ' + 'z'.repeat(29) + ' tail')).toBe('y'.repeat(30) + '…')
+  })
+  it('produces titles that renameChat accepts unchanged', async () => {
+    const { client, calls } = fakeClient({ data: null, error: null })
+    for (const text of ['x'.repeat(80), 'word '.repeat(30), 'a'.repeat(59) + ' bcdef']) {
+      const title = chatTitle(text)
+      expect(title.length).toBeLessThanOrEqual(60)
+      await renameChat(client, 'c1', title)
+      expect(calls).toContainEqual(['update', { title }])
+    }
   })
 })
 

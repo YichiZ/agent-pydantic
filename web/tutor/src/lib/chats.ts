@@ -17,13 +17,13 @@ function must<T>({ data, error }: Result<T>): T {
   return data as T
 }
 
-/** First question as a title: whitespace collapsed, cut at a word boundary to 60 characters plus "…". */
+/** First question as a title: whitespace collapsed, cut at a word boundary to at most 60 characters with the "…". */
 export function chatTitle(text: string): string {
   const clean = oneLine(text)
   if (clean.length <= TITLE_MAX) return clean
-  const head = clean.slice(0, TITLE_MAX + 1)
-  const space = head.lastIndexOf(' ')
-  return (space > 0 ? head.slice(0, space) : clean.slice(0, TITLE_MAX)) + '…'
+  // Body ≤ TITLE_MAX - 1 so the title, "…" included, still passes renameChat.
+  const space = clean.slice(0, TITLE_MAX).lastIndexOf(' ')
+  return (space > 0 ? clean.slice(0, space) : clean.slice(0, TITLE_MAX - 1)) + '…'
 }
 
 const tutor = (sb: SupabaseClient) => sb.schema('tutor')
