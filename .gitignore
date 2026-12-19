@@ -46,3 +46,6 @@ agents/revenue/evals/.reports
 # Intake agent: local raw events and the stand-in Gmail inbox
 raw/
 gmail_inbox/
+
+# Book study: the PDF and anything derived from it (never in git)
+agents/book_study/data/

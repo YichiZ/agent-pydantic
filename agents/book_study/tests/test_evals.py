@@ -1,0 +1,31 @@
+from agents.book_study.evals import admits_gap, citations, hit_rank, mrr, p95
+
+
+def test_hit_rank_matches_prefix():
+    paths = ["2. Birds › Flight", "1. Fish › Gills › Water", "1. Fish › Fins"]
+    assert hit_rank(paths, ["1. Fish › Gills"]) == 2
+    assert hit_rank(paths, ["3. Frogs", "2. Birds"]) == 1
+    assert hit_rank(paths, ["3. Frogs"]) is None
+
+
+def test_mrr():
+    assert mrr([1, 2, None, 4]) == (1 + 0.5 + 0.25) / 4
+    assert mrr([]) == 0.0
+
+
+def test_citations_single_page_and_range():
+    text = "Gills pull oxygen [1. Fish › Gills, p. 12]; fins steer [1. Fish › Fins, pp. 14–16]. [not a cite]"
+    assert citations(text) == ["1. Fish › Gills", "1. Fish › Fins"]
+
+
+def test_admits_gap_must_come_before_any_citation():
+    assert admits_gap("The book doesn’t cover this. Outside knowledge: ...")
+    assert admits_gap("The book doesn't cover X, but see [1. Fish › Gills, p. 3].")
+    assert not admits_gap("Fish breathe [1. Fish › Gills, p. 3]. The book doesn't cover frogs.")
+    assert not admits_gap("Here is the answer.")
+
+
+def test_p95_nearest_rank():
+    assert p95([float(i) for i in range(1, 21)]) == 19.0
+    assert p95([3.0]) == 3.0
+    assert p95([]) == 0.0
