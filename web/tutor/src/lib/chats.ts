@@ -58,3 +58,26 @@ export async function listMessages(sb: SupabaseClient, chatId: string): Promise<
   return must(await tutor(sb).from('chat_messages').select('ord, role, text')
     .eq('chat_id', chatId).order('ord', { ascending: true }))
 }
+
+export type TurnMode = 'answer' | 'quiz_question' | 'quiz_grade'
+/** `chats.turn_state`: what the latest reply offers (chips, or an open quiz question). `{}` on old chats. */
+export type TurnState = { mode?: TurnMode; suggestions?: string[]; quizSection?: string | null; hintUsed?: boolean }
+
+const MODES: readonly unknown[] = ['answer', 'quiz_question', 'quiz_grade']
+
+/** Reads a stored or returned turn state field by field; anything of the wrong type is dropped. */
+export function parseTurnState(raw: unknown): TurnState {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {}
+  const r = raw as Record<string, unknown>
+  const out: TurnState = {}
+  if (MODES.includes(r.mode)) out.mode = r.mode as TurnMode
+  if (Array.isArray(r.suggestions)) out.suggestions = r.suggestions.filter((s): s is string => typeof s === 'string')
+  if (typeof r.quiz_section === 'string' || r.quiz_section === null) out.quizSection = r.quiz_section
+  if (typeof r.hint_used === 'boolean') out.hintUsed = r.hint_used
+  return out
+}
+
+export async function getTurnState(sb: SupabaseClient, chatId: string): Promise<TurnState> {
+  const row = must(await tutor(sb).from('chats').select('turn_state').eq('id', chatId).single()) as { turn_state?: unknown }
+  return parseTurnState(row?.turn_state)
+}

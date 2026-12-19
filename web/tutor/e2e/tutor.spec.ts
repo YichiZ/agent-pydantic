@@ -1,5 +1,8 @@
 import { expect, test, type Page } from '@playwright/test'
-import { fakeSupabase, GRADED_REPLY, logIn, PDF_CITE, PROJECT, WEB_CITE } from './fake-supabase'
+import {
+  END_QUIZ_REPLY, fakeSupabase, GRADED_REPLY, HINT_REPLY, logIn, PDF_CITE, PROJECT, QUIZ_QUESTION, QUIZ_SECTION,
+  SUGGESTIONS, WEB_CITE,
+} from './fake-supabase'
 
 const box = (page: Page) => page.getByRole('textbox', { name: 'Message' })
 const sidebar = (page: Page) => page.getByRole('navigation', { name: 'Chats' })
@@ -67,6 +70,53 @@ test('a graded quiz reply shows a Partial badge instead of the bold score', asyn
   await expect(page.getByText('Partial 1/2')).toBeVisible()
   await expect(page.getByText('You named write-through but not its cost.')).toBeVisible()
   await expect(page.getByText('1/2 — Partial.')).toHaveCount(0)
+})
+
+test('chips lead into a quiz; Hint and End quiz work; chips come back with the next reply', async ({ page }) => {
+  const store = await fakeSupabase(page, { quiz: true })
+  await logIn(page)
+  const chips = page.getByRole('group', { name: 'Suggested follow-ups' })
+  const quiz = page.getByRole('group', { name: 'Quiz actions' })
+
+  await ask(page, 'How do write policies differ?')
+  await expect(chips.getByRole('button')).toHaveText(SUGGESTIONS)
+  await chips.getByRole('button', { name: 'Quiz me on this' }).click()
+
+  await expect(page.getByText(QUIZ_QUESTION)).toBeVisible()
+  await expect(chips).toHaveCount(0)
+  await expect(page.getByTitle(QUIZ_SECTION)).toBeVisible()
+  await expect(box(page)).toHaveAttribute('placeholder', 'Type your answer…')
+
+  await quiz.getByRole('button', { name: 'Hint' }).click()
+  await expect(page.getByText(HINT_REPLY)).toBeVisible()
+  await expect(quiz.getByRole('button', { name: 'Hint' })).toHaveAttribute('aria-disabled', 'true')
+  await expect(quiz.getByRole('button', { name: 'Hint' })).toHaveAttribute('title', 'Hint already used')
+
+  await quiz.getByRole('button', { name: 'End quiz' }).click()
+  await expect(page.getByText(END_QUIZ_REPLY)).toBeVisible()
+  await expect(quiz).toHaveCount(0)
+  await expect(chips).toHaveCount(0)
+  await expect(box(page)).toHaveAttribute('placeholder', 'Ask the tutor…')
+
+  await ask(page, 'And write-back?')
+  await expect(chips.getByRole('button')).toHaveText(SUGGESTIONS)
+  expect(store.bodies.map(({ text, via, button }) => ({ text, via, button }))).toEqual([
+    { text: 'How do write policies differ?', via: 'typed', button: undefined },
+    { text: 'Quiz me on this', via: 'chip', button: undefined },
+    { text: undefined, via: 'button', button: 'hint' },
+    { text: undefined, via: 'button', button: 'end_quiz' },
+    { text: 'And write-back?', via: 'typed', button: undefined },
+  ])
+})
+
+test('the quiz survives a reload', async ({ page }) => {
+  await fakeSupabase(page, { quiz: true })
+  await logIn(page)
+  await ask(page, 'Quiz me on caching')
+  await expect(page.getByText(QUIZ_QUESTION)).toBeVisible()
+  await page.reload()
+  await sidebar(page).getByRole('button', { name: 'Quiz me on caching', exact: true }).click()
+  await expect(page.getByRole('group', { name: 'Quiz actions' })).toBeVisible()
 })
 
 test('cold start: a 503 wakes the tutor and resends once', async ({ page }) => {

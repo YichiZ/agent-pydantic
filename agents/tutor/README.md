@@ -122,6 +122,15 @@ body with `user_id` set from the JWT; the server validates the body (400) and ev
 The server gives the model 100 s per turn; with its data calls (a 10 s timeout per connect, read or write) it answers within the Edge
 Function's ~150 s wall clock, so the browser gets the tutor's own error rather than the platform's.
 
+The turn API: `POST /turn {user_id, chat_id, text?, via?, button?}` with exactly one of `text` and `button` (`idk`,
+`hint`, `end_quiz`; the server writes the message, e.g. "Give me a hint."); `via` is `typed`, `starter`, `chip` or
+`button`, logged for metrics. It returns `{reply, chat_id, mode, suggestions, quiz_section}`: `mode` is `answer`,
+`quiz_question` or `quiz_grade`, decided from the quiz tools that succeeded (`start_quiz`, `record_grade`), never the
+reply's text. The model ends replies with a `<suggestions>` block of up to 3 follow-ups; the server cuts it from the
+reply and the saved history, validates it (≤ 80 chars each, else dropped) and drops it while a question is open.
+The chat's `turn_state` (mode, suggestions, quiz section, hint used) is saved with the history. The buttons work only
+while a question is open (else 409), Hint once per question; `end_quiz` makes no model call and isn't counted.
+
 Pages (`web/tutor/src/lib/route.ts`):
 
 | Path | Page |
@@ -158,8 +167,10 @@ cost nothing (first run: `npx playwright install chromium`). The screenshots abo
    `TUTOR_SECRET=… TUTOR_CHAT_MODEL=… uv run python -m agents tutor serve` (port 8000). Without `TUTOR_AGENT_TOKEN`
    it connects to `DATABASE_URL` directly, which is how it runs locally.
    One daily cap is shared by the whole site: `TUTOR_DAILY_LIMIT` turns per UTC day (default 1000), then every
-   account gets a 429 until midnight UTC. A turn counts once the model is called, even if it then fails, since the
-   model bills it; one refused earlier (unknown or busy chat, the cap itself) doesn't. The CLI and evals are not limited.
+   account gets a 429 until midnight UTC. It counts today's `turn` rows in `activity_log` (one per turn, with its
+   outcome, via, mode, latency and tokens): a turn counts once the model is called, even if it then fails, since the
+   model bills it; one refused earlier (unknown or busy chat, a closed quiz, the cap itself) or an `end_quiz` doesn't.
+   The CLI and evals are not limited.
 4. Edge Functions, env `DAYTONA_API_KEY`, `DAYTONA_SANDBOX_ID`, `TUTOR_SECRET` (the same value), `ALLOWED_ORIGIN`
    (the web app's origin), and locally `AGENT_URL` (e.g. `http://host.docker.internal:8000`, skips Daytona):
    `supabase functions serve --env-file <file>`.
@@ -231,7 +242,7 @@ A CLI on an older checkout breaks the same way.
   back, so other sites' browsers refuse the reply.
 - Sleep and wake: run the deploy script's `stop`, then send a message on the site. While stopped, Daytona's proxy answers
   `400 SANDBOX_NOT_RUNNING`; `tutor-turn` reports that as asleep, the browser calls `tutor-wake` and resends once.
-- The browser's roles can't call the agent's functions: `curl -si -X POST https://<ref>.supabase.co/rest/v1/rpc/bump_turns -H "apikey: $SUPABASE_ANON_KEY" -H 'Content-Profile: tutor' -H 'content-type: application/json' -d '{"delta":0}'`
+- The browser's roles can't call the agent's functions: `curl -si -X POST https://<ref>.supabase.co/rest/v1/rpc/finish_turn -H "apikey: $SUPABASE_ANON_KEY" -H 'Content-Profile: tutor' -H 'content-type: application/json' -d '{"turn":0,"result":"ok","turn_meta":{}}'`
   gives `401` (permission denied); a signed-in user's token gets `403`.
 - The sandbox reaches its data (not just `/health`): get the preview URL and token with
   `curl -s -H "Authorization: Bearer $DAYTONA_API_KEY" https://app.daytona.io/api/sandbox/$DAYTONA_SANDBOX_ID/ports/8000/preview-url`,

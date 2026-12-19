@@ -5,13 +5,13 @@ import asyncio
 import random
 import re
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import cache
 from typing import Literal
 
 from pydantic_ai import Agent, ModelRetry, RunContext
 from pydantic_ai.capabilities import ProcessHistory
-from pydantic_ai.messages import ModelMessage, ModelRequest, SystemPromptPart, UserPromptPart
+from pydantic_ai.messages import ModelMessage, ModelRequest, ModelResponse, SystemPromptPart, TextPart, UserPromptPart
 
 from agents.tutor import ingest
 from agents.tutor.db import CHAT_MODEL, choose_section
@@ -21,6 +21,9 @@ from agents.tutor.ingest import SEP
 QUIZ_PASSAGES = 6
 RECENT_QUESTIONS = 3
 KEEP_MESSAGES = 30
+SUGGESTIONS_OPEN, SUGGESTIONS_CLOSE = "<suggestions>", "</suggestions>"
+MAX_SUGGESTIONS = 3
+MAX_SUGGESTION_CHARS = 80
 
 INSTRUCTIONS = """\
 You are a study partner for one project's sources (books and web pages). The user has access to them; they are \
@@ -40,6 +43,18 @@ Quizzing (when the user asks to be quizzed, optionally on a source, chapter or s
 and what was missed, with a citation; then call record_grade with the Source and Section start_quiz printed.
 - The user can ask follow-up questions mid-quiz; answer them, and when they say "next", call start_quiz again \
 with the same scope.
+
+Quiz buttons and follow-up suggestions:
+- "Give me a hint." while a quiz question is open: give one hint toward the answer without giving it away, and call \
+no tools. The question stays open.
+- "I don't know." while a quiz question is open: explain the answer with a citation, then call record_grade with \
+score 0.
+- End every reply with up to 3 follow-ups the user might send next, one per line, each at most 80 characters, in \
+exactly this block:
+<suggestions>
+one follow-up per line
+</suggestions>
+  Leave the block out while a quiz question is open: when your reply asks one, or the user hasn't answered it yet.
 """
 
 
@@ -50,6 +65,9 @@ class Deps:
     project_id: uuid.UUID
     user_id: uuid.UUID
     chat_id: uuid.UUID | None = None
+    # Set by the quiz tools only when they succeed; the server reads them after the run (§5.8). Last one wins.
+    quiz: Literal["started", "graded"] | None = None
+    quiz_section: str | None = None  # the section start_quiz printed
 
 
 def _format(hit: Hit) -> str:
@@ -127,6 +145,7 @@ def start_quiz(ctx: RunContext[Deps], scope: str | None = None) -> str:
            + "\n\n".join(_format(hits[i]) for i in picked))
     if recent:
         out += "\n\nRecently asked (don't repeat):\n" + "\n".join(f"- {q}" for q in recent)
+    ctx.deps.quiz, ctx.deps.quiz_section = "started", section.section_path
     return out
 
 
@@ -140,6 +159,7 @@ def record_grade(ctx: RunContext[Deps], source: str, section: str, question: str
         raise ModelRetry(f"Unknown section {section!r} in source {source!r}: use the exact Source and Section "
                          "start_quiz printed.")
     store.record_attempt(ctx.deps.user_id, ctx.deps.chat_id, *row, section, question, user_answer, score, feedback)
+    ctx.deps.quiz = "graded"
     return "Recorded."
 
 
@@ -150,6 +170,40 @@ def keep_recent(messages: list[ModelMessage]) -> list[ModelMessage]:
         if isinstance(m, ModelRequest) and all(isinstance(p, (UserPromptPart, SystemPromptPart)) for p in m.parts):
             return messages[i:]
     return messages  # no safe cut inside the window: keep everything
+
+
+_LIST_MARKER = re.compile(r"^(?:[-*•]|\d+[.)])\s+")
+
+
+def split_suggestions(text: str) -> tuple[str, list[str]]:
+    """(reply, suggestions) of a reply ending in a <suggestions> block, one per line. A block cut off at the end is
+    dropped with no suggestions; one followed by more text isn't the trailing block and stays. Empty, overlong and
+    repeated (case-insensitive) lines are skipped, then the first MAX_SUGGESTIONS kept: never an error."""
+    start = text.rfind(SUGGESTIONS_OPEN)
+    if start < 0:
+        return text, []
+    body, closed, after = text[start + len(SUGGESTIONS_OPEN):].partition(SUGGESTIONS_CLOSE)
+    if closed and after.strip():
+        return text, []
+    lines = [_LIST_MARKER.sub("", line.strip()).strip() for line in body.splitlines()] if closed else []
+    kept = {}
+    for line in lines:
+        if line and len(line) <= MAX_SUGGESTION_CHARS:
+            kept.setdefault(line.casefold(), line)
+    return text[:start].rstrip(), list(kept.values())[:MAX_SUGGESTIONS]
+
+
+def without_suggestions(messages: list[ModelMessage]) -> tuple[list[ModelMessage], list[str]]:
+    """The turn's messages with the suggestions block cut from the final reply (new objects, originals untouched),
+    and the suggestions it held."""
+    last = messages[-1] if messages else None
+    texts = [i for i, p in enumerate(last.parts) if isinstance(p, TextPart)] if isinstance(last, ModelResponse) else []
+    if not texts:
+        return messages, []
+    i = texts[-1]
+    reply, suggestions = split_suggestions(last.parts[i].content)
+    parts = [*last.parts[:i], replace(last.parts[i], content=reply), *last.parts[i + 1:]]
+    return [*messages[:-1], replace(last, parts=parts)], suggestions
 
 
 def turn_failed(e: Exception) -> str:

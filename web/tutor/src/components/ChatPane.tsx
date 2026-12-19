@@ -12,7 +12,8 @@ import {
   MessageScroller, MessageScrollerButton, MessageScrollerContent, MessageScrollerItem,
   MessageScrollerProvider, MessageScrollerViewport,
 } from '@/components/ui/message-scroller'
-import { listMessages, type Message as ChatMessage } from '@/lib/chats'
+import { QuizLabel, TurnActions, type Outgoing } from '@/components/TurnActions'
+import { getTurnState, listMessages, type Message as ChatMessage, type TurnState } from '@/lib/chats'
 import { prewarm, SendError, sendMessage } from '@/lib/send'
 import { CITE_HREF, citeLabel, isCitation, linkBareCitations, parseGrade, type Grade } from '@/lib/answer'
 import { cn } from '@/lib/utils'
@@ -67,6 +68,14 @@ function textOf(node: ReactNode): string {
 const STARTERS = ['Quiz me on one idea', 'Summarize the key ideas, with sources', 'Explain the hardest idea simply']
 const SLOW_MS = 20_000
 
+/** A chat without a readable turn state still works, just without chips or quiz buttons. */
+function loadTurnState(sb: SupabaseClient, id: string): Promise<TurnState> {
+  return getTurnState(sb, id).catch((e: Error) => {
+    console.warn('Turn state not loaded', e)
+    return {}
+  })
+}
+
 /** Focus the box on mouse/trackpad devices only: on a phone it would pop the keyboard up unasked. */
 function focusOnFinePointer(el: HTMLTextAreaElement | null) {
   if (window.matchMedia?.('(pointer: fine)').matches) el?.focus()
@@ -90,6 +99,10 @@ export function ChatPane({ sb, projectId, userId, chatId, onChatCreated, onTurnD
   const box = useRef<HTMLTextAreaElement>(null)
   // The reply that just arrived after a send (not history): it fades in.
   const [fresh, setFresh] = useState<number | null>(null)
+  // What each chat's latest reply offers (chips, an open quiz question).
+  const [turnStates, setTurnStates] = useState<Record<string, TurnState>>({})
+  const setTurnState = (id: string, t: TurnState) => setTurnStates((all) => ({ ...all, [id]: t }))
+  const picked = useRef<Record<string, string>>({})  // the starter put in each box, to tell it from typed text
 
   useEffect(() => {
     current.current = chatId
@@ -101,6 +114,7 @@ export function ChatPane({ sb, projectId, userId, chatId, onChatCreated, onTurnD
     listMessages(sb, chatId)
       .then((rows) => { if (live) setMessages(rows) })
       .catch((e: Error) => { if (live) setError(e.message) })
+    void loadTurnState(sb, chatId).then((t) => setTurnStates((all) => ({ ...all, [chatId]: t })))
     return () => { live = false }
   }, [sb, chatId])
 
@@ -117,14 +131,18 @@ export function ChatPane({ sb, projectId, userId, chatId, onChatCreated, onTurnD
   const trimmed = text.trim()
   const tooLong = text.length > TEXT_MAX
   const setDraft = (k: string, value: string) => setDrafts((d) => ({ ...d, [k]: value }))
+  const latestReply = shown.at(-1)?.role === 'assistant' ? shown.at(-1)!.ord : null
+  const turnState = (chatId && turnStates[chatId]) || {}
+  const quizOpen = turnState.mode === 'quiz_question'
 
   /** Re-reads `id`'s messages; applies them only if the pane still shows `view` when the read lands. `answered`:
    * the last message is the reply that was just sent for, so it fades in. */
   async function reload(id: string, view: string | null, answered: boolean) {
     try {
-      const rows = await listMessages(sb, id)
+      const [rows, turn] = await Promise.all([listMessages(sb, id), loadTurnState(sb, id)])
       if (current.current !== view) return
       setMessages(rows)
+      setTurnState(id, turn)
       const last = rows.at(-1)
       if (answered && last?.role === 'assistant') setFresh(last.ord)
       // Back to the box, unless the user has moved focus somewhere on purpose while waiting.
@@ -135,20 +153,31 @@ export function ChatPane({ sb, projectId, userId, chatId, onChatCreated, onTurnD
     }
   }
 
-  async function send(e?: FormEvent) {
+  function send(e?: FormEvent) {
     e?.preventDefault()
     if (sending || !trimmed || tooLong) return
+    const via = picked.current[key] === text ? 'starter' : 'typed'
+    picked.current = without(picked.current, key)
+    setDraft(key, '')
+    void sendTurn({ text, via })
+  }
+
+  /** Sends a typed message, a chip or a quiz button. A button sends no text, so a failed one restores nothing. */
+  async function sendTurn(out: Outgoing) {
+    if (sending) return
+    const { text } = out
     const sentFrom = chatId
     const sentKey = key
     setPendings((p) => ({ ...p, [sentKey]: { text, waking: false, since: Date.now() } }))
-    setDraft(sentKey, '')
     setUnanswered((u) => without(u, sentKey))
     setError('')
     const onWaking = () => setPendings((p) => (p[sentKey] ? { ...p, [sentKey]: { ...p[sentKey], waking: true } } : p))
     let landed: string | null = sentFrom
     let failed = false
     try {
-      landed = (await sendMessage({ chatId, projectId, userId, text }, { sb, onWaking, onCreated: () => onTurnDone() })).chatId
+      const input = out.button ? { button: out.button, via: out.via } : { text, via: out.via }
+      landed = (await sendMessage({ chatId, projectId, userId, ...input },
+        { sb, onWaking, onCreated: () => onTurnDone() })).chatId
     } catch (err) {
       failed = true
       if (err instanceof SendError) landed = err.chatId
@@ -156,13 +185,13 @@ export function ChatPane({ sb, projectId, userId, chatId, onChatCreated, onTurnD
     }
     const stayed = current.current === sentFrom
     // A failed first send that created a chat moves to it (if the user stayed), so its draft goes there too.
-    if (failed) {
+    if (failed && !out.button) {
       const failedKey = stayed && !sentFrom && landed ? landed : sentKey
       // Restore the question only into an empty box: the user may have started typing the next one meanwhile.
       setDrafts((d) => (d[failedKey] ? d : { ...d, [failedKey]: text }))
       setUnanswered((u) => ({ ...u, [failedKey]: text }))
     }
-    // The server's history is the truth: re-read it if the user is still on this chat.
+    // The server's history and turn state are the truth: re-read them if the user is still on this chat.
     if (landed && stayed) {
       await reload(landed, sentFrom, !failed)
       if (!sentFrom && current.current === sentFrom) {
@@ -177,7 +206,7 @@ export function ChatPane({ sb, projectId, userId, chatId, onChatCreated, onTurnD
   function onKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
     if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault()
-      void send()
+      send()
     }
   }
 
@@ -189,11 +218,21 @@ export function ChatPane({ sb, projectId, userId, chatId, onChatCreated, onTurnD
             <MessageScrollerContent className="mx-auto flex w-full max-w-3xl flex-col gap-4 p-4">
               {shown.length === 0 && !sending && failedText === undefined && (chatId
                 ? <p className="py-12 text-center text-muted-foreground">No messages yet.</p>
-                : <Welcome projectName={projectName} onPick={(s) => { setDraft(key, s); box.current?.focus() }} />)}
+                : <Welcome projectName={projectName} onPick={(s) => {
+                  setDraft(key, s)
+                  picked.current = { ...picked.current, [key]: s }
+                  box.current?.focus()
+                }} />)}
               {shown.map((m, i) => (
                 <Turn key={m.ord} id={String(m.ord)} role={m.role} text={m.text} fresh={m.ord === fresh}
+                  quiz={quizOpen && m.ord === latestReply ? turnState.quizSection ?? '' : undefined}
                   copy={m.role === 'assistant' && shown[i + 1]?.role !== 'assistant' ? replyRun(shown, i) : undefined} />
               ))}
+              {latestReply !== null && !sending && (
+                <MessageScrollerItem messageId="turn-actions">
+                  <TurnActions state={turnState} onSend={(out) => void sendTurn(out)} />
+                </MessageScrollerItem>
+              )}
               {failedText !== undefined && (
                 <>
                   <Turn id="unanswered" role="user" text={failedText} />
@@ -219,7 +258,7 @@ export function ChatPane({ sb, projectId, userId, chatId, onChatCreated, onTurnD
         <div className={cn('flex items-end gap-2 rounded-2xl border border-input bg-white py-1.5 pr-1.5 pl-2',
           'shadow-[0_1px_2px_rgb(24_34_43/0.05),0_6px_20px_-12px_rgb(24_34_43/0.18)] transition-[border-color,box-shadow]',
           'focus-within:border-pine/50 focus-within:ring-3 focus-within:ring-pine/12')}>
-          <InputGroupTextarea ref={box} aria-label="Message" placeholder="Ask the tutor…" value={text} rows={1}
+          <InputGroupTextarea ref={box} aria-label="Message" placeholder={quizOpen ? 'Type your answer…' : 'Ask the tutor…'} value={text} rows={1}
             onChange={(e) => setDraft(key, e.target.value)} onKeyDown={onKeyDown}
             className="min-h-9 max-h-48 py-1.5 text-[15px] leading-6 md:text-[15px]" />
           <Button type="submit" size="icon-sm" aria-label="Send" className="mb-px rounded-full"
@@ -241,17 +280,19 @@ function replyRun(rows: ChatMessage[], end: number): string {
   return rows.slice(start, end + 1).map((m) => m.text).join('\n\n')
 }
 
-/** `copy`: set on the last message of a reply, with the text the Copy button copies. */
-type TurnProps = { id: string; role: ChatMessage['role']; text: string; fresh?: boolean; copy?: string }
+/** `copy`: set on the last message of a reply, with the text the Copy button copies. `quiz`: the open quiz
+ * question's section ('' if unknown), which gives it the quiz look. */
+type TurnProps = { id: string; role: ChatMessage['role']; text: string; fresh?: boolean; copy?: string; quiz?: string }
 
-function Turn({ id, role, text, fresh, copy }: TurnProps) {
+function Turn({ id, role, text, fresh, copy, quiz }: TurnProps) {
   const mine = role === 'user'
   const { score, body } = mine ? { score: null, body: text } : parseGrade(text)
   return (
     <MessageScrollerItem messageId={id} scrollAnchor={mine}>
       <Message align={mine ? 'end' : 'start'}
         className={cn(fresh && 'animate-in fade-in-0 slide-in-from-bottom-1.5 duration-[220ms] ease-out')}>
-        <MessageContent>
+        <MessageContent className={cn(quiz !== undefined && 'gap-1.5 border-l-2 border-pine pl-3.5')}>
+          {quiz !== undefined && <QuizLabel section={quiz} />}
           {score !== null && <GradeMark score={score} />}
           <Bubble align={mine ? 'end' : 'start'} variant={mine ? 'muted' : 'ghost'}>
             <BubbleContent className={mine ? 'whitespace-pre-wrap' : markdownClass}>

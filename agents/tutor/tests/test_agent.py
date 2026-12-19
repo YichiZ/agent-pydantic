@@ -1,12 +1,15 @@
 import random
 from types import SimpleNamespace
 
+import pytest
+from pydantic_ai import ModelRetry
 from pydantic_ai.messages import (ModelRequest, ModelResponse, TextPart, ToolCallPart, ToolReturnPart,
                                   UserPromptPart)
 from pydantic_ai.models.function import FunctionModel
 
 from agents.tutor import db, ingest
-from agents.tutor.agent import KEEP_MESSAGES, Deps, keep_recent, record_grade, start_quiz, study_agent
+from agents.tutor.agent import (KEEP_MESSAGES, Deps, keep_recent, record_grade, split_suggestions, start_quiz,
+                                study_agent, without_suggestions)
 from agents.tutor.db import record_attempt
 from agents.tutor.tests.conftest import source_id
 from agents.tutor.tests.conftest import user as new_user
@@ -298,3 +301,62 @@ def test_search_sources_keeps_store_calls_off_the_event_loop(conn, monkeypatch):
     with study_agent().override(model=FunctionModel(model)):
         study_agent().run_sync("go", deps=d)
     assert on_loop == []
+
+
+# --- quiz flags (§5.8): set only when the tool succeeds ---
+
+
+def test_start_quiz_sets_flags_only_when_a_section_matches(conn):
+    add(conn, "A › A1", "Invented filler about widgets.", 3)
+    c = ctx(conn)
+    start_quiz(c, "Zebra")
+    assert (c.deps.quiz, c.deps.quiz_section) == (None, None)
+    start_quiz(c, "A")
+    assert (c.deps.quiz, c.deps.quiz_section) == ("started", "A › A1")
+
+
+def test_record_grade_sets_graded_only_after_saving(conn):
+    add(conn, "A › A1", "Invented filler about widgets.", 3)
+    c = ctx(conn)
+    args = {"question": "Q", "user_answer": "A", "score": 0, "feedback": "f"}
+    with pytest.raises(ModelRetry):
+        record_grade(c, "Book", "Nope", **args)
+    assert c.deps.quiz is None
+    start_quiz(c, "A")
+    record_grade(c, "Book", "A › A1", **args)
+    assert c.deps.quiz == "graded"  # the last quiz tool wins
+
+
+# --- suggestions: a trailing <suggestions> block ---
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("Answer.\n\n<suggestions>\nQuiz me on this\nGo deeper\n</suggestions>", ("Answer.", ["Quiz me on this", "Go deeper"])),
+    ("Answer.<suggestions>- One\n2. Two\n* Three\n</suggestions>  \n", ("Answer.", ["One", "Two", "Three"])),
+    ("Answer.\n<suggestions>\nA\nB\nC\nD\n</suggestions>", ("Answer.", ["A", "B", "C"])),  # at most 3
+    ("Answer.\n<suggestions>\n  Same  \nsame\n\nOther\n</suggestions>", ("Answer.", ["Same", "Other"])),
+    ("Answer.\n<suggestions>\n" + "x" * 81 + "\nShort\n</suggestions>", ("Answer.", ["Short"])),
+    ("Answer.\n<suggestions>\n</suggestions>", ("Answer.", [])),
+    ("Answer.\n<suggestions>\nCut off mid", ("Answer.", [])),  # broken block: dropped, no suggestions
+    ("Answer with no block.", ("Answer with no block.", [])),
+    ("Use <suggestions>\nA\n</suggestions> tags like this.", ("Use <suggestions>\nA\n</suggestions> tags like this.", [])),
+    ("", ("", [])),
+])
+def test_split_suggestions(text, expected):
+    assert split_suggestions(text) == expected
+
+
+def test_without_suggestions_strips_the_final_text_part_without_mutating():
+    reply = ModelResponse(parts=[ToolCallPart("search_sources", {"query": "q"}),
+                                 TextPart("Answer.\n<suggestions>\nNext\n</suggestions>")])
+    messages = [ModelRequest(parts=[UserPromptPart("Q")]), reply]
+    out, suggestions = without_suggestions(messages)
+    assert suggestions == ["Next"]
+    assert out[0] is messages[0] and out[-1].parts[0] is reply.parts[0]
+    assert out[-1].parts[1].content == "Answer."
+    assert reply.parts[1].content.endswith("</suggestions>")  # the original is untouched
+
+
+def test_without_suggestions_leaves_other_endings_alone():
+    messages = [ModelRequest(parts=[UserPromptPart("Q")])]
+    assert without_suggestions(messages) == (messages, [])

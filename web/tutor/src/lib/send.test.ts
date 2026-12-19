@@ -25,7 +25,8 @@ function fakeSb(replies: Reply[]) {
   return { sb: { functions: { invoke } } as unknown as SupabaseClient, invoke }
 }
 
-const base = { chatId: 'c1', projectId: 'p1', userId: 'u1', text: 'What is reranking?' }
+const base = { chatId: 'c1', projectId: 'p1', userId: 'u1', text: 'What is reranking?', via: 'typed' as const }
+const turnOut = { mode: 'answer', suggestions: [], quizSection: null }
 
 beforeEach(() => vi.mocked(createChat).mockClear())
 
@@ -35,13 +36,13 @@ describe('sendMessage', () => {
     const text = 'How   does reranking change which passages the tutor sees when the course has many chapters?'
     const out = await sendMessage({ ...base, chatId: null, text }, { sb })
     expect(createChat).toHaveBeenCalledWith(sb, 'p1', 'u1', 'How does reranking change which passages the tutor sees…')
-    expect(invoke).toHaveBeenCalledWith('tutor-turn', { body: { chat_id: 'new-chat', text } })
-    expect(out).toEqual({ chatId: 'new-chat', reply: 'hi' })
+    expect(invoke).toHaveBeenCalledWith('tutor-turn', { body: { chat_id: 'new-chat', text, via: 'typed' } })
+    expect(out).toEqual({ chatId: 'new-chat', reply: 'hi', ...turnOut })
   })
 
   it('uses the existing chat without creating one', async () => {
     const { sb } = fakeSb([{ data: { reply: 'hi', chat_id: 'c1' } }])
-    expect(await sendMessage(base, { sb })).toEqual({ chatId: 'c1', reply: 'hi' })
+    expect(await sendMessage(base, { sb })).toEqual({ chatId: 'c1', reply: 'hi', ...turnOut })
     expect(createChat).not.toHaveBeenCalled()
   })
 
@@ -52,7 +53,7 @@ describe('sendMessage', () => {
       { data: { reply: 'awake now', chat_id: 'c1' } },
     ])
     const onWaking = vi.fn()
-    expect(await sendMessage(base, { sb, onWaking })).toEqual({ chatId: 'c1', reply: 'awake now' })
+    expect(await sendMessage(base, { sb, onWaking })).toEqual({ chatId: 'c1', reply: 'awake now', ...turnOut })
     expect(invoke.mock.calls.map((c) => (c as unknown[])[0])).toEqual(['tutor-turn', 'tutor-wake', 'tutor-turn'])
     expect(onWaking).toHaveBeenCalledTimes(1)
   })
@@ -111,6 +112,43 @@ describe('sendMessage', () => {
   it('401 → "sign in again"', async () => {
     const { sb } = fakeSb([{ status: 401, error: 'sign in again' }])
     await expect(sendMessage(base, { sb })).rejects.toThrow('sign in again')
+  })
+})
+
+describe('sendMessage turn fields', () => {
+  it('returns mode, suggestions and quiz section, and sends via', async () => {
+    const data = { reply: 'Q?', chat_id: 'c1', mode: 'quiz_question', suggestions: [], quiz_section: 'Caching › Writes' }
+    const { sb, invoke } = fakeSb([{ data }])
+    const out = await sendMessage({ ...base, via: 'chip', text: 'Quiz me on this' }, { sb })
+    expect(invoke).toHaveBeenCalledWith('tutor-turn', { body: { chat_id: 'c1', text: 'Quiz me on this', via: 'chip' } })
+    expect(out).toEqual({ chatId: 'c1', reply: 'Q?', mode: 'quiz_question', suggestions: [], quizSection: 'Caching › Writes' })
+  })
+
+  it('a button sends its id and no text', async () => {
+    const { sb, invoke } = fakeSb([{ data: { reply: 'A hint', chat_id: 'c1', mode: 'quiz_question', suggestions: [] } }])
+    await sendMessage({ chatId: 'c1', projectId: 'p1', userId: 'u1', via: 'button', button: 'hint' }, { sb })
+    expect(invoke).toHaveBeenCalledWith('tutor-turn', { body: { chat_id: 'c1', via: 'button', button: 'hint' } })
+  })
+
+  it('a button needs an existing chat', async () => {
+    const { sb, invoke } = fakeSb([])
+    await expect(sendMessage({ chatId: null, projectId: 'p1', userId: 'u1', via: 'button', button: 'idk' }, { sb }))
+      .rejects.toThrow(/existing chat/)
+    expect(invoke).not.toHaveBeenCalled()
+    expect(createChat).not.toHaveBeenCalled()
+  })
+
+  it('unknown mode or suggestions of the wrong type → a plain answer with no chips', async () => {
+    const { sb } = fakeSb([{ data: { reply: 'hi', chat_id: 'c1', mode: 'weird', suggestions: 'x', quiz_section: 3 } }])
+    expect(await sendMessage(base, { sb })).toEqual({ chatId: 'c1', reply: 'hi', ...turnOut })
+  })
+
+  it('a refused button (409) throws the server line', async () => {
+    const error = 'hint already used for this question'
+    const { sb, invoke } = fakeSb([{ status: 409, error }])
+    await expect(sendMessage({ chatId: 'c1', projectId: 'p1', userId: 'u1', via: 'button', button: 'hint' }, { sb }))
+      .rejects.toThrow(error)
+    expect(invoke).toHaveBeenCalledTimes(1)
   })
 })
 

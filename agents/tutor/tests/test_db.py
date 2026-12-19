@@ -11,6 +11,7 @@ from agents.tutor import db
 from agents.tutor.db import Hit, Section, mastery, pick_section, record_attempt, search
 from agents.tutor.store import rrf
 from agents.tutor.tests.conftest import source_id, user
+from agents.tutor.tests.test_chats import new_chat
 
 def test_init_db_creates_tables(conn):
     db.init_db(conn)  # idempotent on top of the fixture's reset
@@ -171,7 +172,8 @@ def test_search_matches_the_python_fusion_it_started_as(conn):
 
 
 FUNCTIONS = ("catalog", "search_candidates", "mastery", "quiz_material", "section_ref", "record_attempt", "claim_chat",
-             "release_chat", "append_history", "bump_turns")
+             "release_chat", "append_history", "begin_turn", "finish_turn")
+BEGIN = "SELECT tutor.begin_turn(gen_random_uuid(), NULL, '{}')"
 
 
 def test_only_tutor_agent_may_execute_the_functions(conn):
@@ -184,14 +186,14 @@ def test_only_tutor_agent_may_execute_the_functions(conn):
     for role in ("anon", "authenticated"):
         with conn.transaction(force_rollback=True), pytest.raises(psycopg.errors.InsufficientPrivilege):
             conn.execute(f"SET LOCAL ROLE {role}")
-            conn.execute("SELECT tutor.bump_turns(1)")
+            conn.execute(BEGIN)
 
 
 def test_tutor_agent_can_execute_but_not_read_tables(conn):
     with conn.transaction(force_rollback=True):
         conn.execute("SET LOCAL ROLE tutor_agent")
-        assert conn.execute("SELECT tutor.bump_turns(1)").fetchone() == (1,)
-    for table in ("chats", "attempts", "chunks", "sources", "projects", "usage"):
+        assert conn.execute(BEGIN).fetchone()[0]["today"] == 1
+    for table in ("chats", "attempts", "chunks", "sources", "projects", "activity_log"):
         with conn.transaction(force_rollback=True), pytest.raises(psycopg.errors.InsufficientPrivilege):
             conn.execute("SET LOCAL ROLE tutor_agent")
             conn.execute(f"SELECT 1 FROM tutor.{table}")
@@ -495,10 +497,39 @@ def test_functions_pin_pg_temp_last(conn):
     assert configs and all(c == ["search_path=tutor, extensions, public, pg_temp"] for _, c in configs), configs
 
 
-@pytest.mark.parametrize("delta", [0, 2, -2, 1000000])
-def test_bump_turns_only_steps_by_one(conn, delta):
-    with pytest.raises(psycopg.errors.RaiseException):
-        conn.execute("SELECT tutor.bump_turns(%s)", (delta,))
+def test_finish_turn_settles_only_a_pending_turn(conn):
+    # so a leaked agent token can't relabel today's counted turns as 'limit' and switch the cap off
+    begun = conn.execute(BEGIN).fetchone()[0]
+    assert conn.execute(BEGIN).fetchone()[0]["today"] == 2
+    conn.execute("SELECT tutor.finish_turn(%s, 'ok', '{\"mode\": \"answer\"}')", (begun["id"],))
+    conn.execute("SELECT tutor.finish_turn(%s, 'limit', '{}')", (begun["id"],))
+    assert conn.execute("SELECT outcome, meta FROM activity_log WHERE id = %s", (begun["id"],)).fetchone() == (
+        "ok", {"mode": "answer"})
+
+
+def test_daily_count_skips_limit_and_end_quiz_rows_and_other_days(conn):
+    conn.execute("INSERT INTO activity_log (user_id, kind, outcome, meta, created_at) VALUES "
+                 "(gen_random_uuid(), 'turn', 'limit', '{}', now()), "
+                 "(gen_random_uuid(), 'turn', 'ok', '{\"button\": \"end_quiz\"}', now()), "
+                 "(gen_random_uuid(), 'visit', 'ok', '{}', now()), "
+                 "(gen_random_uuid(), 'turn', 'ok', '{}', date_trunc('day', now(), 'UTC') - interval '1 second'), "
+                 "(gen_random_uuid(), 'turn', 'failed', '{}', now())")
+    assert conn.execute(BEGIN).fetchone()[0]["today"] == 2  # the failed one and this one
+
+
+def test_migrate_upgrades_a_database_with_the_usage_table(conn):
+    chat = new_chat(conn, user(conn))
+    conn.execute("DROP TABLE activity_log")
+    conn.execute("DROP POLICY chats_insert ON chats")  # the old one didn't check turn_state
+    conn.execute("ALTER TABLE chats DROP COLUMN turn_state")
+    conn.execute("CREATE TABLE usage (day date PRIMARY KEY, turns int NOT NULL DEFAULT 0)")
+    conn.execute("INSERT INTO usage VALUES (current_date, 5)")
+    db.migrate(conn)
+    db.migrate(conn)  # and again: idempotent
+    assert conn.execute("SELECT to_regclass('tutor.usage')").fetchone() == (None,)
+    assert conn.execute("SELECT turn_state FROM chats WHERE id = %s", (chat,)).fetchone() == ({},)
+    assert conn.execute(BEGIN).fetchone()[0]["today"] == 1
+    test_only_tutor_agent_may_execute_the_functions(conn)
 
 
 def test_no_function_returns_an_unbounded_set(conn):

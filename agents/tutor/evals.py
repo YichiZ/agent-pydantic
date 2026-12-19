@@ -24,7 +24,7 @@ from pathlib import Path
 from pydantic_ai.messages import ToolCallPart, ToolReturnPart
 
 from agents.tutor import db, ingest
-from agents.tutor.agent import Deps, study_agent
+from agents.tutor.agent import Deps, split_suggestions, study_agent
 from agents.tutor.ingest import SEP
 from agents.tutor.judge import NOT_COVERED, SCORE, judge, not_covered
 
@@ -120,7 +120,7 @@ async def run_answer(conn, project_id: uuid.UUID, user_id: uuid.UUID, cases: lis
     rows = []
     for c in cases:
         result, created, secs = await _ask(conn, project_id, user_id, c["question"])
-        out = result.output
+        out = split_suggestions(result.output)[0]  # the reply the browser shows
         parts = [p for m in result.all_messages() for p in m.parts]
         calls = [p for p in parts if isinstance(p, ToolCallPart)]
         # start_quiz must have found a section (it returns "Source: ..."), not just been called
@@ -171,7 +171,7 @@ async def run_judged(conn, user_id: uuid.UUID, cases: list[dict]) -> list[dict]:
             q, expected = c["question"], c.get("expected") or []
             paths = [h.node_path for h in db.search(conn, pid, q, await ingest.embed_query(q), k=K)]
             result, created, tutor_secs = await _ask(conn, pid, user_id, q)
-            out = result.output
+            out = split_suggestions(result.output)[0]  # the reply the browser shows
             t0 = time.perf_counter()
             verdict = await judge(c, out)
             judge_secs = time.perf_counter() - t0

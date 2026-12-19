@@ -1,5 +1,6 @@
 import asyncio
 import contextvars
+import json
 import os
 import threading
 import time
@@ -12,7 +13,8 @@ import pytest
 from fastapi.testclient import TestClient
 from pydantic_ai import models
 from pydantic_ai.exceptions import ModelHTTPError
-from pydantic_ai.messages import ModelRequest, ModelResponse, TextPart, ToolCallPart, ToolReturnPart, UserPromptPart
+from pydantic_ai.messages import (ModelRequest, ModelResponse, RetryPromptPart, TextPart, ToolCallPart, ToolReturnPart,
+                                  UserPromptPart)
 from pydantic_ai.models.function import FunctionModel
 
 from agents.tutor import db
@@ -96,8 +98,14 @@ def client(conn, monkeypatch, store_kind, request):
         yield c
 
 
-def turn(client, uid, chat, text, headers=OK):
-    return client.post("/turn", json={"user_id": str(uid), "chat_id": str(chat), "text": text}, headers=headers)
+def turn(client, uid, chat, text=None, headers=OK, **extra):
+    body = {"user_id": str(uid), "chat_id": str(chat), **({} if text is None else {"text": text}), **extra}
+    return client.post("/turn", json=body, headers=headers)
+
+
+def answered(reply, chat, suggestions=()):
+    return {"reply": reply, "chat_id": str(chat), "mode": "answer", "suggestions": list(suggestions),
+            "quiz_section": None}
 
 
 def chat_rows(conn, chat):
@@ -138,8 +146,8 @@ def test_turn_appends_history_and_returns_reply(client, conn):
     chat = new_chat(conn, uid := user(conn))
     before = conn.execute("SELECT updated_at FROM chats WHERE id = %s", (chat,)).fetchone()[0]
     with study_agent().override(model=FunctionModel(echo)):
-        assert turn(client, uid, chat, "Q1").json() == {"reply": "re: Q1", "chat_id": str(chat)}
-        assert turn(client, uid, chat, "Q2").json() == {"reply": "re: Q2", "chat_id": str(chat)}
+        assert turn(client, uid, chat, "Q1").json() == answered("re: Q1", chat)
+        assert turn(client, uid, chat, "Q2").json() == answered("re: Q2", chat)
     assert chat_rows(conn, chat) == [("user", "Q1"), ("assistant", "re: Q1"), ("user", "Q2"), ("assistant", "re: Q2")]
     assert conn.execute("SELECT updated_at FROM chats WHERE id = %s", (chat,)).fetchone()[0] > before
 
@@ -313,7 +321,8 @@ def test_turn_over_time_limit_is_504_and_saves_nothing(client, conn, monkeypatch
 
 
 def test_turn_and_its_data_calls_end_before_the_edge_gives_up():
-    # Edge Function wall clock ~150 s; the turn, then claim, count, save and release at up to 10 s each
+    # Edge Function wall clock ~150 s; the turn, then claim, begin_turn, save and release at up to 10 s each
+    # (finish_turn runs after the response is sent)
     from agents.tutor import server
 
     assert server.TURN_TIMEOUT_S == 100
@@ -329,8 +338,14 @@ def test_chat_saved_mid_turn_is_409_and_keeps_the_other_turn(client, conn):
 
 
 def turns_today(conn) -> int:
-    row = conn.execute("SELECT turns FROM usage WHERE day = (now() AT TIME ZONE 'utc')::date").fetchone()
-    return row[0] if row else 0
+    """Today's (UTC) turns against the daily cap: those that reached or are reaching the model, not end_quiz."""
+    return conn.execute("SELECT count(*) FROM activity_log WHERE kind = 'turn' AND outcome IN ('pending', 'ok', "
+                        "'failed') AND meta->>'button' IS DISTINCT FROM 'end_quiz' "
+                        "AND created_at >= date_trunc('day', now(), 'UTC')").fetchone()[0]
+
+
+def turn_rows(conn) -> list[tuple[str, dict]]:
+    return conn.execute("SELECT outcome, meta FROM activity_log ORDER BY id").fetchall()
 
 
 def test_daily_limit_is_shared_by_everyone(client, conn, monkeypatch):
@@ -352,7 +367,8 @@ def test_new_day_starts_at_zero(client, conn, monkeypatch):
     from agents.tutor import server
 
     monkeypatch.setattr(server, "DAILY_LIMIT", 1)
-    conn.execute("INSERT INTO usage (day, turns) VALUES ((now() AT TIME ZONE 'utc')::date - 1, 1)")
+    conn.execute("INSERT INTO activity_log (user_id, kind, created_at) VALUES (gen_random_uuid(), 'turn', "
+                 "date_trunc('day', now(), 'UTC') - interval '1 second')")
     chat = new_chat(conn, uid := user(conn))
     with study_agent().override(model=FunctionModel(echo)):
         assert turn(client, uid, chat, "Q1").status_code == 200
@@ -377,6 +393,7 @@ def test_turns_that_reached_the_model_stay_counted(client, conn, monkeypatch):
     with study_agent().override(model=saved_elsewhere(conn, chat, uid)):
         assert turn(client, uid, chat, "Q1").status_code == 409
     assert turns_today(conn) == 3
+    assert [o for o, _ in turn_rows(conn)] == ["failed"] * 3
     assert busy_until(conn, chat) is None  # every failure let go of the chat
 
 
@@ -389,6 +406,7 @@ def test_failures_before_the_model_dont_count(client, conn, monkeypatch):
         monkeypatch.setattr(server, "DAILY_LIMIT", 0)
         assert turn(client, uid, chat, "Q1").status_code == 429
     assert turns_today(conn) == 0
+    assert [o for o, _ in turn_rows(conn)] == ["limit"]  # logged, not counted
     assert busy_until(conn, chat) is None
 
 
@@ -422,6 +440,185 @@ def test_rest_api_refuses_the_browser_roles(rest_url, conn):
     wait_for_functions(conn, rest_url, agent_token(JWT_SECRET))
     profile = {"Content-Profile": "tutor", "Accept-Profile": "tutor"}
     for headers in ({}, {"Authorization": f"Bearer {agent_token(JWT_SECRET, role='authenticated')}"}):
-        r = httpx.post(f"{rest_url}/rpc/bump_turns", json={"delta": 1}, headers={**profile, **headers})
+        r = httpx.post(f"{rest_url}/rpc/begin_turn", json={"uid": str(uuid.uuid4()), "chat": None, "turn_meta": {}},
+                       headers={**profile, **headers})
         assert r.status_code in (401, 403), r.text
     assert turns_today(conn) == 0
+
+
+# --- quiz mode and suggestions (§3.6, §5.7, §5.8) ---
+
+SUGGESTED = ["Next question", "Explain what I missed"]
+BLOCK = "\n\n<suggestions>\n- Next question\n- Explain what I missed\n</suggestions>"
+GRADE = {"source": "Book", "section": "A › A1", "question": "Why?", "user_answer": "Because.", "score": 1,
+         "feedback": "Partly right."}
+OPEN = {"mode": "quiz_question", "suggestions": [], "quiz_section": "A › A1", "hint_used": False}
+
+
+def tools_then(calls, text, prompts=None):
+    """A model that calls these tools once, then replies `text`; `prompts` collects the user prompt it was sent."""
+    def model(messages, _info):
+        if prompts is not None:
+            prompts.append(last_prompt(messages))
+        if not calls or any(isinstance(p, (ToolReturnPart, RetryPromptPart)) for p in messages[-1].parts):
+            return ModelResponse(parts=[TextPart(text)])
+        return ModelResponse(parts=[ToolCallPart(name, args) for name, args in calls])
+    return FunctionModel(model)
+
+
+def never(_messages, _info):
+    pytest.fail("the model must not run")
+
+
+def set_state(conn, chat, state):
+    conn.execute("UPDATE chats SET turn_state = %s::jsonb WHERE id = %s", (json.dumps(state), chat))
+
+
+def state(conn, chat) -> dict:
+    return conn.execute("SELECT turn_state FROM chats WHERE id = %s", (chat,)).fetchone()[0]
+
+
+def test_start_quiz_opens_a_question_without_suggestions(client, conn):
+    add(conn, "A › A1", "Invented filler about widgets.", 3)
+    chat = new_chat(conn, uid := user(conn))
+    with study_agent().override(model=tools_then([("start_quiz", {"scope": "A"})], "Why do widgets spin?" + BLOCK)):
+        r = turn(client, uid, chat, "Quiz me on A")
+    assert r.json() == {"reply": "Why do widgets spin?", "chat_id": str(chat), "mode": "quiz_question",
+                        "suggestions": [], "quiz_section": "A › A1"}
+    assert state(conn, chat) == OPEN
+    assert chat_rows(conn, chat)[-1] == ("assistant", "Why do widgets spin?")
+
+
+def test_start_quiz_with_no_matching_section_is_an_answer(client, conn):
+    chat = new_chat(conn, uid := user(conn))
+    with study_agent().override(model=tools_then([("start_quiz", {"scope": "Zebra"})], "Nothing to quiz." + BLOCK)):
+        assert turn(client, uid, chat, "Quiz me on Zebra").json() == answered("Nothing to quiz.", chat, SUGGESTED)
+
+
+def test_record_grade_closes_the_question_with_suggestions(client, conn):
+    add(conn, "A › A1", "Invented filler about widgets.", 3)
+    chat = new_chat(conn, uid := user(conn))
+    set_state(conn, chat, OPEN)
+    with study_agent().override(model=tools_then([("record_grade", GRADE)], "Partly right." + BLOCK)):
+        r = turn(client, uid, chat, "Because.")
+    assert r.json() == {"reply": "Partly right.", "chat_id": str(chat), "mode": "quiz_grade",
+                        "suggestions": SUGGESTED, "quiz_section": None}
+    assert state(conn, chat) == {"mode": "quiz_grade", "suggestions": SUGGESTED, "quiz_section": None,
+                                 "hint_used": False}
+
+
+def test_record_grade_that_retries_keeps_the_question_open(client, conn):
+    add(conn, "A › A1", "Invented filler about widgets.", 3)
+    chat = new_chat(conn, uid := user(conn))
+    set_state(conn, chat, OPEN)
+    with study_agent().override(model=tools_then([("record_grade", {**GRADE, "section": "Nope"})], "Hmm.")):
+        r = turn(client, uid, chat, "Because.")
+    assert (r.json()["mode"], r.json()["quiz_section"]) == ("quiz_question", "A › A1")
+
+
+def test_follow_up_mid_quiz_keeps_the_question_open_and_drops_suggestions(client, conn):
+    chat = new_chat(conn, uid := user(conn))
+    set_state(conn, chat, {**OPEN, "hint_used": True})
+    with study_agent().override(model=tools_then([], "Gears mesh." + BLOCK)):
+        r = turn(client, uid, chat, "What is a gear?")
+    assert r.json() == {"reply": "Gears mesh.", "chat_id": str(chat), "mode": "quiz_question", "suggestions": [],
+                        "quiz_section": "A › A1"}
+    assert state(conn, chat) == {**OPEN, "hint_used": True}  # still used: Hint stays off for this question
+    assert chat_rows(conn, chat)[-1] == ("assistant", "Gears mesh.")  # block stripped even when dropped
+
+
+def test_answer_saves_suggestions_and_strips_them_from_history(client, conn):
+    chat = new_chat(conn, uid := user(conn))
+    with study_agent().override(model=tools_then([], "Tool calls act." + BLOCK)):
+        assert turn(client, uid, chat, "Q1").json() == answered("Tool calls act.", chat, SUGGESTED)
+    assert chat_rows(conn, chat) == [("user", "Q1"), ("assistant", "Tool calls act.")]
+    assert state(conn, chat) == {"mode": "answer", "suggestions": SUGGESTED, "quiz_section": None, "hint_used": False}
+    parts = conn.execute("SELECT p->>'content' FROM chats, jsonb_array_elements(history) m, "
+                         "jsonb_array_elements(m->'parts') p WHERE id = %s", (chat,)).fetchall()
+    assert parts and not any("suggestions>" in (c or "") for (c,) in parts)  # in no part, not just the transcript
+    assert turn_rows(conn)[0][1]["via"] == "typed"  # the default
+
+
+def test_invalid_suggestions_become_empty(client, conn):
+    chat = new_chat(conn, uid := user(conn))
+    with study_agent().override(model=tools_then([], "Answer.\n<suggestions>\n" + "x" * 81 + "\n</suggestions>")):
+        assert turn(client, uid, chat, "Q1").json() == answered("Answer.", chat)
+    with study_agent().override(model=tools_then([], "Answer.\n<suggestions>\ncut off")):
+        assert turn(client, uid, chat, "Q2").json() == answered("Answer.", chat)
+
+
+def test_hint_button_keeps_the_question_open_once(client, conn):
+    chat = new_chat(conn, uid := user(conn))
+    set_state(conn, chat, OPEN)
+    prompts = []
+    with study_agent().override(model=tools_then([], "Think about friction.", prompts)):
+        r = turn(client, uid, chat, via="button", button="hint")
+    assert (r.json()["mode"], r.json()["suggestions"], r.json()["quiz_section"]) == ("quiz_question", [], "A › A1")
+    assert prompts == ["Give me a hint."]  # the server writes the text
+    assert state(conn, chat) == {**OPEN, "hint_used": True}
+    assert chat_rows(conn, chat) == [("user", "Give me a hint."), ("assistant", "Think about friction.")]
+    with study_agent().override(model=FunctionModel(never)):
+        r = turn(client, uid, chat, via="button", button="hint")
+    assert r.status_code == 409 and r.json() == {"error": "hint already used for this question"}
+    assert turns_today(conn) == 1 and busy_until(conn, chat) is None
+    assert turn_rows(conn)[0][1]["button"] == "hint"
+
+
+def test_idk_button_records_a_zero_and_closes_the_question(client, conn):
+    add(conn, "A › A1", "Invented filler about widgets.", 3)
+    chat = new_chat(conn, uid := user(conn))
+    set_state(conn, chat, OPEN)
+    prompts = []
+    grade = {**GRADE, "user_answer": "I don't know.", "score": 0}
+    with study_agent().override(model=tools_then([("record_grade", grade)], "It spins because…" + BLOCK, prompts)):
+        r = turn(client, uid, chat, button="idk")  # via defaults to "button"
+    assert (r.json()["mode"], r.json()["suggestions"]) == ("quiz_grade", SUGGESTED)
+    assert prompts[0] == "I don't know."
+    assert conn.execute("SELECT score FROM attempts").fetchall() == [(0,)]
+    assert turn_rows(conn)[0][1]["via"] == "button"
+
+
+def test_end_quiz_makes_no_model_call_and_is_not_counted(client, conn, monkeypatch):
+    from agents.tutor import server
+
+    monkeypatch.setattr(server, "DAILY_LIMIT", 0)  # free: not refused by the cap either
+    chat = new_chat(conn, uid := user(conn))
+    set_state(conn, chat, OPEN)
+    with study_agent().override(model=FunctionModel(never)):
+        r = turn(client, uid, chat, via="button", button="end_quiz")
+    assert r.json() == answered("Quiz ended. Ask anything, or start another quiz.", chat)
+    assert chat_rows(conn, chat) == [("user", "End quiz."),
+                                     ("assistant", "Quiz ended. Ask anything, or start another quiz.")]
+    assert state(conn, chat) == {"mode": "answer", "suggestions": [], "quiz_section": None, "hint_used": False}
+    assert turns_today(conn) == 0
+    assert turn_rows(conn) == [("ok", {"via": "button", "button": "end_quiz", "mode": "answer"})]
+    assert busy_until(conn, chat) is None
+
+
+def test_buttons_need_an_open_question(client, conn):
+    chat = new_chat(conn, uid := user(conn))
+    with study_agent().override(model=FunctionModel(never)):
+        for button in ("idk", "hint", "end_quiz"):
+            r = turn(client, uid, chat, via="button", button=button)
+            assert r.status_code == 409 and r.json() == {"error": "no quiz question is open"}, button
+    assert turn_rows(conn) == [] and chat_rows(conn, chat) == []
+    assert busy_until(conn, chat) is None
+
+
+def test_text_or_button_validation(client, conn):
+    uid, chat = user(conn), uuid.uuid4()
+    for extra in ({"text": "hi", "button": "hint"}, {}, {"button": "hint", "via": "typed"}, {"button": "other"},
+                  {"text": "hi", "via": "button"}, {"text": "hi", "via": "shout"}):
+        r = turn(client, uid, chat, **extra)
+        assert r.status_code == 400 and r.json()["error"].startswith("bad request: invalid"), extra
+
+
+def test_turn_logs_its_activity(client, conn):
+    chat = new_chat(conn, uid := user(conn))
+    with study_agent().override(model=FunctionModel(echo)):
+        assert turn(client, uid, chat, "Q1", via="chip").status_code == 200
+    ((outcome, meta),) = turn_rows(conn)
+    assert outcome == "ok" and (meta["via"], meta["button"], meta["mode"]) == ("chip", None, "answer")
+    assert meta["latency_ms"] >= 200 and meta["input_tokens"] > 0 and meta["output_tokens"] > 0
+    assert conn.execute("SELECT user_id, chat_id, kind, counted FROM activity_log").fetchall() == [
+        (uid, chat, "turn", False)]

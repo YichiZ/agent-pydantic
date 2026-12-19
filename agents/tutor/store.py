@@ -49,6 +49,7 @@ class Chat:
     project_id: uuid.UUID
     title: str
     history: list[ModelMessage]
+    turn_state: dict[str, Any]  # {mode, suggestions, quiz_section, hint_used}; {} before the first turn
 
 
 @dataclass(frozen=True)
@@ -142,7 +143,7 @@ class Store:
         if not r["claimed"]:
             return BUSY
         chat = Chat(_uuid(r["id"]), _uuid(r["user_id"]), _uuid(r["project_id"]), r["title"],
-                    ModelMessagesTypeAdapter.validate_python(r["history"]))
+                    ModelMessagesTypeAdapter.validate_python(r["history"]), r["turn_state"])
         return Claim(chat, r["busy_until"])
 
     def release_chat(self, claim: Claim) -> None:
@@ -150,15 +151,21 @@ class Store:
                                    "claimed_until": claim.busy_until}, True)
 
     def append_history(self, chat_id: uuid.UUID, user_id: uuid.UUID, expected_len: int,
-                       new_messages: list[ModelMessage]) -> bool:
-        """Saves the turn and lets go of the chat, only if the history is still `expected_len` long (as claimed)."""
+                       new_messages: list[ModelMessage], turn_state: dict[str, Any] | None = None) -> bool:
+        """Saves the turn with the chat's new turn_state and lets go of the chat, only if the history is still
+        `expected_len` long (as claimed)."""
         messages = json.loads(ModelMessagesTypeAdapter.dump_json(new_messages))
-        return self._rpc("append_history", {"chat": chat_id, "uid": user_id,
-                                            "expected_len": expected_len, "messages": messages}, True)
+        return self._rpc("append_history", {"chat": chat_id, "uid": user_id, "expected_len": expected_len,
+                                            "messages": messages, "state": turn_state or {}}, True)
 
-    def bump_turns(self, delta: int) -> int:
-        """Adds delta to today's site-wide turn count; returns the new count."""
-        return self._rpc("bump_turns", {"delta": delta}, True)
+    def begin_turn(self, user_id: uuid.UUID, chat_id: uuid.UUID | None, meta: dict[str, Any]) -> tuple[int, int]:
+        """Logs a pending turn: (its id, today's site-wide count of turns that reached the model, this one included)."""
+        r = self._rpc("begin_turn", {"uid": user_id, "chat": chat_id, "turn_meta": meta}, True)
+        return r["id"], r["today"]
+
+    def finish_turn(self, turn_id: int, outcome: Literal["ok", "failed", "limit"], meta: dict[str, Any]) -> None:
+        """Settles a pending turn; 'limit' (refused before the model) leaves it out of the daily count."""
+        self._rpc("finish_turn", {"turn": turn_id, "result": outcome, "turn_meta": meta}, True)
 
 
 def local(conn: psycopg.Connection) -> Store:
