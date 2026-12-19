@@ -11,14 +11,13 @@
 -- Parameter names are the REST API's argument names. In a SQL function a column wins over a parameter of the same
 -- name, so parameters are named unlike any column, or written function.parameter where they share one.
 
--- Every run drops and recreates them (and retired ones: search, load_chat, bump_turns), so a changed signature or return type
--- just works. All in migrate's transaction: callers see the old set until it commits.
+-- Every run drops every function in the schema and recreates the ones below, so a changed signature or return type
+-- just works and a retired one goes away. No list to keep in step: parallel branches each add functions without
+-- touching shared lines. Trigger functions are left alone (nothing here makes one). All in migrate's transaction:
+-- callers see the old set until it commits.
 DO $$ DECLARE f regprocedure; BEGIN
-  FOR f IN SELECT oid::regprocedure FROM pg_proc WHERE pronamespace = 'tutor'::regnamespace AND proname = ANY (
-    '{catalog,search_candidates,mastery,quiz_material,section_ref,record_attempt,claim_chat,release_chat,
-      append_history,begin_turn,finish_turn,bump_turns,search,load_chat,copy_template,ensure_starter_projects,
-      touch_activity,capacity_paused,limit_value,allowance,use_allowance,allowed_templates,hide_source,
-      restore_starter_sources,start_from_template,my_usage}'::text[]) LOOP
+  FOR f IN SELECT oid::regprocedure FROM pg_proc
+           WHERE pronamespace = 'tutor'::regnamespace AND prokind = 'f' AND prorettype <> 'trigger'::regtype LOOP
     EXECUTE format('DROP FUNCTION %s', f);
   END LOOP;
 END $$;
@@ -378,10 +377,21 @@ END $$;
 -- ponytail: until then it has PUBLIC's EXECUTE. Postgres can't revoke that default for one schema (per-schema
 -- default privileges only add), only database-wide for the creating role, which would reach other agents' functions.
 REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA tutor FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION tutor.catalog, tutor.search_candidates, tutor.mastery, tutor.quiz_material,
-  tutor.section_ref, tutor.record_attempt, tutor.claim_chat, tutor.release_chat, tutor.append_history,
-  tutor.begin_turn, tutor.finish_turn TO tutor_agent;
--- The browser's functions. copy_template, touch_activity, capacity_paused, limit_value, allowance, use_allowance and
+GRANT EXECUTE ON FUNCTION tutor.catalog TO tutor_agent;
+GRANT EXECUTE ON FUNCTION tutor.search_candidates TO tutor_agent;
+GRANT EXECUTE ON FUNCTION tutor.mastery TO tutor_agent;
+GRANT EXECUTE ON FUNCTION tutor.quiz_material TO tutor_agent;
+GRANT EXECUTE ON FUNCTION tutor.section_ref TO tutor_agent;
+GRANT EXECUTE ON FUNCTION tutor.record_attempt TO tutor_agent;
+GRANT EXECUTE ON FUNCTION tutor.claim_chat TO tutor_agent;
+GRANT EXECUTE ON FUNCTION tutor.release_chat TO tutor_agent;
+GRANT EXECUTE ON FUNCTION tutor.append_history TO tutor_agent;
+GRANT EXECUTE ON FUNCTION tutor.begin_turn TO tutor_agent;
+GRANT EXECUTE ON FUNCTION tutor.finish_turn TO tutor_agent;
+-- The browser's functions, one line each. copy_template, touch_activity, capacity_paused, limit_value, allowance, use_allowance and
 -- allowed_templates are internal: no one's.
-GRANT EXECUTE ON FUNCTION tutor.ensure_starter_projects, tutor.start_from_template, tutor.hide_source,
-  tutor.restore_starter_sources, tutor.my_usage TO authenticated;
+GRANT EXECUTE ON FUNCTION tutor.ensure_starter_projects TO authenticated;
+GRANT EXECUTE ON FUNCTION tutor.start_from_template TO authenticated;
+GRANT EXECUTE ON FUNCTION tutor.hide_source TO authenticated;
+GRANT EXECUTE ON FUNCTION tutor.restore_starter_sources TO authenticated;
+GRANT EXECUTE ON FUNCTION tutor.my_usage TO authenticated;

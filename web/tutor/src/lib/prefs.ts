@@ -19,4 +19,5 @@ export const PREFS = {
   sidebar: 'tutor.sidebar',  // 'rail' | 'full'
   dock: 'tutor.dock',  // {width, minimized}
   dockStartMinimized: 'tutor.dock.startMinimized',  // '1' | '0'
+  limitsNotice: 'tutor.notice.limits-v1',  // '1' once dismissed
 } as const

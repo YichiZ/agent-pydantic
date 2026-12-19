@@ -68,7 +68,7 @@ export type Options = {
   newUser?: boolean
   /** Messages used this month (of 100); at 100 a typed turn gets the 429 limit reply. */
   messagesUsed?: number
-  /** Template slugs from `my_usage().templates`. */
+  /** Template slugs from `my_usage().templates`; by default an existing user also has `ai-engineering` (migrated). */
   templates?: string[]
 }
 
@@ -128,7 +128,7 @@ export async function fakeSupabase(page: Page, opts: Options = {}) {
     plan: 'free', messages: { used: store.messagesUsed, max: 100, resets_on: '2027-01-01' },
     projects: { used: 0, max: 2, resets_on: '2027-01-01' },
     kb_bytes: { used: 0, max: MAX_BYTES }, file_bytes: { used: 0, max: MAX_BYTES },
-    templates: opts.templates ?? ['agentic-system-design'],
+    templates: opts.templates ?? (opts.newUser ? ['agentic-system-design'] : ['agentic-system-design', 'ai-engineering']),
   })
 
   await page.route(`${SUPABASE_URL}/**`, async (route: Route) => {

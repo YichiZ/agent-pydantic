@@ -20,6 +20,34 @@ test('a new user lands on Chats with 3 general and 2 project starters', async ({
   await expect(page.getByText('100 of 100 messages left this month')).toBeVisible()
 })
 
+const notice = (page: Page) => page.getByRole('region', { name: "What's new" })
+
+test('an existing user sees the limits notice once; Got it keeps it away after a reload', async ({ page }) => {
+  await fakeSupabase(page)
+  await logIn(page)
+  await expect(notice(page)).toContainText('Accounts with no activity for 45 days are deleted')
+  await notice(page).getByRole('button', { name: 'Got it' }).click()
+  await expect(notice(page)).toHaveCount(0)
+  await page.reload()
+  await expect(page.getByRole('heading', { name: `Ask about ${PROJECT.name}` })).toBeVisible()
+  await expect(notice(page)).toHaveCount(0)
+})
+
+test('See your usage opens the profile and dismisses the notice', async ({ page }) => {
+  await fakeSupabase(page)
+  await logIn(page)
+  await notice(page).getByRole('link', { name: 'See your usage' }).click()
+  await expect(page).toHaveURL('/app/profile')
+  await expect(notice(page)).toHaveCount(0)
+})
+
+test('a new user never sees the limits notice', async ({ page }) => {
+  await fakeSupabase(page, { newUser: true })
+  await logIn(page)
+  await expect(page.getByText('100 of 100 messages left this month')).toBeVisible()
+  await expect(notice(page)).toHaveCount(0)
+})
+
 test('Knowledge Base: hide a lesson, it disappears, Restore brings it back', async ({ page }) => {
   await fakeSupabase(page)
   await logIn(page)
@@ -148,7 +176,7 @@ test('rename and delete a project from the switcher; Start from brings the start
   await expect(del).toBeHidden()
   await page.getByRole('button', { name: `Project: ${STARTER_PROJECT.name}` }).click()
   await expect(page.getByRole('button', { name: 'More for Caching deep dive' })).toHaveCount(0)
-  await expect(page.getByRole('button', { name: /^Start from/ })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: /^Start from/ })).toHaveText(['Start from AI Engineering'])
   expect(PROJECT_PROMPTS).toHaveLength(2)
 })
 

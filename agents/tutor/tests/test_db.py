@@ -501,12 +501,12 @@ def test_migrate_fails_fast_behind_a_live_turn(conn, monkeypatch):
     turn.close()
 
 
-def test_migrate_takes_execute_from_the_browser_on_functions_made_by_hand(conn):
+def test_migrate_drops_functions_made_by_hand(conn):
+    # functions.sql owns the schema's functions: one made by hand (or left by a retired step) is gone after migrate,
+    # so it can't keep PUBLIC's default EXECUTE
     conn.execute("CREATE FUNCTION tutor.by_hand() RETURNS int LANGUAGE sql AS 'SELECT 1'")
     db.migrate(conn)
-    for role in ("anon", "authenticated"):
-        assert conn.execute(f"SELECT has_function_privilege('{role}', 'tutor.by_hand()', 'EXECUTE')").fetchone() == (
-            False,), role
+    assert conn.execute("SELECT to_regprocedure('tutor.by_hand()')").fetchone() == (None,)
 
 
 def test_no_parameter_shares_a_name_with_a_column(conn):

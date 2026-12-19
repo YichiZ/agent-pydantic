@@ -6,6 +6,7 @@ import { SupportLink } from '@/components/SupportLink'
 import { Button } from '@/components/ui/button'
 import { ChatColumn, ChatPill, useDockPrefs } from '@/components/shell/DockedChat'
 import { Drawer } from '@/components/shell/Drawer'
+import { LimitsNotice } from '@/components/shell/LimitsNotice'
 import { ProjectSwitcher } from '@/components/shell/ProjectSwitcher'
 import { Sidebar } from '@/components/shell/Sidebar'
 import { useChatState } from '@/lib/chat-state'
@@ -192,6 +193,7 @@ function Workspace({ sb, userId, email, project, switcher, usage, usageError, re
               <MessageCircle />Chat</Button>
           )}
         </div>
+        <div inert={covered} className="contents"><LimitsNotice usage={usage} /></div>
         <div className="flex min-h-0 flex-1">
           {onChats
             ? <><h1 className="sr-only">Chats</h1><Threads key="threads" sb={sb} chat={chat} onOpen={open} /></>
