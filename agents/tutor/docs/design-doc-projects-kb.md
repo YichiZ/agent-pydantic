@@ -15,6 +15,8 @@ button turns, Learn level rules that fit the message limit, and a hardened clean
 - **Every source owns its passages; nothing is shared between users.** Starter content is copied into each user's
   passages. Space is not the bottleneck, and this is simpler than shared indexes. Template tables, the `source_chunks`
   `UNION` view and the `downloadable` flag/trigger/view from revision 3 are gone.
+- **Lean schema:** 3 new tables (`users`, `learn_sessions`, `activity_log`); starter content is ordinary template
+  projects; set-once metadata lives in `meta` jsonb columns. Full before-and-after schema in Appendix A.
 - **Starter files are no longer in Supabase Storage**, so there is nothing to leak (L1 holds by construction).
 - **Four user limits** (§4.5.1), sized for the Supabase Free plan: 100 messages a month, 2 new projects a month,
   25 MB of knowledge base size (the database size of everything the user added) and 25 MB of file storage (their
@@ -38,14 +40,14 @@ button turns, Learn level rules that fit the message limit, and a hardened clean
 
 | # | Decision | What it means in this design |
 |---|---|---|
-| **L1** | **Starter content is not downloadable.** | Starter rows have no file in Supabase Storage (`storage_path IS NULL`), so no download or signed URL is possible. Only user-uploaded PDFs and user-added link snapshots can be downloaded. Starter lessons do show **Open lesson ↗** (the public Hello Interview page). |
+| **L1** | **Starter content is not downloadable.** | Starter rows have no file in Supabase Storage (`template_source_id` is set and there is no file), so no download or signed URL is possible. Only user-uploaded PDFs and user-added link snapshots can be downloaded. Starter lessons do show **Open lesson ↗** (the public Hello Interview page). |
 | **L2** | **Hello Interview = one Knowledge Base row per lesson.** | 11 lesson rows, in course order, each with its own passages. |
 | **L3** | **SaaS shell layout.** | Collapsible left sidebar + center pane + docked chat (refined by L4). |
 | **L4** | **Hybrid Chats page + minimizable docked chat.** | **Chats** is the first nav item and the default page. On Knowledge Base, Plan and Settings, a docked chat shares the same `activeChatId`; it hides on Chats and Learn. |
 | **L5** | **Starter prompts + 3 follow-up chips.** | Empty chat: 3 general + 2 project-specific prompts. After each assistant reply: up to 3 chips, **except while a quiz question is open** (L9). |
 | **L6** | **New users get only Agentic System Design.** | Seeded on first load as a **real copy** for each user (their own lesson rows and their own copy of the passages). *AI Engineering* is not offered to new users. |
 | **L7** | **Existing users get their own copies of today's shared projects.** | Migration gives every existing user their own *Agentic System Design* and *AI Engineering* projects (both copied, like L6) and moves their chats and quiz history into them. |
-| **L8** | **Every source owns its passages.** | No sharing of indexed content between users or projects. Starter passages are copied from an owner-built master copy (`starter_chunks`). Space is not the bottleneck; simplicity wins. |
+| **L8** | **Every source owns its passages.** | No sharing of indexed content between users or projects. Starter passages are copied from owner-built template projects (§4.6). Space is not the bottleneck; simplicity wins. |
 | **L9** | **Quiz mode.** | While a quiz question is open: the question has a quiz look, the input reads "Type your answer…", and the buttons **I don't know**, **Hint**, **End quiz** replace the follow-up chips. |
 | **L10** | **Free-plan limits: four for users.** | 100 messages a month (Chats and Learn; the free buttons don't count) and 2 new projects a month, both resetting on the 1st (UTC); 25 MB **knowledge base size** per user (the database size of the passages from the user's own PDFs and links) and 25 MB **file storage** per user (their uploaded PDFs and link snapshots in Supabase Storage). Starter content counts toward neither. No separate limits on links, sources or passages. **Profile** shows all four. Uploads pause for everyone at 95% of Supabase Free storage or database. Full table in §4.5.1. |
 | **L11** | **Recoverable starter content.** | Deleting a starter lesson hides it (quiz history kept); **Restore starter lessons** brings it back. A deleted starter project can be re-added from **New project → Start from …** (*Agentic System Design* for everyone; *AI Engineering* for users who had it at migration). |
@@ -252,7 +254,7 @@ Each row is one source: a starter lesson, a starter PDF (*AI Engineering*, exist
    both are checked then, before anything is embedded (§4.5.1).
 3. **Add & Index:**
    1. Insert `sources` rows (`project_id`, `name`, `kind`, `origin`, declared `byte_size`; status and storage path are set by the database). The insert policy enforces the limits (§4.5).
-   2. Upload each PDF to the row's `storage_path`, `{uid}/{project_id}/{source_id}/original.pdf` (concurrency 3, single request, no retries). The Storage policy allows an upload only to the path of one of the user's own pending sources.
+   2. Upload each PDF to `kb-files/{uid}/{source_id}.pdf` (concurrency 3, single request, no retries). The Storage policy allows an upload only to the path of one of the user's own pending sources.
    3. Call `tutor-index` with the new source ids.
    4. The dialog can close at once; the Knowledge Base polls every 3 s while anything is pending or indexing.
 - **Same file twice in one project:** the dialog warns when a file with the same name and size is already there.
@@ -284,11 +286,11 @@ The 3 general `STARTERS` from `ChatPane.tsx` plus 2 project-specific prompts fro
 #### 3.6.2 Follow-up chips (reply mode `answer` or `quiz_grade`)
 - Up to 3 chips under the **latest** assistant reply, only when no turn is in flight.
 - Plain text buttons, ≤ 80 characters; clicking sends the text.
-- Saved on the chat (`latest_suggestions`) so they survive reloads and appear the same on both chat surfaces.
+- Saved on the chat (`chats.turn_state`) so they survive reloads and appear the same on both chat surfaces.
 - After a graded answer, chips suggest the next step (e.g. "Next question", "Explain what I missed").
 
 #### 3.6.3 Quiz mode (reply mode `quiz_question`)
-While a quiz question is open (`chats.quiz_open`, §5.8):
+While a quiz question is open (`turn_state.mode = 'quiz_question'`, §5.8):
 
 ```text
 ┌──────────────────────────────────────────────────┐
@@ -309,7 +311,7 @@ While a quiz question is open (`chats.quiz_open`, §5.8):
 - **End quiz** closes the quiz without grading (§5.8). Normal chips come back from the next reply.
 - Follow-up questions typed mid-quiz keep the quiz open, so the buttons stay until the question is answered or the quiz ends.
 - The quiz buttons don't count toward the monthly message limit. To keep that from being abused, they only work while
-  a question is open and **Hint** works once per question (`chats.hint_used`).
+  a question is open and **Hint** works once per question (`turn_state.hint_used`).
 
 ### 3.7 Learn Mode: Socratic Mastery of One Chapter (L13)
 
@@ -399,7 +401,7 @@ flowchart LR
     end
     subgraph Supabase["Supabase (Free plan)"]
         Auth[Auth JWT<br/>CAPTCHA + email confirmation]
-        PG[(Postgres schema tutor:<br/>users, projects, sources, chunks, starter_*,<br/>chats, attempts, learn_sessions,<br/>usage_log, limits, turn_log, usage)]
+        PG[(Postgres schema tutor:<br/>users, projects incl. templates, sources, chunks,<br/>chats, attempts, learn_sessions,<br/>activity_log, usage)]
         PostgREST[PostgREST<br/>RLS + allow-listed RPCs for authenticated<br/>RPCs for tutor_agent]
         Storage[(Storage bucket kb-files<br/>user folders only)]
         EF[Edge Functions<br/>tutor-turn, tutor-wake, tutor-index, tutor-cleanup]
@@ -425,189 +427,124 @@ flowchart LR
 
 ### 4.2 Schema (`schema tutor`)
 
-Every source owns its passages, as today: `chunks` keeps `source_id` (and its `id`, which search ranks by). Nothing is
-shared between users. Starter content is copied into each user's own `chunks` when their starter project is created.
+**Rule:** a field gets its own column only if something filters, joins, constrains, sums or locks on it. Everything else
+that is descriptive and set once (or rarely) goes in one `meta jsonb` per table. Every source owns its passages, as
+today (`chunks.source_id`, and the `id` search ranks by); nothing is shared between users.
 
-#### A. Starter catalog (owner-built)
+**New tables: 3** (`users`, `learn_sessions`, `activity_log`). Starter content needs no tables of its own.
 
-```sql
-CREATE TABLE tutor.starter_projects (
-  slug text PRIMARY KEY,                -- 'agentic-system-design', 'ai-engineering'
-  name text NOT NULL,
-  for_new_users boolean NOT NULL,       -- true only for agentic-system-design (L6)
-  sort_order int NOT NULL DEFAULT 0,
-  starter_prompts jsonb NOT NULL DEFAULT '[]' CHECK (jsonb_typeof(starter_prompts) = 'array')
-);
-
-CREATE TABLE tutor.starter_sources (
-  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  starter_project text NOT NULL REFERENCES tutor.starter_projects ON DELETE CASCADE,
-  name text NOT NULL,                   -- lesson title, or 'AI Engineering'
-  kind text NOT NULL CHECK (kind IN ('pdf', 'web')),
-  origin text NOT NULL,                 -- lesson URL, or original file name
-  collection text,                      -- 'Hello Interview'
-  sort_order int NOT NULL DEFAULT 0     -- course order
-);
-CREATE UNIQUE INDEX starter_sources_name ON tutor.starter_sources (starter_project, lower(name));
-
--- The master copy of starter passages; copied into each user's chunks (same columns as chunks)
-CREATE TABLE tutor.starter_chunks (LIKE tutor.chunks INCLUDING DEFAULTS INCLUDING GENERATED);
-ALTER TABLE tutor.starter_chunks DROP COLUMN source_id,
-  ADD COLUMN starter_source_id uuid NOT NULL REFERENCES tutor.starter_sources ON DELETE CASCADE;
-```
-
-Starter files are **not** uploaded to Storage. The owner builds `starter_*` with the CLI (`tutor seed-starters`) from
-local files. Copying a starter source into a user's `chunks` is one `INSERT … SELECT` that lists the columns and leaves
-out `id` and the generated `tsv`; nothing is re-embedded. Hello Interview is about 200 passages (~2 MB); *AI
-Engineering* about 1,500 (~15 MB).
-
-#### B. Per-user projects, sources, chunks
-
-Columns that existing rows can't fill are added as nullable, filled by the migration (§4.6), then set `NOT NULL`.
+#### A. Projects, sources, chunks
 
 ```sql
 ALTER TABLE tutor.projects
-  ADD COLUMN user_id uuid DEFAULT auth.uid() REFERENCES auth.users ON DELETE CASCADE,  -- NOT NULL after migration
-  ADD COLUMN starter_project text REFERENCES tutor.starter_projects ON DELETE SET NULL,
+  ADD COLUMN user_id uuid DEFAULT auth.uid() REFERENCES auth.users ON DELETE CASCADE,
+                                         -- NULL only for templates (CHECK below); created_at already exists (db.py)
+  ADD COLUMN template_slug text UNIQUE,  -- set only on starter templates: 'agentic-system-design', 'ai-engineering'
+  ADD COLUMN template_id uuid REFERENCES tutor.projects ON DELETE SET NULL,  -- the template a user's copy came from
   ADD COLUMN starter_prompts jsonb NOT NULL DEFAULT '[]' CHECK (jsonb_typeof(starter_prompts) = 'array'),
-  ADD COLUMN starter_prompts_revision int NOT NULL DEFAULT 0;
--- created_at already exists (db.py)
+  ADD CONSTRAINT projects_owner CHECK ((user_id IS NULL) = (template_slug IS NOT NULL));  -- after migration (§4.6)
 ALTER TABLE tutor.projects DROP CONSTRAINT projects_name_key;
-CREATE UNIQUE INDEX projects_user_name ON tutor.projects (user_id, lower(name));
+CREATE UNIQUE INDEX projects_user_name ON tutor.projects (user_id, lower(name)) WHERE user_id IS NOT NULL;
 
 ALTER TABLE tutor.sources
-  ADD COLUMN user_id uuid DEFAULT auth.uid() REFERENCES auth.users ON DELETE CASCADE,   -- NOT NULL after migration
-  ADD COLUMN starter_source_id uuid REFERENCES tutor.starter_sources ON DELETE SET NULL,
-  ADD COLUMN collection text,
-  ADD COLUMN sort_order int NOT NULL DEFAULT 0,
-  ADD COLUMN storage_path text,      -- set by trigger, never by the browser; NULL for starter rows (L1)
-  ADD COLUMN byte_size bigint NOT NULL DEFAULT 0,             -- file size, shown in the table
-  ADD COLUMN db_bytes bigint NOT NULL DEFAULT 0,              -- database size of its passages (the limit, §4.5.1)
-  ADD COLUMN reserved_bytes bigint NOT NULL DEFAULT 0,        -- estimate held while indexing (§4.5.1)
-  ADD COLUMN active_version int NOT NULL DEFAULT 1,           -- which chunks search uses
+  ADD COLUMN template_source_id uuid REFERENCES tutor.sources ON DELETE SET NULL,  -- set = starter row (L1, L11)
   ADD COLUMN status text NOT NULL DEFAULT 'pending'
     CHECK (status IN ('pending', 'indexing', 'ready', 'failed')),
-  ADD COLUMN error_code text,        -- 'too_big', 'no_text', 'fetch_failed', 'needs_login', 'timeout', 'no_storage', …
-  ADD COLUMN error_message text,
-  ADD COLUMN parse_mode text,        -- 'bookmarks', 'headings', 'pages', 'web' (for metrics)
-  ADD COLUMN embed_tokens int,
-  ADD COLUMN job_token uuid,         -- lease of the indexing job that owns this source (§5.4)
-  ADD COLUMN hidden_at timestamptz,  -- starter rows are hidden, not deleted, so quiz history survives (L11)
-  ADD COLUMN created_at timestamptz NOT NULL DEFAULT now(),
-  ADD COLUMN indexing_started_at timestamptz,
-  ADD COLUMN indexed_at timestamptz;
--- Existing sources_project_name (project_id, lower(name)) stays.
+  ADD COLUMN byte_size bigint NOT NULL DEFAULT 0,   -- file in Storage; summed for the file-storage limit
+  ADD COLUMN db_bytes bigint NOT NULL DEFAULT 0,    -- passages in the database: estimate while indexing, exact after
+  ADD COLUMN version int NOT NULL DEFAULT 1,        -- which chunks search uses (§5.5)
+  ADD COLUMN job_started_at timestamptz,            -- lease of the indexing job; stale after 5 min (§5.4)
+  ADD COLUMN hidden_at timestamptz,                 -- starter rows are hidden, not deleted (L11)
+  ADD COLUMN meta jsonb NOT NULL DEFAULT '{}';
+    -- { "collection": "Hello Interview", "sort_order": 3, "parse_mode": "bookmarks|headings|pages|web|web_rendered|web_agent",
+    --   "error": "too_big|no_text|fetch_failed|needs_login|timeout|no_storage", "indexed_at": "…" }
+-- Existing sources_project_name (project_id, lower(name)) and ingested_at (now meaning "added") stay.
+-- Owner comes from the project (no user_id here).
 
--- storage_path is derived, so a user can never point a source at someone else's file
-CREATE FUNCTION tutor.sources_set_path() RETURNS trigger LANGUAGE plpgsql AS $$
-BEGIN
-  NEW.storage_path := CASE
-    WHEN NEW.starter_source_id IS NOT NULL THEN NULL
-    WHEN NEW.kind = 'pdf' THEN NEW.user_id || '/' || NEW.project_id || '/' || NEW.id || '/original.pdf'
-    ELSE NEW.user_id || '/' || NEW.project_id || '/' || NEW.id || '/snapshot.md' END;
-  RETURN NEW;
-END $$;
-CREATE TRIGGER sources_set_path BEFORE INSERT OR UPDATE OF storage_path, user_id, project_id ON tutor.sources
-  FOR EACH ROW EXECUTE FUNCTION tutor.sources_set_path();
-
--- chunks keeps source_id and id; a version per source gives zero-downtime refresh (§5.5)
 ALTER TABLE tutor.chunks ADD COLUMN version int NOT NULL DEFAULT 1;
 DROP INDEX tutor.chunks_source_ord;
 CREATE UNIQUE INDEX chunks_source_ver_ord ON tutor.chunks (source_id, version, ord);
 ```
 
-#### C. Chats, Learn, usage and users
+- **Starter content is ordinary projects** with no owner and a `template_slug`. The owner builds them with today's
+  ingest CLI. RLS never shows ownerless rows to users. A user's copy points back with `template_id` and
+  `template_source_id`, which **Start from …** and **Restore** use.
+- **Storage path is a fixed rule, not a column:** `kb-files/{user_id}/{source_id}.pdf` (or `.md` for a link
+  snapshot). The Storage policy and `tutor-index` both check it, so there is nothing to store or spoof. Starter rows
+  have no file (L1).
+
+#### B. Chats and Learn
 
 ```sql
--- Chips, quiz state and chat kind (L5, L9, L13)
-ALTER TABLE tutor.chats
-  ADD COLUMN kind text NOT NULL DEFAULT 'chat' CHECK (kind IN ('chat', 'learn')),
-  ADD COLUMN latest_suggestions jsonb NOT NULL DEFAULT '[]' CHECK (jsonb_typeof(latest_suggestions) = 'array'),
-  ADD COLUMN suggestions_for_len int,
-  ADD COLUMN quiz_open boolean NOT NULL DEFAULT false,
-  ADD COLUMN quiz_section text,      -- label for the quiz header, e.g. 'Agents and Harnesses › Tool calls'
-  ADD COLUMN hint_used boolean NOT NULL DEFAULT false;  -- for the open question (quiz or Learn); reset per question
+-- Chips and quiz state for the latest reply (L5, L9), written only by the server
+ALTER TABLE tutor.chats ADD COLUMN turn_state jsonb NOT NULL DEFAULT '{}';
+  -- { "for_len": 14, "mode": "answer|quiz_question|quiz_grade|learn", "suggestions": [...],
+  --   "quiz_section": "Agents and Harnesses › Tool errors", "hint_used": false }
+  -- A quiz question is open when mode = 'quiz_question'.
 
--- Learn mode (L13): one session per user per chapter
+-- Learn mode (L13): one session per user per chapter; a chat is a Learn chat when it has a row here
 CREATE TABLE tutor.learn_sessions (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id uuid NOT NULL REFERENCES auth.users ON DELETE CASCADE,
-  project_id uuid NOT NULL REFERENCES tutor.projects ON DELETE CASCADE,
   chat_id uuid NOT NULL UNIQUE REFERENCES tutor.chats ON DELETE CASCADE,
   source_id uuid NOT NULL REFERENCES tutor.sources ON DELETE CASCADE,
-  chapter text,                      -- PDF chapter; NULL when the whole source is the chapter (lesson, link)
-  goal_level int NOT NULL DEFAULT 4 CHECK (goal_level IN (4, 5)),
-  phase text NOT NULL DEFAULT 'diagnostic'
-    CHECK (phase IN ('diagnostic', 'learning', 'final', 'mastered')),
-  skill_map jsonb NOT NULL DEFAULT '[]',
-    -- [{ "name", "sections": [section_key…], "level",
-    --    "checks": [{ "result": "correct|partial|wrong", "kind": "diagnostic|practice|review|edge|teach_back",
-    --                 "unprompted", "after_explanation", "at" }] }]
-  final_passed_at timestamptz,
-  started_at timestamptz NOT NULL DEFAULT now(),
+  chapter text,                       -- PDF chapter; NULL when the whole source is the chapter
+  state jsonb NOT NULL DEFAULT '{}',
+    -- { "goal_level": 4, "phase": "diagnostic|learning|final|mastered",
+    --   "subskills": [{ "name", "sections": [section_key…], "level",
+    --                   "checks": [{ "result", "kind", "unprompted", "after_explanation", "difficulty", "at" }] }] }
   mastered_at timestamptz,
   updated_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE UNIQUE INDEX learn_sessions_chapter ON tutor.learn_sessions (user_id, source_id, coalesce(chapter, ''));
+```
 
--- One row per user: seeding gate, activity (L14), plan
+#### C. Users and activity
+
+```sql
+-- One row per user: seeding gate, activity and deletion (L14), plan
 CREATE TABLE tutor.users (
   user_id uuid PRIMARY KEY REFERENCES auth.users ON DELETE CASCADE,
-  seeded_at timestamptz,
-  last_active_at timestamptz NOT NULL DEFAULT now(),
   plan text NOT NULL DEFAULT 'free' CHECK (plan IN ('free', 'premium')),  -- set by billing later
   never_delete boolean NOT NULL DEFAULT false,  -- true for test@example.com; set by the owner
+  last_active_at timestamptz NOT NULL DEFAULT now(),
   warned_at timestamptz,                         -- deletion warning sent; cleared by touch_activity()
-  warnings_sent int NOT NULL DEFAULT 0,
-  returns_after_warning int NOT NULL DEFAULT 0   -- for the clean-up metric (§8)
+  seeded_at timestamptz
 );
 CREATE INDEX users_last_active ON tutor.users (last_active_at) WHERE plan = 'free' AND NOT never_delete;
--- A row is created for every auth user: by an AFTER INSERT trigger on auth.users that only inserts this row
+-- A row is created for every auth user by an AFTER INSERT trigger on auth.users that only inserts this row
 -- (ON CONFLICT DO NOTHING; it cannot fail a sign-up), and by the migration for existing users.
 
--- Monthly allowances (§4.5.1). Rows are never deleted when the thing is deleted.
-CREATE TABLE tutor.usage_log (
+-- One row per turn or project creation: the monthly allowances and the metrics (§4.5.1, §8).
+-- user_id has no foreign key, so rows (and retention numbers) survive account deletion; the clean-up job
+-- keeps them, and they hold no content.
+CREATE TABLE tutor.activity_log (
   id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-  user_id uuid NOT NULL REFERENCES auth.users ON DELETE CASCADE,
-  kind text NOT NULL CHECK (kind IN ('message', 'project')),
-  created_at timestamptz NOT NULL DEFAULT now()
-);
-CREATE INDEX usage_log_user_kind_time ON tutor.usage_log (user_id, kind, created_at);
-
--- Every user limit's value, per plan (premium rows are added when pricing is decided, §10)
-CREATE TABLE tutor.limits (
-  plan text NOT NULL CHECK (plan IN ('free', 'premium')),
-  name text NOT NULL CHECK (name IN ('messages', 'projects', 'kb_bytes', 'file_bytes')),
-  value bigint NOT NULL,
-  PRIMARY KEY (plan, name)
-);
-
--- One row per turn: metrics (§8). Survives account deletion so retention numbers aren't biased.
-CREATE TABLE tutor.turn_log (
-  id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-  user_id uuid REFERENCES auth.users ON DELETE SET NULL,
-  user_hash text NOT NULL,           -- stable hash of user_id, kept after deletion
-  chat_id uuid REFERENCES tutor.chats ON DELETE SET NULL,
+  user_id uuid NOT NULL,
+  kind text NOT NULL CHECK (kind IN ('turn', 'project')),
+  counted boolean NOT NULL,          -- uses an allowance (false for free buttons and starter projects)
+  outcome text NOT NULL DEFAULT 'pending' CHECK (outcome IN ('pending', 'ok', 'failed', 'limit')),
+  chat_id uuid,
   created_at timestamptz NOT NULL DEFAULT now(),
-  via text NOT NULL CHECK (via IN ('typed', 'starter', 'chip', 'button')),
-  button text,                       -- 'idk', 'hint', 'end_quiz', 'just_tell_me', 'harder', 'easier'
-  mode text CHECK (mode IN ('answer', 'quiz_question', 'quiz_grade', 'learn')),
-  outcome text NOT NULL CHECK (outcome IN ('ok', 'failed', 'limit')),
-  latency_ms int,
-  input_tokens int,
-  output_tokens int
+  meta jsonb NOT NULL DEFAULT '{}'
+    -- turns: { "via": "typed|starter|chip|button", "button": "idk|hint|…", "mode": "…",
+    --          "latency_ms": 2400, "input_tokens": 1800, "output_tokens": 350 }
 );
-CREATE INDEX turn_log_user_time ON tutor.turn_log (user_id, created_at);
+CREATE INDEX activity_log_user_time ON tutor.activity_log (user_id, kind, created_at);
 ```
+
+- **Limit values** come from `tutor.limit_value(plan, name)`, a small immutable SQL function (`messages` 100,
+  `projects` 2, `kb_bytes` 25 MB, `file_bytes` 25 MB for `free`). Changing a number is one line in a migration;
+  premium is one more branch (§10).
 
 `attempts` is unchanged: it keys on `(source_id, section_key)`, and each user has their own source rows.
 
 ### 4.3 Search, Citations and Quizzes
 
 - **Searchable sources** of a project: `hidden_at IS NULL` and `status = 'ready'` (or a source being refreshed, whose
-  previous version stays searchable), joined on `chunks.version = sources.active_version`.
+  previous version stays searchable), joined on `chunks.version = sources.version`.
 - `catalog`, `search_candidates`, `mastery`, `quiz_material` and `section_ref` keep `chunks c JOIN sources s ON
-  c.source_id = s.id`, add the version join and the hidden filter, and check `projects.user_id` against the chat's user.
+  c.source_id = s.id`, add the version join and the hidden filter, and check `projects.user_id` against the chat's user (template projects are never searched directly).
   `search_candidates` keeps returning `c.id`, which `Store.search` uses for rank fusion (store.py).
 - **No vector index in v1:** each search scans one project's passages; a large project is a few thousand, which an
   exact scan handles in milliseconds (as today, db.py). Add HNSW only if search latency shows a need.
@@ -622,23 +559,23 @@ CREATE INDEX turn_log_user_time ON tutor.turn_log (user_id, created_at);
 
 ```text
 kb-files/
-└── {user_id}/{project_id}/{source_id}/
-        ├── original.pdf     (user PDF)
-        └── snapshot.md      (user link snapshot)
+└── {user_id}/
+        ├── {source_id}.pdf     (user PDF)
+        └── {source_id}.md      (user link snapshot)
 ```
 
 - Bucket settings: `file_size_limit = 25 MB` (a safety limit; Supabase Free allows up to 50 MB),
-  `allowed_mime_types = {application/pdf, text/markdown}`. No `templates/` folder.
+  `allowed_mime_types = {application/pdf, text/markdown}`. Starter content has no files here.
 
 ```sql
--- Upload only to the path of one of the user's own pending sources (the path itself is set by the trigger)
+-- Upload only to {own uid}/{id}.pdf of one of the user's own pending PDF sources
 CREATE POLICY kb_user_insert ON storage.objects FOR INSERT TO authenticated
   WITH CHECK (
     bucket_id = 'kb-files'
     AND (storage.foldername(storage.objects.name))[1] = (SELECT auth.uid()::text)
-    AND EXISTS (SELECT 1 FROM tutor.sources s
-                WHERE s.storage_path = storage.objects.name     -- qualified: sources also has a "name" column
-                  AND s.user_id = auth.uid() AND s.status = 'pending')
+    AND EXISTS (SELECT 1 FROM tutor.sources s JOIN tutor.projects p ON p.id = s.project_id
+                WHERE p.user_id = auth.uid() AND s.status = 'pending' AND s.kind = 'pdf'
+                  AND storage.objects.name = auth.uid() || '/' || s.id || '.pdf')  -- qualified: sources has "name" too
   );
 CREATE POLICY kb_user_select ON storage.objects FOR SELECT TO authenticated
   USING (bucket_id = 'kb-files' AND (storage.foldername(name))[1] = (SELECT auth.uid()::text));
@@ -646,44 +583,45 @@ CREATE POLICY kb_user_delete ON storage.objects FOR DELETE TO authenticated
   USING (bucket_id = 'kb-files' AND (storage.foldername(name))[1] = (SELECT auth.uid()::text));
 ```
 
-- **Downloads:** the browser calls `createSignedUrl(storage_path, 60, { download: name })` with the user's JWT.
-  Starter rows have no `storage_path`, so there is nothing to sign.
-- **Daytona (L12):** `tutor-index` verifies the JWT, loads each source, checks it belongs to the caller **and** that its
-  `storage_path` starts with `{caller uid}/{project_id}/{source_id}/`, reads the real object size, and with the
-  Supabase service key (held by the Edge Function, never by Daytona) mints a signed download URL (1 hour) for a PDF
-  or a signed upload URL with `upsert: true` for `snapshot.md` (Supabase signed upload URLs last 2 hours). Daytona
-  holds no Storage key; it still holds its `tutor_agent` database key and the OpenAI key, as today.
+- **Downloads:** the browser calls `createSignedUrl('{uid}/{source_id}.pdf', 60, { download: name })` with the
+  user's JWT. Starter rows have no file, so there is nothing to sign.
+- **Daytona (L12):** `tutor-index` verifies the JWT, loads each source and checks its project belongs to the caller,
+  builds the path from the caller's uid and the source id (never from the request), reads the real object size, and
+  with the Supabase service key (held by the Edge Function, never by Daytona) mints a signed download URL (1 hour)
+  for a PDF or a signed upload URL with `upsert: true` for the `.md` snapshot (Supabase signed upload URLs last
+  2 hours). Daytona holds no Storage key; it still holds its `tutor_agent` database key and the OpenAI key, as today.
 
 ### 4.5 RLS, Grants and Limits
 
-**Tables**
+**Tables** (ownership is always `projects.user_id = auth.uid()`; template projects have no owner, so no user sees
+them directly)
 
 | Table | Browser (`authenticated`) | Notes |
 |---|---|---|
-| `projects` | `SELECT`, `UPDATE (name)`, `DELETE` where `user_id = auth.uid()` | **No `INSERT`**: projects are created only by `create_project(name)` (checks the monthly allowance) and the starter functions. |
-| `sources` | `SELECT`; `INSERT (project_id, name, kind, origin, byte_size)`; `UPDATE (name)` and `DELETE` only where `starter_source_id IS NULL`; all on own rows in own projects | Insert `WITH CHECK`: own project, and `within_limits()` (pending-source cap, file storage for the declared size, and knowledge base space left, §4.5.1). Every other column is set by defaults, the trigger or server RPCs. Starter rows are hidden with `hide_source()`, never deleted or renamed. |
-| `chunks`, `starter_*` | None | Only `SECURITY DEFINER` functions and `tutor_agent`. |
-| `chats` | `SELECT`; `INSERT (project_id, title)`; `UPDATE (title)`; `DELETE`; own rows, own project | `kind`, quiz, hint and suggestion columns, `busy_until` and `history` are written only by server RPCs. Learn chats are created by `start_learn_session()`. |
+| `projects` | `SELECT`, `UPDATE (name)`, `DELETE` on own rows | **No `INSERT`**: projects are created only by `create_project(name)` (checks the monthly allowance) and the starter functions. |
+| `sources` | `SELECT`; `INSERT (project_id, name, kind, origin, byte_size)`; `UPDATE (name)` and `DELETE` only where `template_source_id IS NULL`; all in own projects | Insert `WITH CHECK`: own project and `can_add_source(byte_size)` (pending-source cap, file storage for the declared size, knowledge base space left, §4.5.1). Every other column is set by defaults or server RPCs. Starter rows are hidden with `hide_source()`, never deleted or renamed. |
+| `chunks` | None | Only `SECURITY DEFINER` functions and `tutor_agent`. |
+| `chats` | `SELECT`; `INSERT (project_id, title)`; `UPDATE (title)`; `DELETE`; own rows, own project | `turn_state`, `busy_until` and `history` are written only by server RPCs. Learn chats are created by `start_learn_session()`. |
 | `learn_sessions` | `SELECT` own rows | Written only by `start_learn_session()` and the agent's RPCs, so a learner can't set their own levels. |
 | `attempts` | As today (`SELECT` own) | Unchanged. |
-| `users`, `usage_log`, `limits`, `turn_log` | None | Read through `my_usage()`. |
+| `users`, `activity_log` | None | Read through `my_usage()`. |
 
 **Functions the browser may call** (all `SECURITY DEFINER`, all take the caller from `auth.uid()` and never a user id
 argument, each with an explicit `GRANT EXECUTE … TO authenticated`; `functions.sql` revokes everything else from
 `authenticated`):
-`ensure_starter_projects()`, `create_project(name)`, `start_from_starter(slug)`, `hide_source(source_id)`,
+`ensure_starter_projects()`, `create_project(name)`, `start_from_template(slug)`, `hide_source(source_id)`,
 `restore_starter_sources(project_id)`, `start_learn_session(source_id, chapter, goal_level)`, `my_usage()`,
 `delete_my_account()` (marks the account for the clean-up job to delete now, §4.7). Internal helpers such as
-`add_starter_project`, `use_allowance` and `within_limits` are not granted to `authenticated`. Everything the agent
-server calls stays granted to `tutor_agent` only.
+`copy_template`, `use_allowance`, `can_add_source` and `limit_value` are not granted to `authenticated`. Everything
+the agent server calls stays granted to `tutor_agent` only.
 
 **Security tests gate steps 2 and 5** (§9): with two users, every table and RPC above is checked for read, write,
 update and delete of the other user's rows, and every Storage path for upload, download and delete.
 
 #### 4.5.1 Limits (L10): the standard set
 
-Every limit belongs to one of four kinds, each with one counting rule. The four user limits are rows in
-`tutor.limits` (per plan); safety limits and backstops are constants or settings in code.
+Every limit belongs to one of four kinds, each with one counting rule. The four user limits come from
+`limit_value(plan, name)`; safety limits and backstops are constants or settings in code.
 
 | Kind | Limit | Free value | Counts | Doesn't count |
 |---|---|---|---|---|
@@ -691,7 +629,7 @@ Every limit belongs to one of four kinds, each with one counting rule. The four 
 | | New projects | 2 | Every project created with `create_project` | Starter projects (seeded, migrated, or **Start from …**) |
 | **Total per user** (frees up when things are deleted) | Knowledge base size | 25 MB | Database size (passage text + embeddings) of the user's own PDFs and links, across all projects; about 2,500 passages | Starter content; the files themselves |
 | | File storage | 25 MB | Bytes in Supabase Storage: the user's uploaded PDFs and link snapshots, including uploads still pending | Starter content (not in Storage) |
-| **Safety** (per file, request or day; not shown as an allowance) | File size | 25 MB (bucket) | | |
+| **Safety** (per file or request; not shown as an allowance) | File size | 25 MB (bucket) | | |
 | | Pending sources | 10 per user; a pending source older than 30 min is failed and its file deleted | | |
 | | Link fetch | https on port 443 only, 5 MB, 15 s | | |
 | | PDF parse | 2,000 pages, 60 s, in a subprocess | | |
@@ -704,29 +642,29 @@ Every limit belongs to one of four kinds, each with one counting rule. The four 
 
 **Standard rules**
 
-1. **Allowances are used only on success.** `use_allowance(kind)` **reserves** a `usage_log` row when the work starts
-   and the row is **deleted if the work fails** (a failed turn, a refused project). It locks the user's `tutor.users`
-   row (`FOR UPDATE`) first, so two parallel requests can't both take the last message.
-2. **Deleting never refunds a monthly allowance; deleting does free knowledge base space** (it is computed from the
-   sources that exist).
+1. **Allowances are used only on success.** `use_allowance(kind)` inserts an `activity_log` row with
+   `counted = true, outcome = 'pending'` when the work starts; the row becomes `ok` on success or `failed` on failure,
+   and only `pending` and `ok` rows count. It locks the user's `tutor.users` row (`FOR UPDATE`) first, so two parallel
+   requests can't both take the last message.
+2. **Deleting never refunds a monthly allowance** (the log stays); **deleting does free space** (space is computed
+   from the sources that exist).
 3. **Checked once, on the server, before the work starts:**
-   - Messages: `claim_chat` calls `use_allowance('message')` (unless the turn is a free button); the turn removes the
-     row if it fails.
+   - Messages: `claim_chat` calls `use_allowance('turn')` (free buttons log a row with `counted = false`).
    - Projects: `create_project(name)` calls `use_allowance('project')`.
-   - Knowledge base size: a user's size is `sum(coalesce(nullif(db_bytes, 0), reserved_bytes))` over their sources
-     `WHERE starter_source_id IS NULL`. The `sources` insert policy only checks that some space is left and that the
-     user has fewer than 10 pending sources. The real check is in `reserve_source_bytes(source_id, estimate)`, called
-     by `/index` after parsing and **before embedding** (estimate = passages × 10 KB), under the same per-user lock,
-     so parallel jobs can't overshoot. `commit_source_index` replaces the reservation with the exact `db_bytes`.
-   - File storage: a user's use is `sum(byte_size)` over their own sources, pending ones included. The `sources`
-     insert policy checks the declared `byte_size` fits (same per-user lock), so the space is held before the upload
-     starts; `tutor-index` replaces it with the real object size and fails the source if it no longer fits. A link's
-     snapshot is checked after fetching, before upload.
+   - Knowledge base size: `sum(db_bytes)` over the user's sources with `template_source_id IS NULL`. The insert
+     policy only checks that some space is left. The real check is `reserve_source_bytes(source_id, estimate)`,
+     called by `/index` after parsing and **before embedding** (estimate = passages × 10 KB), under the same per-user
+     lock, so parallel jobs can't overshoot; it writes the estimate into `db_bytes`, and the commit replaces it with
+     the exact size.
+   - File storage: `sum(byte_size)` over the same sources, pending ones included. The insert policy checks the
+     declared size fits (same lock), so the space is held before the upload starts; `tutor-index` replaces it with
+     the real object size and fails the source if it no longer fits. A link's snapshot is checked after fetching,
+     before upload.
    - The browser checks the same numbers first only to show the message sooner; it is never the enforcement.
-4. **One error shape** for request-time limits (messages, projects):
-   `429 { "error": "limit", "limit": "messages", "used": 100, "max": 100, "resets_on": "2027-01-01" }`, where
-   `limit` is the `tutor.limits.name`. File storage uses the same shape when the insert is refused. The knowledge base
-   size is checked in the background, so it shows as a failed source with `error_code = 'too_big'` instead.
+4. **One error shape** for request-time limits (messages, projects, file storage on insert):
+   `429 { "error": "limit", "limit": "messages", "used": 100, "max": 100, "resets_on": "2027-01-01" }`, where `limit`
+   is the `limit_value` name. The knowledge base size is checked in the background, so it shows as a failed source
+   with `meta.error = 'too_big'` instead.
 5. **One UI pattern**, always counting what is **left**:
    - "{left} of {max} {thing} left {this month}": "87 of 100 messages left this month", "1 of 2 new projects left this
      month", "12.6 of 25 MB left", "Files: 18.2 of 25 MB left".
@@ -740,6 +678,10 @@ Every limit belongs to one of four kinds, each with one counting rule. The four 
 
 ### 4.6 Seeding and Migration
 
+#### Templates
+Each starter is an ordinary project with `user_id = NULL` and a `template_slug`, built by the owner with the ingest
+CLI (`tutor ingest --template agentic-system-design …`). Lesson order and collection go in each source's `meta`.
+
 #### New users: `ensure_starter_projects()`
 
 Called by the shell on every app load. It records activity every time and seeds only the first time.
@@ -747,44 +689,44 @@ Called by the shell on every app load. It records activity every time and seeds 
 ```sql
 CREATE OR REPLACE FUNCTION tutor.ensure_starter_projects()
 RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = tutor, pg_temp AS $$
-DECLARE uid uuid := auth.uid(); sp record;
+DECLARE uid uuid := auth.uid();
 BEGIN
   IF uid IS NULL THEN RAISE EXCEPTION 'unauthenticated'; END IF;
   INSERT INTO users (user_id) VALUES (uid) ON CONFLICT DO NOTHING;   -- normally created at sign-up already
   PERFORM touch_activity();                                          -- §4.7
+  IF capacity_paused() THEN RETURN; END IF;                          -- §4.5.1; seeded on a later load
   UPDATE users SET seeded_at = now() WHERE user_id = uid AND seeded_at IS NULL;
   IF NOT FOUND THEN RETURN; END IF;                                  -- already seeded once
-  FOR sp IN SELECT * FROM starter_projects WHERE for_new_users ORDER BY sort_order LOOP
-    PERFORM add_starter_project(uid, sp.slug);
-  END LOOP;
+  PERFORM copy_template(uid, 'agentic-system-design');               -- the only starter for new users (L6)
 END $$;
 ```
 
-`add_starter_project(uid, slug)` (internal) inserts the project (copying `starter_prompts`; if the user already has a
-project with that name it adds a suffix, "Agentic System Design (2)") and one `sources` row per `starter_sources` row
-with `status = 'ready'` and no `storage_path`, then copies that starter source's passages into `chunks`.
-`start_from_starter(slug)` calls it for a starter the user doesn't currently have: **Agentic System Design** for
-everyone, and **AI Engineering** only for users who had it at migration.
+`copy_template(uid, slug)` (internal) copies the template project (name, `starter_prompts`; if the user already has a
+project with that name it adds a suffix, "Agentic System Design (2)") with `template_id` set, then each of its sources
+with `template_source_id` set, `status = 'ready'` and the same `meta`, then each source's passages: one
+`INSERT INTO chunks (…) SELECT …` that lists the columns and leaves out `id` and the generated `tsv`; nothing is
+re-embedded. `start_from_template(slug)` calls it for a template the user doesn't currently have: **Agentic System
+Design** for everyone, and **AI Engineering** only for accounts created before the migration (`auth.users.created_at` before
+the migration date, a constant in the function).
 
 #### Existing users (L7), one transaction, rehearsed on a copy of the database first
-1. Build the starter catalog from today's data: *AI Engineering* → one `starter_sources` row; Hello Interview →
-   **11 rows**, one per lesson, keyed by each passage's `section_key` (the lesson URL as `web.py` stores it). Copy the
-   passages into `starter_chunks`.
+1. Turn today's two shared projects into templates: set `template_slug` on each. Split Hello Interview's one source
+   into **11 sources**, one per lesson, moving each passage by its `section_key` (the lesson URL as `web.py` stores
+   it), with course order and collection in `meta`.
 2. Insert a `tutor.users` row for **every** `auth.users` user with `last_active_at = now()` and `seeded_at = now()`;
    set `never_delete` for `test@example.com`.
-3. For every existing user (including the owner): `add_starter_project` for both projects (fills `user_id`).
+3. For every existing user (including the owner): `copy_template` for both templates.
 4. Move each user's chats to their own copy of the project they were in.
 5. Re-point each user's `attempts`: from the old Hello Interview source to that user's lesson source whose passages
    have the same `section_key`; from the old *AI Engineering* source to that user's *AI Engineering* source.
-6. Delete the old shared projects (their sources and passages cascade, after step 1 copied them).
-7. `ALTER COLUMN user_id SET NOT NULL` on `projects` and `sources`.
-8. Check per user that chat and attempt counts match before and after; then re-run the judged evals for both projects
+6. Add the `projects_owner` check (only templates have no owner).
+7. Check per user that chat and attempt counts match before and after; then re-run the judged evals for both projects
    (§8.2).
-9. Show existing users an in-app notice of the new limits and the 45-day rule the first time they load the app.
+8. Show existing users an in-app notice of the new limits and the 45-day rule the first time they load the app.
 
 **Restore (L11):** `restore_starter_sources(project_id)` clears `hidden_at` on the user's hidden starter rows (their
-passages were kept) and re-adds any starter row that is missing (copying its passages again; at most once per
-starter row per day). Restored rows keep their quiz history.
+passages were kept) and re-adds any template source that is missing (copying its passages again; at most once per
+source per day). Restored rows keep their quiz history.
 
 ### 4.7 Account Activity and Inactive-Account Deletion (L14)
 
@@ -794,7 +736,7 @@ puts an over-limit Free database into read-only mode, which would stop chat for 
 
 #### Recording activity
 - `tutor.touch_activity()` sets `users.last_active_at = now()` for the caller, writing only when the stored value is
-  more than an hour old. If `warned_at` was set, it clears it and adds 1 to `returns_after_warning`.
+  more than an hour old, and clears `warned_at`.
 - Called on **every app load** (inside `ensure_starter_projects()`) and on **every activity** that reaches the
   server: `claim_chat` (Chats and Learn turns), project and source RPCs, and `tutor-index`.
 - Supabase's `auth.users.last_sign_in_at` is not enough: a remembered session refreshes its token without a new
@@ -812,7 +754,7 @@ puts an over-limit Free database into read-only mode, which would stop chat for 
 #### Warning email (day 38)
 - The daily `tutor-cleanup` run emails free accounts with 38–44 days of inactivity and `warned_at IS NULL`: "Your
   Tutor account will be deleted on {date} because it hasn't been used. Sign in to keep it." It links to the app's
-  fixed URL (no sign-in token in the email). It sets `warned_at` and adds 1 to `warnings_sent`.
+  fixed URL (no sign-in token in the email). It sets `warned_at` and logs the send.
 - Sent through Resend: `RESEND_API_KEY` is an Edge Function secret; the owner verifies the sending domain once, with
   SPF, DKIM and DMARC. Supabase Auth's own emails move to the same provider (custom SMTP), since the built-in sender's
   low hourly limit would block sign-ups.
@@ -830,7 +772,7 @@ puts an over-limit Free database into read-only mode, which would stop chat for 
   3. Delete their Storage files: list `kb-files/{user_id}/` recursively, page by page, and remove every object. If any
      removal fails, skip the user this run (Supabase won't delete an auth user who still owns Storage objects).
   4. Delete the user with `auth.admin.deleteUser`. `ON DELETE CASCADE` removes their `tutor.users` row, projects,
-     sources, passages, chats, attempts, learn sessions and usage log; `turn_log` keeps only the hashed id.
+     sources, passages, chats, attempts and learn sessions; `activity_log` rows stay (no content, no foreign key).
   5. Log counts (users, bytes, passages removed).
 - **Safety:** at most 50 deletions per run. If more than 20 accounts **and** more than 20% of free accounts are
   eligible at once, the run stops and alerts the owner, who approves it by setting a flag (this catches a bug that
@@ -856,22 +798,22 @@ sequenceDiagram
     participant AI as OpenAI embeddings
 
     U->>DB: INSERT sources (project_id, name, kind, origin, byte_size) — pending cap and space checked; path set by trigger
-    U->>S: PUT the source's storage_path (policy: own pending source)
+    U->>S: PUT {uid}/{source_id}.pdf (policy: own pending source)
     U->>EF: POST { project_id, source_ids }
     EF->>EF: Verify JWT; check ownership, path prefix and real size; check site capacity; mint signed URLs; wake Daytona
     EF->>API: POST /index { user_id, sources: [{ id, kind, get_url | origin, put_url }] }
     API-->>EF: 202
     loop Each source
-        API->>DB: RPC claim_source(source_id, user_id) — sets indexing, job_token, next version
+        API->>DB: RPC claim_source(source_id, user_id) — sets indexing and job_started_at (the lease)
         API->>API: Download PDF (signed URL) or fetch page (SSRF guard)
         API->>API: Parse in a subprocess, chunk (500/50)
-        API->>DB: RPC reserve_source_bytes(source_id, job_token, passages × 10 KB) — fails as too_big if no space
+        API->>DB: RPC reserve_source_bytes(source_id, job_started_at, passages × 10 KB) — fails as too_big if no space
         API->>AI: Embed in batches of 100
-        API->>DB: RPC stage_source_chunks(source_id, job_token, version, batch) × N
+        API->>DB: RPC stage_source_chunks(source_id, job_started_at, batch) × N (written as version + 1)
         opt Link
             API->>S: PUT snapshot.md (signed upload URL, upsert)
         end
-        API->>DB: RPC commit_source_index(source_id, job_token, version) — swap version, exact db_bytes, ready
+        API->>DB: RPC commit_source_index(source_id, job_started_at) — swap version, exact db_bytes, ready
     end
     U->>DB: Poll sources every 3 s while pending/indexing
 ```
@@ -880,7 +822,7 @@ sequenceDiagram
 Parsing runs in a **subprocess** with a 2,000-page and 60-second limit, so a malformed or huge PDF can't stall chat or
 reach the server's secrets.
 1. **Bookmarks present:** today's `read_pdf` + `build_nodes`, unchanged (keeps *AI Engineering* citations and evals
-   identical). `parse_mode = 'bookmarks'`.
+   identical). `meta.parse_mode = 'bookmarks'`.
 2. **No bookmarks:** split by Markdown-style headings if `pypdf` text shows them (`'headings'`), else group pages
    (`Pages 1–5`, `'pages'`), so citations and quiz sections still work.
 3. **No text** (< 50 non-space characters): fail with `no_text`, "No selectable text found (this PDF may be a scanned
@@ -892,7 +834,7 @@ reach the server's secrets.
    header), so DNS can't change between the check and the connection; reject private, loopback, link-local,
    unspecified, metadata and IPv4-mapped IPv6 addresses in any notation; follow redirects manually and re-check every
    hop; `trust_env=False` so no proxy setting bypasses the check; stop reading at 5 MB while streaming; 15 s timeout.
-3. **Extract**, cheapest first; `parse_mode` records which step worked:
+3. **Extract**, cheapest first; `meta.parse_mode` records which step worked:
    1. **`trafilatura`** (`'web'`): `trafilatura.extract` on the fetched bytes, never its own fetcher.
    2. **Playwright render** (`'web_rendered'`), if step 1 gives under 200 characters: headless Chromium loads the page,
       waits for the network to settle, and `trafilatura` extracts from the rendered HTML.
@@ -912,16 +854,17 @@ reach the server's secrets.
    set the source name to the page title (de-duplicated), parse with `web._page_nodes()`.
 
 ### 5.4 Statuses and Stale Jobs
-- `sources.status`: `pending` (row created) → `indexing` (claimed) → `ready` / `failed` (with `error_code`).
-- `claim_source` gives the job a fresh `job_token`. Every later RPC (`reserve_source_bytes`, `stage_source_chunks`,
-  `commit_source_index`) must present it, so a slow job that was taken over can't write into the new job's version.
+- `sources.status`: `pending` (row created) → `indexing` (claimed) → `ready` / `failed` (with `meta.error`).
+- `claim_source` sets `job_started_at`, which is the job's lease. Every later RPC (`reserve_source_bytes`,
+  `stage_source_chunks`, `commit_source_index`) must present it, so a slow job that was taken over can't write into
+  the new job's version.
 - **Stale jobs:** a source still `indexing` after 5 minutes can be claimed again (same pattern as
   `chats.busy_until`); the new claim deletes the abandoned version's partial passages.
 - **Retry** (failed source) and **Refresh** (link) send the source to `tutor-index` again.
 
 ### 5.5 Version Swap and Clean-up
-- A refresh or retry writes its passages as `active_version + 1`. `commit_source_index` sets `active_version` to it,
-  status `ready`, `db_bytes`, `reserved_bytes = 0`, and deletes the older version's passages, in one transaction, so
+- A refresh or retry writes its passages as `version + 1`. `commit_source_index` sets `version` to it, status
+  `ready`, the exact `db_bytes` and `meta.indexed_at`, and deletes the older version's passages, in one transaction, so
   search switches from old to new content at once and never sees a half-written version.
 - **Deletes:** passages cascade with their source. The browser deletes the source's Storage files after deleting the
   row; the daily clean-up removes any it missed (§4.7). Deleting never wakes Daytona.
@@ -930,9 +873,9 @@ reach the server's secrets.
 
 ### 5.6 Project Starter Prompts
 - Generated from the project's catalog (source names and chapters, not passage text) in one small structured call: exactly 2 prompts, ≤ 80 characters, different from the 3 general starters.
-- **When:** after an `/index` batch finishes with nothing left pending in the project. **Not** on delete: a delete only bumps `starter_prompts_revision`, and the next indexing run refreshes the prompts. Deleting a source never wakes Daytona.
+- **When:** after an `/index` batch finishes with nothing left pending in the project. **Not** on delete: the next indexing run refreshes the prompts (if two runs race, the last write wins). Deleting a source never wakes Daytona.
 - **Validation:** strings only, trimmed, deduplicated; if fewer than 2 survive or the call fails, keep the old prompts.
-- **Write:** `set_starter_prompts(project, prompts, expected_revision)` (granted to `tutor_agent` only) writes only if the revision has not changed since generation began.
+- **Write:** `set_starter_prompts(project, prompts)`, granted to `tutor_agent` only.
 - Starter projects ship with owner-reviewed prompts.
 
 ### 5.7 Turn API
@@ -949,7 +892,7 @@ Browser ── POST tutor-turn { chat_id, text?, via, button? } ──► Edge F
   "suggestions": ["Quiz me on tool use", "Compare tool use with planning", "Go deeper: tool errors"],
   "quiz_section": null,             // e.g. "Agents and Harnesses › Tool errors" when mode = quiz_question
   "messages_left": 86,
-  "learn": null                     // { phase, skill_map, goal_level } in Learn chats (§5.9)
+  "learn": null                     // { phase, subskills, goal_level } in Learn chats (§5.9)
 }
 429: { "error": "limit", "limit": "messages", "used": 100, "max": 100, "resets_on": "2027-01-01" }   // §4.5.1
 ```
@@ -959,8 +902,8 @@ Browser ── POST tutor-turn { chat_id, text?, via, button? } ──► Edge F
   `harder`, `easier`, `start_over` (Learn). The server writes the fixed message for each, so a typed message can never
   pass as a free button.
 - **Free buttons** (`idk`, `hint`, `end_quiz`) don't use a message. The server accepts them only while a question is
-  open (`chats.quiz_open`, or a Learn chat whose last turn asked a question), `hint` only once per question
-  (`chats.hint_used`). The site-wide daily cap is the backstop.
+  open (`turn_state.mode` is `quiz_question`, or a Learn chat whose last turn asked a question), `hint` only once per
+  question (`turn_state.hint_used`). The site-wide daily cap is the backstop.
 - `end_quiz` and `start_over` make no model call: `end_quiz` closes the quiz and returns a short fixed reply ("Quiz
   ended. Ask anything, or start another quiz."); `start_over` resets the Learn session.
 
@@ -970,15 +913,16 @@ The server decides from the tools the agent called in the turn, not from the rep
 `record_grade` set flags on the turn's `Deps` when they **succeed** (not when they return "no section matches" or
 raise `ModelRetry`), and the server reads those flags after the run:
 
-| Tools that succeeded this turn (last quiz tool wins) | `quiz_open` after | `mode` | Chips |
+| Tools that succeeded this turn (last quiz tool wins) | Question open after | `turn_state.mode` | Chips |
 |---|---|---|---|
-| `start_quiz` | `true` (new question: `hint_used = false`) | `quiz_question` | None (quiz buttons instead) |
-| `record_grade` | `false` | `quiz_grade` | Yes |
-| Neither, quiz open (follow-up question or Hint) | stays `true` | `quiz_question` | None |
-| Neither, no quiz open | `false` | `answer` | Yes |
-| `button: end_quiz` | `false` | `answer` | None until the next reply |
+| `start_quiz` | Yes (new question: `hint_used = false`) | `quiz_question` | None (quiz buttons instead) |
+| `record_grade` | No | `quiz_grade` | Yes |
+| Neither, quiz open (follow-up question or Hint) | Yes | `quiz_question` | None |
+| Neither, no quiz open | No | `answer` | Yes |
+| `button: end_quiz` | No | `answer` | None until the next reply |
 
-`quiz_open`, `quiz_section`, `hint_used`, `latest_suggestions` and `suggestions_for_len` are saved with the reply, so
+`chats.turn_state` (mode, quiz section, hint used, suggestions and the history length they belong to) is saved with
+the reply, so
 reloads and both chat surfaces show the same state.
 
 **Agent prompt changes needed** (to review before building): handle the Hint message (a hint without the answer, no
@@ -1011,7 +955,7 @@ invalid ones become `[]` and never fail the turn. When `mode = quiz_question`, s
   by the model. `final` is allowed only when every subskill is at the goal. `mastered` is allowed only when, after
   entering `final`, every subskill has a correct check and a `teach_back` check is correct; it sets `mastered_at`.
   This makes "levels are earned" hold even if the model drifts.
-- **Turn response** carries `learn: { phase, skill_map, goal_level }` so the UI redraws the map after each turn.
+- **Turn response** carries `learn: { phase, subskills, goal_level }` so the UI redraws the map after each turn.
 - **Message limit:** Learn shares the same 100 messages a month as Chats. **I don't know** and **Hint** are free,
   as in quizzes; **Just tell me**, **Harder** and **Easier** count. A Learn chapter takes roughly 15 (expert) to 60
   (novice) messages; the evals measure it (§8.2).
@@ -1043,9 +987,9 @@ invalid ones become `[]` and never fail the turn. When `mode = quiz_question`, s
 |---|---|
 | **Supabase Free fills up** (1 GB files, 500 MB database for the whole site) | Per-user limits: 25 MB of database and 25 MB of files; inactive free accounts deleted (L14); CAPTCHA and email confirmation on sign-up; uploads and seeding pause at 95%, before Supabase turns the database read-only. |
 | **Starter copies fill the database** (~2 MB per account, ~15 MB for existing users with *AI Engineering*) | About 200 accounts active in the last 45 days fit (plus premium), less whatever users add. Alert at 80%; if active accounts alone approach it, move to a paid plan. |
-| **One user reads or overwrites another's files** | `storage_path` is set by a trigger, never the browser; Storage policies check the user's folder; `tutor-index` checks the path prefix before minting a URL; two-user security tests gate steps 2 and 5. |
+| **One user reads or overwrites another's files** | File paths are a fixed rule (`{uid}/{source_id}`), never sent by the browser; Storage policies check the user's folder and an own pending source; `tutor-index` builds the path itself before minting a URL; two-user security tests gate steps 2 and 5. |
 | **An active user's account is deleted by mistake** | Activity recorded on every app load and turn; re-check right before deleting; at most 50 per run; the run stops above 20 accounts and 20% of free accounts until the owner approves; `never_delete` for test and owner accounts; no deletion until a warning went out at least 6 days earlier. Deletion cannot be undone. |
-| **Free buttons abused for model calls** | Button ids with server-written text; only while a question is open; one Hint per question; the site-wide daily cap as a backstop. If abuse shows up in `turn_log.button`, add a per-user daily limit then. |
+| **Free buttons abused for model calls** | Button ids with server-written text; only while a question is open; one Hint per question; the site-wide daily cap as a backstop. If abuse shows up in `activity_log`, add a per-user daily limit then. |
 | **Embedding and chat cost** | 100 messages/month per user; 25 MB knowledge base per user; existing site-wide daily cap stays. |
 | **Migration breaks existing chats or quiz history** | One transaction, rehearsed on a copy; per-user chat and attempt counts must match before and after. |
 | **Per-lesson split changes agent behavior** | Collection alias, citation trim, fixed lesson names; re-run the judged evals. |
@@ -1063,26 +1007,26 @@ invalid ones become `[]` and never fail the turn. When `mode = quiz_question`, s
 
 ### 8.1 Product Metrics
 
-All metrics come from existing tables plus `turn_log` (§4.2); no analytics vendor needed. Targets are starting
+All metrics come from existing tables plus `activity_log` (§4.2); no analytics vendor needed. Targets are starting
 guesses, to be reset after the first two weeks of data. A user's **first session** is the 24 hours after `seeded_at`.
 
 | Area | Metric | Source | Starting target |
 |---|---|---|---|
-| **Activation** | New users who send a message in their first session | `turn_log`, `users.seeded_at` | ≥ 60% |
-| **Retention** | Users who chat again within 7 days of their first message; accounts active in the last 45 days | `turn_log` (`user_hash` survives deletion), `users.last_active_at` | ≥ 25% return in 7 days |
-| **Account clean-up** | Accounts deleted per month; accounts that came back after the warning; warning emails that failed | `tutor-cleanup` logs, `users.returns_after_warning` | Report |
+| **Activation** | New users who send a message in their first session | `activity_log`, `users.seeded_at` | ≥ 60% |
+| **Retention** | Users who chat again within 7 days of their first message; accounts active in the last 45 days | `activity_log` (survives deletion), `users.last_active_at` | ≥ 25% return in 7 days |
+| **Account clean-up** | Accounts deleted per month; accounts that came back after the warning; warning emails that failed | `tutor-cleanup` logs (came back = warned − deleted) | Report |
 | **Learning** | Weekly active users who answer at least 1 quiz question | `attempts` | ≥ 30% |
-| **Quiz completion** | Quiz questions that get graded (not ended or abandoned) | `turn_log.mode`, `button` | ≥ 70% |
-| **Guidance** | First messages from a starter prompt; replies whose chips are clicked | `turn_log.via` | Measure first |
+| **Quiz completion** | Quiz questions that get graded (not ended or abandoned) | `activity_log.meta` (mode, button) | ≥ 70% |
+| **Guidance** | First messages from a starter prompt; replies whose chips are clicked | `activity_log.meta.via` | Measure first |
 | **Adding content** | Users who add at least 1 source in their first week | `sources` | Measure first |
-| **Indexing success** | Sources that reach `ready`, by `parse_mode` (bookmarks, headings, pages, web, web_rendered, web_agent) | `sources.status`, `parse_mode`, `error_code` | ≥ 95% |
-| **Speed** | Time from source created to `ready`, p50 / p95, including Daytona wake-up | `sources.created_at`, `indexed_at` | < 60 s / < 3 min |
-| **Turn latency** | p50 / p95 | `turn_log.latency_ms` | No worse than today |
+| **Indexing success** | Sources that reach `ready`, by `parse_mode` (bookmarks, headings, pages, web, web_rendered, web_agent) | `sources.status`, `meta.parse_mode`, `meta.error` | ≥ 95% |
+| **Speed** | Time from source created to `ready`, p50 / p95, including Daytona wake-up | `sources.ingested_at`, `meta.indexed_at` | < 60 s / < 3 min |
+| **Turn latency** | p50 / p95 | `activity_log.meta.latency_ms` | No worse than today |
 | **Answer quality** | Existing judged evals (accuracy, time, cost) | `agents/tutor` evals | No drop |
-| **Cost** | Model + embedding cost per weekly active user | `turn_log` tokens, `sources.embed_tokens` | Set after week 1 |
-| **Learn** | Weekly active users who start a Learn session; chapters mastered per learner; median messages and minutes to mastery; sessions resumed after a break | `learn_sessions` (`started_at`, `mastered_at`), `turn_log` | Measure first |
-| **Depth** | Teach-back pass rate in final checks; spaced-review pass rate when a mastered chapter is revisited a week or more later | `learn_sessions.skill_map` checks by `kind` | Measure first; review pass rate ≥ 70% |
-| **Limits** | Users who hit each limit (messages, projects, knowledge base, files) | `turn_log.outcome = 'limit'`, `sources.error_code` | Watch: many hits = pricing signal (§10) |
+| **Cost** | Model + embedding cost per weekly active user | `activity_log.meta` tokens; embedding tokens estimated from passage counts | Set after week 1 |
+| **Learn** | Weekly active users who start a Learn session; chapters mastered per learner; median messages and minutes to mastery; sessions resumed after a break | `learn_sessions` (`mastered_at`, its chat's `created_at`), `activity_log` | Measure first |
+| **Depth** | Teach-back pass rate in final checks; spaced-review pass rate when a mastered chapter is revisited a week or more later | `learn_sessions.state` checks by `kind` | Measure first; review pass rate ≥ 70% |
+| **Limits** | Users who hit each limit (messages, projects, knowledge base, files) | `activity_log.outcome = 'limit'`, `sources.meta.error` | Watch: many hits = pricing signal (§10) |
 | **Capacity** | Supabase Storage and database used vs Free limits; database used per account | Supabase usage | Alert at 80%; uploads and seeding pause at 95% |
 
 ### 8.2 AI Evals
@@ -1097,7 +1041,7 @@ committed. Chat, simulated learner and judge run on the Codex subscription, not 
   covered", quiz start. Re-run after the per-lesson split, the per-user migration and the turn output change.
 
 #### New: chips and quiz mode (step 1)
-- **Quiz state:** scripted conversations for every row of the §5.8 table; `mode` and `quiz_open` must match exactly.
+- **Quiz state:** scripted conversations for every row of the §5.8 table; `turn_state.mode` and the open question must match exactly.
 - **Hint:** the hint must not contain the expected answer (judge, against the passage the question came from).
 - **Chips:** ≤ 3, ≤ 80 chars, grounded in the reply (judge), none while a question is open.
 
@@ -1182,8 +1126,8 @@ Each step ships on its own, keeps the app working, and is checked against §8 be
 | Step | What ships | Done when | Metric to watch |
 |---|---|---|---|
 | **0. Socratic eval prototype** (can start now, in its own session) | Personas, key-idea lists, tutor/learner/checker subagents on the real chapters (§8.2 Process, step 1). | Findings list with proposed prompt and rule changes, reviewed by Yichi. | Coverage, grounding, discrepancies |
-| **1. Chips and quiz mode** (on today's shared projects) | Spike: structured output vs trailing block. `/turn` returns `mode`, `suggestions`, `quiz_section`; button ids; `chats` quiz/suggestion/hint columns; `turn_log`; quiz look and buttons; prompt rules for Hint and I don't know. | Evals unchanged; chips hidden whenever a question is open; tests for every row of the §5.8 table. | Chip clicks, quiz completion, turn latency |
-| **2. Per-user projects** (backend) | Starter tables, `user_id` everywhere, RLS and the RPC allow-list, migration (L7) rehearsed on a copy, `ensure_starter_projects`, `tutor.users` with `touch_activity()`, CAPTCHA and email confirmation, in-app notice to existing users. UI keeps today's picker, showing the user's own projects. | Every existing user has both projects with their chats and quiz history; a new test user gets only Agentic System Design; two-user security tests pass; evals unchanged. | Activation (new users), errors |
+| **1. Chips and quiz mode** (on today's shared projects) | Spike: structured output vs trailing block. `/turn` returns `mode`, `suggestions`, `quiz_section`; button ids; `chats.turn_state`; `activity_log`; quiz look and buttons; prompt rules for Hint and I don't know. | Evals unchanged; chips hidden whenever a question is open; tests for every row of the §5.8 table. | Chip clicks, quiz completion, turn latency |
+| **2. Per-user projects** (backend) | Template projects, `projects.user_id`, RLS and the RPC allow-list, migration (L7) rehearsed on a copy, `ensure_starter_projects`, `tutor.users` with `touch_activity()`, CAPTCHA and email confirmation, in-app notice to existing users. UI keeps today's picker, showing the user's own projects. | Every existing user has both projects with their chats and quiz history; a new test user gets only Agentic System Design; two-user security tests pass; evals unchanged. | Activation (new users), errors |
 | **3. New shell** | Chats-first sidebar, Chats page, docked chat, Knowledge Base list, rename/delete projects, **Start from …**, hide/restore starter lessons, project starter prompts, Profile usage, and the per-user message limit with its UI. **New project** waits for step 5, since an empty project would have no way to add content. | e2e: new user lands on Chats; restore brings back a hidden lesson with its quiz history; the message limit shows and refuses correctly. | Activation, retention |
 | **4. Learn mode** | Learn page and chapter list, `learn_sessions`, Learn prompt (from the reviewed prototype), Learn tools, server-side level rules, skill map UI. | Socratic evals (§8.2) meet targets on both projects. | Learn starts, chapters mastered, messages to mastery |
 | **5. PDF uploads** | `kb-files` bucket and policies, `tutor-index` with signed URLs, `/index` with the parser subprocess, no-bookmark fallback, both space limits, downloads, **New project**, starter-prompt refresh, uploads and seeding pause at 95% of capacity. | Upload → ready under target; limits refuse with clear messages; Daytona has no Storage key; two-user Storage tests pass. | Indexing success, speed, storage used |
@@ -1219,7 +1163,7 @@ Not in v1. If usage shows demand (many users hitting the message or storage limi
 could raise the limits (more messages, more space, more projects). The Free-plan limits in L10 are designed so a
 paid tier is a change of numbers per user, not a redesign. A paid tier would also need a paid Supabase plan for
 storage beyond 1 GB. Premium accounts are never deleted for inactivity (L14), and their limits are the `premium`
-rows of `tutor.limits`.
+branch of `limit_value()`.
 
 ---
 
@@ -1236,3 +1180,196 @@ never are).
 
 - **Learn and quiz progress:** whether Learn checks should also write `attempts`, so the quiz's weakest-first order
   and the Learn chapter bars agree. Separate in v1.
+
+---
+
+## Appendix A. Full Schema: Today and After
+
+Schema `tutor`. Indexes, RLS and grants are listed with each table; functions are in §4.5 and §5.
+
+### A.1 Today (`agents/tutor/db.py`)
+
+6 tables and 1 view.
+
+```sql
+CREATE TABLE projects (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  name text NOT NULL UNIQUE,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE sources (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  project_id uuid NOT NULL REFERENCES projects ON DELETE CASCADE,
+  name text NOT NULL,
+  kind text NOT NULL CHECK (kind IN ('pdf', 'web')),
+  origin text NOT NULL,
+  ingested_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX sources_project_name ON sources (project_id, lower(name));
+
+CREATE TABLE chunks (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  source_id uuid NOT NULL REFERENCES sources ON DELETE CASCADE,
+  ord int NOT NULL,
+  section_key text NOT NULL, url text, node_path text NOT NULL, section_path text NOT NULL, chapter text NOT NULL,
+  page_start int, page_end int,
+  text text NOT NULL,
+  embedding vector(1536) NOT NULL,
+  tsv tsvector GENERATED ALWAYS AS (to_tsvector('english', text)) STORED
+);
+CREATE INDEX chunks_tsv ON chunks USING gin (tsv);
+CREATE UNIQUE INDEX chunks_source_ord ON chunks (source_id, ord);
+
+CREATE TABLE chats (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES auth.users ON DELETE CASCADE,
+  project_id uuid NOT NULL REFERENCES projects ON DELETE CASCADE,
+  title text NOT NULL,
+  history jsonb NOT NULL DEFAULT '[]',
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  busy_until timestamptz
+);
+
+CREATE TABLE attempts (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES auth.users ON DELETE CASCADE,
+  chat_id uuid REFERENCES chats ON DELETE SET NULL,
+  source_id uuid NOT NULL REFERENCES sources ON DELETE CASCADE,
+  section_key text NOT NULL, section_path text NOT NULL,
+  asked_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  question text NOT NULL, user_answer text NOT NULL,
+  score smallint NOT NULL CHECK (score BETWEEN 0 AND 2), feedback text NOT NULL
+);
+
+CREATE TABLE usage (day date PRIMARY KEY, turns int NOT NULL DEFAULT 0);   -- site-wide daily cap
+
+-- View chat_messages: the user prompts and assistant text parts of chats.history (security_invoker).
+```
+
+Browser access today: `SELECT` on `projects` (all rows) and `chat_messages`; own rows of `chats` (`SELECT`,
+`INSERT`, `DELETE`, `UPDATE (title)`) and `attempts` (`SELECT`). No access to `sources`, `chunks` or `usage`.
+
+### A.2 After
+
+9 tables and 1 view: the 6 above, changed, plus `users`, `learn_sessions` and `activity_log`. Changes are marked
+`-- new` or `-- changed`.
+
+```sql
+CREATE TABLE projects (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id uuid DEFAULT auth.uid() REFERENCES auth.users ON DELETE CASCADE,       -- new; NULL only for templates
+  name text NOT NULL,                                                             -- changed: unique per user
+  template_slug text UNIQUE,                                                      -- new; set only on templates
+  template_id uuid REFERENCES projects ON DELETE SET NULL,                        -- new; the template copied from
+  starter_prompts jsonb NOT NULL DEFAULT '[]' CHECK (jsonb_typeof(starter_prompts) = 'array'),  -- new
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT projects_owner CHECK ((user_id IS NULL) = (template_slug IS NOT NULL))              -- new
+);
+CREATE UNIQUE INDEX projects_user_name ON projects (user_id, lower(name)) WHERE user_id IS NOT NULL;
+-- Browser: SELECT, UPDATE (name), DELETE on own rows. Create through create_project() / start_from_template().
+
+CREATE TABLE sources (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  project_id uuid NOT NULL REFERENCES projects ON DELETE CASCADE,
+  name text NOT NULL,
+  kind text NOT NULL CHECK (kind IN ('pdf', 'web')),
+  origin text NOT NULL,                                     -- file name or URL
+  template_source_id uuid REFERENCES sources ON DELETE SET NULL,                  -- new; set = starter row
+  status text NOT NULL DEFAULT 'pending'
+    CHECK (status IN ('pending', 'indexing', 'ready', 'failed')),                 -- new
+  byte_size bigint NOT NULL DEFAULT 0,                      -- new; file in Storage (file-storage limit)
+  db_bytes bigint NOT NULL DEFAULT 0,                       -- new; passages in the database (knowledge base limit)
+  version int NOT NULL DEFAULT 1,                           -- new; which chunks search uses
+  job_started_at timestamptz,                               -- new; indexing lease
+  hidden_at timestamptz,                                    -- new; hidden starter row
+  meta jsonb NOT NULL DEFAULT '{}',                         -- new; collection, sort_order, parse_mode, error, indexed_at
+  ingested_at timestamptz NOT NULL DEFAULT now()            -- now means "added"
+);
+CREATE UNIQUE INDEX sources_project_name ON sources (project_id, lower(name));
+-- Browser: SELECT; INSERT (project_id, name, kind, origin, byte_size); UPDATE (name) and DELETE where
+-- template_source_id IS NULL; all in own projects. File path: kb-files/{user_id}/{id}.pdf or .md (no column).
+
+CREATE TABLE chunks (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  source_id uuid NOT NULL REFERENCES sources ON DELETE CASCADE,
+  version int NOT NULL DEFAULT 1,                                                 -- new
+  ord int NOT NULL,
+  section_key text NOT NULL, url text, node_path text NOT NULL, section_path text NOT NULL, chapter text NOT NULL,
+  page_start int, page_end int,
+  text text NOT NULL,
+  embedding vector(1536) NOT NULL,
+  tsv tsvector GENERATED ALWAYS AS (to_tsvector('english', text)) STORED
+);
+CREATE INDEX chunks_tsv ON chunks USING gin (tsv);
+CREATE UNIQUE INDEX chunks_source_ver_ord ON chunks (source_id, version, ord);   -- changed
+-- Browser: none.
+
+CREATE TABLE chats (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES auth.users ON DELETE CASCADE,
+  project_id uuid NOT NULL REFERENCES projects ON DELETE CASCADE,
+  title text NOT NULL,
+  history jsonb NOT NULL DEFAULT '[]',
+  turn_state jsonb NOT NULL DEFAULT '{}',                   -- new; for_len, mode, suggestions, quiz_section, hint_used
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  busy_until timestamptz
+);
+-- Browser: own rows: SELECT, INSERT (user_id, project_id, title) into an own project, UPDATE (title), DELETE.
+
+CREATE TABLE attempts (…unchanged…);
+
+CREATE TABLE usage (…unchanged…);
+
+CREATE TABLE users (                                                              -- new
+  user_id uuid PRIMARY KEY REFERENCES auth.users ON DELETE CASCADE,
+  plan text NOT NULL DEFAULT 'free' CHECK (plan IN ('free', 'premium')),
+  never_delete boolean NOT NULL DEFAULT false,
+  last_active_at timestamptz NOT NULL DEFAULT now(),
+  warned_at timestamptz,
+  seeded_at timestamptz
+);
+CREATE INDEX users_last_active ON users (last_active_at) WHERE plan = 'free' AND NOT never_delete;
+-- Browser: none (my_usage()). Row created by a sign-up trigger.
+
+CREATE TABLE learn_sessions (                                                     -- new
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES auth.users ON DELETE CASCADE,
+  chat_id uuid NOT NULL UNIQUE REFERENCES chats ON DELETE CASCADE,
+  source_id uuid NOT NULL REFERENCES sources ON DELETE CASCADE,
+  chapter text,
+  state jsonb NOT NULL DEFAULT '{}',                        -- goal_level, phase, subskills with levels and checks
+  mastered_at timestamptz,
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX learn_sessions_chapter ON learn_sessions (user_id, source_id, coalesce(chapter, ''));
+-- Browser: SELECT own rows.
+
+CREATE TABLE activity_log (                                                       -- new
+  id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  user_id uuid NOT NULL,                                    -- no FK: survives account deletion
+  kind text NOT NULL CHECK (kind IN ('turn', 'project')),
+  counted boolean NOT NULL,
+  outcome text NOT NULL DEFAULT 'pending' CHECK (outcome IN ('pending', 'ok', 'failed', 'limit')),
+  chat_id uuid,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  meta jsonb NOT NULL DEFAULT '{}'                          -- via, button, mode, latency_ms, tokens
+);
+CREATE INDEX activity_log_user_time ON activity_log (user_id, kind, created_at);
+-- Browser: none (my_usage()).
+
+-- View chat_messages: unchanged, unless the step 1 spike picks structured output (§5.8).
+```
+
+### A.3 Totals
+
+| | Today | After |
+|---|---|---|
+| Tables | 6 | 9 |
+| Columns (all tables) | 43 | 79 |
+| Columns added to existing tables | — | 14 (projects 4, sources 8, chunks 1, chats 1) |
+| jsonb columns | 1 (`chats.history`) | 6 |
+| Triggers | 0 | 1 (`users` row on sign-up) |
+| Storage buckets | 0 | 1 (`kb-files`) |
