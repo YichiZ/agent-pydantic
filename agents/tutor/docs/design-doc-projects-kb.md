@@ -351,7 +351,7 @@ predict and explain, and keeps going until every part of the chapter is mastered
 - **Buttons under each question:** **I don't know**, **Hint**, **Just tell me** (explains this question only, then
   re-tests it from another angle), and `⋯` with **Harder**, **Easier**, **Start over**.
 - **No follow-up chips** in Learn: every tutor turn ends with a question (or the final summary).
-- The docked chat is hidden on Learn. Learn sessions don't appear in the Chats thread list.
+- The docked chat is hidden on Learn. A Learn session is a chat of kind `learn`; it appears on Learn, not in the Chats thread list.
 
 #### 3.7.2 Session flow
 
@@ -483,17 +483,20 @@ ALTER TABLE tutor.chats
     -- { "for_len": 14, "mode": "answer|quiz_question|quiz_grade|learn", "suggestions": [...],
     --   "quiz_section": "Agents and Harnesses › Tool errors", "hint_used": false }
     -- A quiz question is open when mode = 'quiz_question'.
-  -- Learn mode (L13): a chat with learn_source_id set is a Learn session on that source's chapter
+  -- Learn mode (L13): a Learn session is a chat of kind 'learn' on one source's chapter
+  ADD COLUMN kind text NOT NULL DEFAULT 'chat' CHECK (kind IN ('chat', 'learn')),
   ADD COLUMN learn_source_id uuid REFERENCES tutor.sources ON DELETE CASCADE,
-  ADD COLUMN learn jsonb;
+  ADD COLUMN learn jsonb,
+  ADD CONSTRAINT chats_learn CHECK ((kind = 'learn') = (learn_source_id IS NOT NULL));
     -- { "chapter": "6. RAG and Agents" | null, "goal_level": 4, "phase": "diagnostic|learning|final|mastered",
     --   "mastered_at": "…",
     --   "subskills": [{ "name", "sections": [section_key…], "level",
     --                   "checks": [{ "result", "kind", "unprompted", "after_explanation", "difficulty", "at" }] }] }
 ```
 
-All three columns are written only by the server. The Chats thread list shows chats with `learn_source_id IS NULL`;
-the Learn page shows the rest. Deleting a source deletes its Learn chats.
+All four columns are written only by the server. The Chats thread list shows `kind = 'chat'`; the Learn page shows
+`kind = 'learn'`. A new chat type later (e.g. for **Plan**) is one more `kind` value plus its own jsonb if it needs
+state. Deleting a source deletes its Learn chats.
 
 #### C. Activity and user state
 
@@ -604,7 +607,7 @@ them directly)
 | `projects` | `SELECT`, `UPDATE (name)`, `DELETE` on own rows | **No `INSERT`**: projects are created only by `create_project(name)` (checks the monthly allowance) and the starter functions. |
 | `sources` | `SELECT`; `INSERT (project_id, name, kind, origin, byte_size)`; `UPDATE (name)` and `DELETE` only where `template_source_id IS NULL`; all in own projects | Insert `WITH CHECK`: own project and `can_add_source(byte_size)` (pending-source cap, file storage for the declared size, knowledge base space left, §4.5.1). Every other column is set by defaults or server RPCs. Starter rows are hidden with `hide_source()`, never deleted or renamed. |
 | `chunks` | None | Only `SECURITY DEFINER` functions and `tutor_agent`. |
-| `chats` | `SELECT`; `INSERT (user_id, project_id, title)`; `UPDATE (title)`; `DELETE`; own rows, own project | `turn_state`, `learn_source_id`, `learn`, `busy_until` and `history` are written only by server RPCs, so a learner can't set their own levels. Learn chats are created by `start_learn_session()`. |
+| `chats` | `SELECT`; `INSERT (user_id, project_id, title)`; `UPDATE (title)`; `DELETE`; own rows, own project | `kind`, `turn_state`, `learn_source_id`, `learn`, `busy_until` and `history` are written only by server RPCs, so a learner can't set their own levels. Learn chats are created by `start_learn_session()`. |
 | `attempts` | As today (`SELECT` own) | Unchanged. |
 | `activity_log` | None | Read through `my_usage()`. |
 
@@ -938,8 +941,8 @@ invalid ones become `[]` and never fail the turn. When `mode = quiz_question`, s
 
 ### 5.9 Learn Mode Agent (L13)
 
-- **Starting a session:** `start_learn_session(source_id, chapter, goal_level)` creates a chat with `learn_source_id`
-  and `learn` set, or returns the user's existing one for that chapter (under the per-user lock, so two clicks can't
+- **Starting a session:** `start_learn_session(source_id, chapter, goal_level)` creates a chat with `kind = 'learn'`,
+  `learn_source_id` and `learn` set, or returns the user's existing one for that chapter (under the per-user lock, so two clicks can't
   create two). Chapters are keyed by `learn_source_id` plus `learn.chapter` (the PDF chapter title, or `null` for a
   lesson or link), so renaming a user source doesn't lose progress. Deleting the source deletes its Learn chats.
 - **Separate system prompt** adapted from the `socratic-tutor` skill (teaching loop, strict evaluation, mastery).
@@ -1316,11 +1319,13 @@ CREATE TABLE chats (
   title text NOT NULL,
   history jsonb NOT NULL DEFAULT '[]',
   turn_state jsonb NOT NULL DEFAULT '{}',                   -- new; for_len, mode, suggestions, quiz_section, hint_used
-  learn_source_id uuid REFERENCES sources ON DELETE CASCADE,                      -- new; set = Learn chat
+  kind text NOT NULL DEFAULT 'chat' CHECK (kind IN ('chat', 'learn')),            -- new
+  learn_source_id uuid REFERENCES sources ON DELETE CASCADE,                      -- new; the chapter's source
   learn jsonb,                                              -- new; chapter, goal_level, phase, subskills, mastered_at
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now(),
-  busy_until timestamptz
+  busy_until timestamptz,
+  CONSTRAINT chats_learn CHECK ((kind = 'learn') = (learn_source_id IS NOT NULL))  -- new
 );
 -- Browser: own rows: SELECT, INSERT (user_id, project_id, title) into an own project, UPDATE (title), DELETE.
 
@@ -1367,8 +1372,8 @@ by `chunks_source_ver_ord`). Indexes deliberately left out of v1, and when to ad
 | | Today | After |
 |---|---|---|
 | Tables | 6 | 6 (`activity_log` added, `usage` dropped) |
-| Columns (all tables) | 43 | 65 |
-| Columns added to existing tables | — | 16 (projects 4, sources 8, chunks 1, chats 3) |
+| Columns (all tables) | 43 | 66 |
+| Columns added to existing tables | — | 17 (projects 4, sources 8, chunks 1, chats 4) |
 | jsonb columns | 1 (`chats.history`) | 6 |
 | Indexes (besides primary keys) | 4 (`projects.name` unique, `sources_project_name`, `chunks_tsv`, `chunks_source_ord`) | 3 (`sources_project_name`, `chunks_tsv`, `chunks_source_ver_ord`) |
 | Triggers | 0 | 0 |
