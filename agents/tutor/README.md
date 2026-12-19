@@ -128,7 +128,9 @@ use.
 After the branch is merged to `main` (the sandbox clones it from GitHub):
 
 1. **Agent server on Daytona.** With `DAYTONA_API_KEY` plus the four server variables in the main checkout's `.env`:
-   `uv run --group deploy --env-file <main checkout>/.env python -m agents.tutor.deploy.daytona create`. It builds an
+   `uv run --group deploy --env-file <main checkout>/.env python -m agents.tutor.deploy.daytona create`.
+   `TUTOR_CHAT_MODEL` must be an `openai:` model such as `openai:gpt-6.1-terra` (the sandbox has no Codex login, so
+   `create` refuses `openai-codex:`); the deployed chat is billed to `OPENAI_API_KEY` (see Cost). It builds an
    image with the repo at `main`'s current commit (`--branch` picks another), starts a private sandbox that stops
    after 15 idle minutes, waits for `/health` and prints `DAYTONA_SANDBOX_ID=…`. The server is the image's entrypoint,
    so it comes back when the sandbox restarts. `status|start|stop|delete [ID]` manage it. New code needs a new
@@ -190,7 +192,9 @@ part.
   proportion to its text.
 - Capturing web pages: nothing (local browser, no model).
 - Each question you ask (one query embedding): about $0.0000004.
-- Chat and grading: on your Codex subscription, no API charge.
+- Chat and grading, locally: on your Codex subscription, no API charge.
+- Chat and grading in the deployed sandbox: on `OPENAI_API_KEY` (`openai:gpt-6.1-terra`, about $1 per million input
+  and $5 per million output tokens). A turn is usually a few thousand input tokens, so well under a cent.
 
 ## Evals
 

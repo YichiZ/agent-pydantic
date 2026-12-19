@@ -33,6 +33,8 @@ import urllib.request
 REPO = "https://github.com/YichiZ/agent-pydantic"
 PORT = 8000
 REQUIRED_ENV = ("OPENAI_API_KEY", "DATABASE_URL", "TUTOR_SECRET", "TUTOR_CHAT_MODEL")
+NO_CODEX = ("TUTOR_CHAT_MODEL is an openai-codex: model, but there is no Codex login in the sandbox; "
+            "set an openai: model (billed to OPENAI_API_KEY), e.g. openai:gpt-6.1-terra")
 AUTO_STOP_MINUTES = 15
 HEALTH_TIMEOUT_S = 180
 
@@ -110,6 +112,9 @@ def client():
 def create(args) -> None:
     if problem := missing_env(os.environ):
         sys.exit(problem)
+    # /health never touches the model, so without this check create would succeed and every turn would fail.
+    if os.environ["TUTOR_CHAT_MODEL"].startswith("openai-codex:"):
+        sys.exit(NO_CODEX)
     from daytona.v0 import CreateSandboxFromImageParams
 
     sha = branch_commit(args.branch)

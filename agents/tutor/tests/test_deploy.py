@@ -31,3 +31,17 @@ def test_image_runs_server_as_entrypoint_at_pinned_commit():
         .splitlines()[-1]
         .startswith('ENTRYPOINT ["sh", "-c", "cd /app && exec uv run')
     )
+
+
+def test_create_refuses_a_codex_chat_model(monkeypatch):
+    import argparse
+
+    from agents.tutor.deploy import daytona
+
+    for name in daytona.REQUIRED_ENV:
+        monkeypatch.setenv(name, "x")
+    monkeypatch.setenv("TUTOR_CHAT_MODEL", "openai-codex:gpt-6.1-terra")
+    monkeypatch.setattr(daytona, "branch_commit", lambda _b: pytest.fail("must refuse before building"))
+    with pytest.raises(SystemExit, match="no Codex login in the sandbox") as e:
+        daytona.create(argparse.Namespace(branch="main"))
+    assert "\n" not in str(e.value)
