@@ -17,6 +17,11 @@ def test_init_db_creates_tables(conn):
             "VALUES (%s, '1', '1', 'q', 'a', 3, 'f')", (source_id(conn),))
 
 
+def test_tables_live_in_tutor_schema(conn):
+    rows = conn.execute("SELECT table_schema FROM information_schema.tables WHERE table_name = 'chunks'").fetchall()
+    assert rows == [("tutor",)]
+
+
 # --- projects and sources ---
 
 
@@ -59,48 +64,6 @@ def test_remove_source_cascades(conn):
         db.remove_source(conn, pid, "Book")
 
 
-# Exact SCHEMA before projects (git show d031a46:agents/tutor/db.py).
-OLD_SCHEMA = """
-CREATE TABLE IF NOT EXISTS chunks (id serial PRIMARY KEY, node_path text NOT NULL, section_path text NOT NULL,
-  chapter text NOT NULL, page_start int NOT NULL, page_end int NOT NULL, text text NOT NULL,
-  embedding vector(1536) NOT NULL, tsv tsvector GENERATED ALWAYS AS (to_tsvector('english', text)) STORED);
-CREATE INDEX IF NOT EXISTS chunks_tsv ON chunks USING gin (tsv);
-CREATE TABLE IF NOT EXISTS attempts (id serial PRIMARY KEY, section_path text NOT NULL,
-  asked_at timestamptz NOT NULL DEFAULT now(), question text NOT NULL, user_answer text NOT NULL,
-  score smallint NOT NULL CHECK (score BETWEEN 0 AND 2), feedback text NOT NULL);
--- No vector index: ~1,500 rows, an exact scan is fast.
-"""
-
-
-def test_migrates_single_book_schema(conn):
-    conn.execute("DROP TABLE IF EXISTS chunks, attempts, sources, projects")
-    conn.execute(OLD_SCHEMA)
-    for section in ("Ch1 › Basics", "Ch2 › Tuning"):
-        conn.execute(
-            "INSERT INTO chunks (node_path, section_path, chapter, page_start, page_end, text, embedding) "
-            "VALUES (%s, %s, 'Ch', 1, 1, 'Invented filler.', %s::vector)", (section, section, unit(0)))
-    conn.execute("INSERT INTO attempts (section_path, question, user_answer, score, feedback) "
-                 "VALUES ('Ch1 › Basics', 'q', 'a', 1, 'f')")
-    db.init_db(conn)
-    pid = db.project_id(conn, "AI engineering")
-    assert db.list_projects(conn) == [("AI engineering", 1)]
-    assert conn.execute("SELECT name, kind, origin FROM sources WHERE project_id = %s", (pid,)).fetchall() == [
-        ("AI Engineering", "pdf", "")]
-    assert conn.execute(
-        "SELECT count(*) FROM chunks WHERE source_id IS NOT NULL AND section_key = section_path").fetchone()[0] == 2
-    assert conn.execute("SELECT count(*) FROM attempts WHERE source_id IS NOT NULL").fetchone()[0] == 1
-    with pytest.raises(psycopg.errors.NotNullViolation):
-        conn.execute("INSERT INTO attempts (section_path, question, user_answer, score, feedback) "
-                     "VALUES ('x', 'q', 'a', 1, 'f')")
-    db.init_db(conn)  # idempotent
-    assert db.list_projects(conn) == [("AI engineering", 1)]
-    sid = source_id_of(conn, pid)
-    assert mastery(conn, pid) == {Section(sid, "AI Engineering", "Ch1 › Basics", "Ch1 › Basics"): 1.0,
-                                  Section(sid, "AI Engineering", "Ch2 › Tuning", "Ch2 › Tuning"): None}
-    db.remove_source(conn, pid, "AI Engineering")  # the added foreign keys cascade
-    assert conn.execute("SELECT (SELECT count(*) FROM chunks) + (SELECT count(*) FROM attempts)").fetchone()[0] == 0
-
-
 # --- search ---
 
 
@@ -125,10 +88,6 @@ def book_pid(conn) -> int:
     """Project "Test", which holds source "Book"."""
     source_id(conn)
     return db.project_id(conn, "Test")
-
-
-def source_id_of(conn, pid: int) -> int:
-    return conn.execute("SELECT id FROM sources WHERE project_id = %s", (pid,)).fetchone()[0]
 
 
 def by_path(m: dict) -> dict:

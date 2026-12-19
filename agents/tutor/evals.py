@@ -147,6 +147,6 @@ async def main(kind: str, project: str) -> None:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--kind", choices=["retrieval", "answer", "all"], default="all")
-    parser.add_argument("--project", default=db.MIGRATED_PROJECT, help=f"default {db.MIGRATED_PROJECT!r}")
+    parser.add_argument("--project", default=db.DEFAULT_EVAL_PROJECT, help=f"default {db.DEFAULT_EVAL_PROJECT!r}")
     args = parser.parse_args()
     asyncio.run(main(args.kind, args.project))

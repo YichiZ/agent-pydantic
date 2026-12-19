@@ -39,57 +39,39 @@ CREATE TABLE IF NOT EXISTS attempts (id serial PRIMARY KEY,
 -- No vector index: ~1,500 rows, an exact scan is fast.
 """
 
-# The single book of the pre-projects schema moves here on migration.
-MIGRATED_PROJECT = "AI engineering"
-MIGRATED_SOURCE = "AI Engineering"
+# Every agent shares one Postgres database, each in its own schema. Supabase installs extensions in schema
+# `extensions`; plain Postgres puts them in `public`. A schema on the search_path that does not exist is ignored.
+SCHEMA_NAME = "tutor"
+_SEARCH_PATH = f"{SCHEMA_NAME},extensions,public"
 
-# Runs after SCHEMA has created projects and sources; {sid} is the migrated source's id.
-_MIGRATE_SQL = """
-ALTER TABLE chunks ADD COLUMN source_id int, ADD COLUMN section_key text, ADD COLUMN url text,
-  ALTER COLUMN page_start DROP NOT NULL, ALTER COLUMN page_end DROP NOT NULL;
-ALTER TABLE attempts ADD COLUMN source_id int, ADD COLUMN section_key text;
-UPDATE chunks SET source_id = {sid}, section_key = section_path;
-UPDATE attempts SET source_id = {sid}, section_key = section_path;
-ALTER TABLE chunks ALTER COLUMN source_id SET NOT NULL, ALTER COLUMN section_key SET NOT NULL,
-  ADD FOREIGN KEY (source_id) REFERENCES sources ON DELETE CASCADE;
-ALTER TABLE attempts ALTER COLUMN source_id SET NOT NULL, ALTER COLUMN section_key SET NOT NULL,
-  ADD FOREIGN KEY (source_id) REFERENCES sources ON DELETE CASCADE;
-"""
+# evals.py's default --project.
+DEFAULT_EVAL_PROJECT = "AI engineering"
+
+
+def _ensure_vector(conn: psycopg.Connection) -> None:
+    """Create the vector extension only if no schema has it: in `extensions` when that schema exists, else `public`."""
+    if conn.execute("SELECT 1 FROM pg_extension WHERE extname = 'vector'").fetchone():
+        return
+    has_ext_schema = conn.execute("SELECT 1 FROM pg_namespace WHERE nspname = 'extensions'").fetchone()
+    conn.execute(f"CREATE EXTENSION vector SCHEMA {'extensions' if has_ext_schema else 'public'}")
 
 
 def connect(url: str | None = None) -> psycopg.Connection:
-    conn = psycopg.connect(url or DATABASE_URL, autocommit=True)
-    # register_vector needs the type to exist; a fresh database has no extension yet.
-    conn.execute("CREATE EXTENSION IF NOT EXISTS vector")
+    conn = psycopg.connect(url or DATABASE_URL, autocommit=True, options=f"-c search_path={_SEARCH_PATH}")
+    _ensure_vector(conn)  # register_vector needs the type; a fresh database has no extension yet
     register_vector(conn)
     return conn
 
 
-def _is_single_book_schema(conn: psycopg.Connection) -> bool:
-    """chunks exists but predates projects (no source_id column)."""
-    tables = {r[0] for r in conn.execute(
-        "SELECT table_name FROM information_schema.tables WHERE table_schema = current_schema()")}
-    if "chunks" not in tables:
-        return False
-    return conn.execute(
-        "SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() "
-        "AND table_name = 'chunks' AND column_name = 'source_id'").fetchone() is None
-
-
 def init_db(conn: psycopg.Connection) -> None:
-    """Create missing tables; existing data is kept. Moves a single-book database into one project."""
-    if _is_single_book_schema(conn):
-        with conn.transaction():
-            conn.execute(SCHEMA)  # creates projects and sources; chunks and attempts already exist
-            pid = conn.execute("INSERT INTO projects (name) VALUES (%s) RETURNING id",
-                               (MIGRATED_PROJECT,)).fetchone()[0]
-            sid = upsert_source(conn, pid, MIGRATED_SOURCE, "pdf", "")
-            conn.execute(_MIGRATE_SQL.format(sid=int(sid)))
+    """Create the schema, extension and missing tables; existing data is kept."""
+    conn.execute(f"CREATE SCHEMA IF NOT EXISTS {SCHEMA_NAME}")
+    _ensure_vector(conn)
     conn.execute(SCHEMA)
 
 
 def reset_schema(conn: psycopg.Connection) -> None:
-    conn.execute("DROP TABLE IF EXISTS chunks, attempts, sources, projects")
+    conn.execute(f"DROP SCHEMA IF EXISTS {SCHEMA_NAME} CASCADE")
     init_db(conn)
 
 

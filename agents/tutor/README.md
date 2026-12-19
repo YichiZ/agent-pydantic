@@ -11,13 +11,18 @@ question at a time, favouring the sections you know least across all the project
 ## Setup
 
 ```sh
-docker compose -f agents/tutor/docker-compose.yml up -d   # Postgres + pgvector on localhost:5434
 uv sync
 codex login                                                    # chat and grading run on your Codex subscription
 ```
 
-Put `OPENAI_API_KEY=...` (used for embeddings) in the main checkout's `.env`. In a worktree, either symlink it
-(`ln -s <main checkout>/.env .env`; `.env` is gitignored) and drop `--env-file`, or pass it as below.
+The data lives in Supabase Postgres. Put `DATABASE_URL=...` (the session pooler or direct connection string, port
+5432) and `OPENAI_API_KEY=...` (used for embeddings) in the main checkout's `.env`. All agents share that one
+database, each in its own schema; this one's tables are in schema `tutor`, created on the first command along with
+the `vector` extension if it is missing. Docker Postgres is only for tests:
+`docker compose -f agents/tutor/docker-compose.yml up -d` (pgvector on localhost:5434).
+
+In a worktree, either symlink `.env` (`ln -s <main checkout>/.env .env`; it is gitignored) and drop `--env-file`, or
+pass it as below.
 
 ## Commands
 
@@ -39,13 +44,12 @@ uv run python -m agents tutor progress [--project NAME] # mastery per source and
 file name or the folder's name. Re-ingesting a source replaces only that source's text and keeps its quiz history.
 `exit`, `quit` or Ctrl-D ends a chat session.
 
-### The existing AI Engineering book
+### The AI Engineering book
 
-The first command you run on a database from before projects moves the book into project "AI engineering" as source
-"AI Engineering", keeping every quiz grade and without re-embedding. To re-ingest that book later, name the source so
-it replaces the existing one instead of adding a second copy:
+Start from an empty database: create the project, then ingest the book under the source name the evals expect.
 
 ```sh
+uv run python -m agents tutor project create "AI engineering"
 uv run python -m agents tutor ingest --project "AI engineering" --source "AI Engineering" ai-engineering.pdf
 ```
 
