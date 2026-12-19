@@ -47,5 +47,9 @@ agents/revenue/evals/.reports
 raw/
 gmail_inbox/
 
-# Book study: the PDF and anything derived from it (never in git)
-agents/book_study/data/
+# Tutor: PDFs, captured pages, the browser profile (your login), eval cases and runs (never in git).
+# No trailing slash, so it also matches a worktree's symlink to the main checkout's folder.
+agents/tutor/data
+
+# macOS
+.DS_Store

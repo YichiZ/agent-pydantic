@@ -1,0 +1,23 @@
+# AWS Amplify Hosting build spec. A monorepo spec lives at the repository root and names each app by appRoot, which
+# must equal the AMPLIFY_MONOREPO_APP_ROOT env var the console sets ("My app is a monorepo" → web/tutor):
+# https://docs.aws.amazon.com/amplify/hosting/userguide/monorepo-configuration.html
+# Build env: VITE_SUPABASE_URL, VITE_SUPABASE_ANON_KEY. SPA rewrite rule: agents/tutor/README.md, "Deploy".
+version: 1
+applications:
+  - appRoot: web/tutor
+    frontend:
+      phases:
+        preBuild:
+          commands:
+            - nvm install 22 && nvm use 22  # Vite 8 needs Node >= 20.19; the build image's default isn't pinned
+            - npm ci
+        build:
+          commands:
+            - npm run build
+      artifacts:
+        baseDirectory: dist
+        files:
+          - '**/*'
+      cache:
+        paths:
+          - node_modules/**/*

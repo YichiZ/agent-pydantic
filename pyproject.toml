@@ -25,6 +25,9 @@ dependencies = [
 ]
 
 [dependency-groups]
+deploy = [
+    "daytona[v0-sdk]>=2.17.0",
+]
 dev = [
     "harbor==0.27.0",
     "httpx>=0.29.0",
@@ -39,4 +42,5 @@ addopts = "-m 'not e2e and not services'"  # offline by default; `-m e2e` runs l
 markers = [
     "e2e: live runs against the real model; each needs its agent's credentials (ANTHROPIC_API_KEY, or the Codex login) and skips without them",
     "services: needs Redis and Postgres from agents/intake/docker-compose.yml",
+    "browser: drives a local headless Chromium through Playwright against a site served on 127.0.0.1",
 ]

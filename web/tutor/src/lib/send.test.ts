@@ -1,0 +1,105 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import type { SupabaseClient } from '@supabase/supabase-js'
+import { FunctionsHttpError } from '@supabase/supabase-js'
+import { createChat } from './chats'
+import { sendMessage } from './send'
+
+vi.mock('./chats', async (orig) => ({
+  ...(await orig<typeof import('./chats')>()),
+  createChat: vi.fn(async () => ({ id: 'new-chat', title: 't', updated_at: '' })),
+}))
+
+type Reply = { data?: unknown; status?: number; error?: string }
+
+// supabase-js invoke: 2xx → {data, error: null}; non-2xx → {data: null, error: FunctionsHttpError(Response)}.
+function fakeSb(replies: Reply[]) {
+  const invoke = vi.fn(async () => {
+    const r = replies.shift()
+    if (!r) throw new Error('unexpected invoke')
+    if (r.status) {
+      const res = new Response(JSON.stringify({ error: r.error }), { status: r.status })
+      return { data: null, error: new FunctionsHttpError(res) }
+    }
+    return { data: r.data, error: null }
+  })
+  return { sb: { functions: { invoke } } as unknown as SupabaseClient, invoke }
+}
+
+const base = { chatId: 'c1', projectId: 'p1', userId: 'u1', text: 'What is reranking?' }
+
+beforeEach(() => vi.mocked(createChat).mockClear())
+
+describe('sendMessage', () => {
+  it('creates a new chat titled chatTitle(text) before the turn', async () => {
+    const { sb, invoke } = fakeSb([{ data: { reply: 'hi', chat_id: 'new-chat' } }])
+    const text = 'How   does reranking change which passages the tutor sees when the course has many chapters?'
+    const out = await sendMessage({ ...base, chatId: null, text }, { sb })
+    expect(createChat).toHaveBeenCalledWith(sb, 'p1', 'u1', 'How does reranking change which passages the tutor sees…')
+    expect(invoke).toHaveBeenCalledWith('tutor-turn', { body: { chat_id: 'new-chat', text } })
+    expect(out).toEqual({ chatId: 'new-chat', reply: 'hi' })
+  })
+
+  it('uses the existing chat without creating one', async () => {
+    const { sb } = fakeSb([{ data: { reply: 'hi', chat_id: 'c1' } }])
+    expect(await sendMessage(base, { sb })).toEqual({ chatId: 'c1', reply: 'hi' })
+    expect(createChat).not.toHaveBeenCalled()
+  })
+
+  it('asleep → wakes, retries once, returns the reply', async () => {
+    const { sb, invoke } = fakeSb([
+      { status: 503, error: 'asleep' },
+      { data: { woke: true } },
+      { data: { reply: 'awake now', chat_id: 'c1' } },
+    ])
+    const onWaking = vi.fn()
+    expect(await sendMessage(base, { sb, onWaking })).toEqual({ chatId: 'c1', reply: 'awake now' })
+    expect(invoke.mock.calls.map((c) => (c as unknown[])[0])).toEqual(['tutor-turn', 'tutor-wake', 'tutor-turn'])
+    expect(onWaking).toHaveBeenCalledTimes(1)
+  })
+
+  it('asleep twice → error, no third turn', async () => {
+    const { sb, invoke } = fakeSb([
+      { status: 503, error: 'asleep' },
+      { data: { woke: true } },
+      { status: 503, error: 'asleep' },
+    ])
+    await expect(sendMessage(base, { sb })).rejects.toThrow('asleep')
+    expect(invoke).toHaveBeenCalledTimes(3)
+  })
+
+  it('asleep but wake finds it already awake → error, no resend (the first turn may still be running)', async () => {
+    const { sb, invoke } = fakeSb([{ status: 503, error: 'asleep' }, { data: { woke: false } }])
+    await expect(sendMessage(base, { sb })).rejects.toThrow("the tutor didn't answer; try again")
+    expect(invoke.mock.calls.map((c) => (c as unknown[])[0])).toEqual(['tutor-turn', 'tutor-wake'])
+  })
+
+  it.each([502, 504])('%i (the turn may have run) → error, no wake, no resend', async (status) => {
+    const error = "the tutor didn't answer in time; check the chat before resending"
+    const { sb, invoke } = fakeSb([{ status, error }])
+    await expect(sendMessage(base, { sb })).rejects.toThrow(error)
+    expect(invoke).toHaveBeenCalledTimes(1)
+  })
+
+  it('wake failure → throws its one line', async () => {
+    const { sb } = fakeSb([{ status: 503, error: 'asleep' }, { status: 504, error: "the tutor didn't wake up" }])
+    await expect(sendMessage(base, { sb })).rejects.toThrow("the tutor didn't wake up")
+  })
+
+  it('error response → throws the one-line message', async () => {
+    const { sb, invoke } = fakeSb([{ status: 502, error: 'the model failed:\n  rate limited' }])
+    await expect(sendMessage(base, { sb })).rejects.toThrow(/^the model failed: rate limited$/)
+    expect(invoke).toHaveBeenCalledTimes(1)
+  })
+
+  it('401 → "sign in again"', async () => {
+    const { sb } = fakeSb([{ status: 401, error: 'sign in again' }])
+    await expect(sendMessage(base, { sb })).rejects.toThrow('sign in again')
+  })
+})
+
+describe('sendMessage errors', () => {
+  it('a failed first send keeps the created chat id on the error', async () => {
+    const { sb } = fakeSb([{ status: 500, error: 'boom' }])
+    await expect(sendMessage({ ...base, chatId: null }, { sb })).rejects.toMatchObject({ message: 'boom', chatId: 'new-chat' })
+  })
+})

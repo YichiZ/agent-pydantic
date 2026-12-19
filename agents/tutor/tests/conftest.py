@@ -1,0 +1,48 @@
+import os
+import uuid
+
+import psycopg
+import pytest
+
+from agents.tutor import db
+
+TEST_URL = os.environ.get("DATABASE_URL_TEST", "postgresql://postgres:postgres@localhost:5434/book_study_test")
+
+# The shapes Supabase already has: production code never creates these. Roles are cluster-wide, hence the guards.
+AUTH_STUB = """
+CREATE SCHEMA IF NOT EXISTS auth;
+CREATE TABLE IF NOT EXISTS auth.users (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), email text UNIQUE);
+CREATE OR REPLACE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS
+  $$ SELECT (nullif(current_setting('request.jwt.claims', true), '')::jsonb->>'sub')::uuid $$;
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'anon') THEN CREATE ROLE anon NOLOGIN; END IF;
+  IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'authenticated') THEN CREATE ROLE authenticated NOLOGIN; END IF;
+END $$;
+"""
+
+
+@pytest.fixture
+def conn():
+    if psycopg.conninfo.conninfo_to_dict(TEST_URL).get("host") not in ("localhost", "127.0.0.1"):
+        pytest.fail("DATABASE_URL_TEST must point at localhost: the fixture truncates auth.users")
+    try:
+        c = db.connect(TEST_URL)
+    except psycopg.OperationalError:
+        pytest.skip("needs Postgres: docker compose -f agents/tutor/docker-compose.yml up -d")
+    c.execute(AUTH_STUB)
+    c.execute("TRUNCATE auth.users CASCADE")
+    db.reset_schema(c)
+    yield c
+    c.close()
+
+
+def source_id(conn) -> uuid.UUID:
+    """Project "Test" with source "Book", created on first use; test helpers file their chunks under it."""
+    conn.execute("INSERT INTO projects (name) VALUES ('Test') ON CONFLICT DO NOTHING")
+    return db.upsert_source(conn, db.project_id(conn, "Test"), "Book", "pdf", "book.pdf")
+
+
+def user(conn, email: str = "a@test") -> uuid.UUID:
+    """An auth user with this email, created on first use."""
+    return conn.execute("INSERT INTO auth.users (email) VALUES (%s) ON CONFLICT (email) DO UPDATE SET email = EXCLUDED.email "
+                        "RETURNING id", (email,)).fetchone()[0]

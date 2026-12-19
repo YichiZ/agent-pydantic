@@ -1,0 +1,283 @@
+# tutor
+
+(Formerly `book_study`.)
+
+A terminal study partner for the material you're preparing from: your own PDF books and web pages you've saved
+locally. Material is grouped into **projects** (one per area of prep), each holding any number of **sources** (a PDF
+book, a captured web course, blog posts). In a project it answers questions only from that project's sources, citing
+`[Source › section path, p. N]` for a PDF and `[Source › section path](url)` for a web page, and quizzes you one
+question at a time, favouring the sections you know least across all the project's sources.
+
+## Setup
+
+```sh
+uv sync
+codex login                                                    # chat and grading run on your Codex subscription
+```
+
+The data lives in Supabase Postgres. Put `DATABASE_URL=...` (the session pooler or direct connection string, port
+5432) and `OPENAI_API_KEY=...` (used for embeddings) in the main checkout's `.env`. All agents share that one
+database, each in its own schema; this one's tables are in schema `tutor`, created on the first command along with
+the `vector` extension if it is missing. Without `DATABASE_URL` every command but `capture-web` stops with a
+one-line error. Docker Postgres is only for tests, which use their own URL (`DATABASE_URL_TEST`, default
+localhost:5434) and never `DATABASE_URL`: `docker compose -f agents/tutor/docker-compose.yml up -d`.
+
+Other agents in this repo (`intake`, `chat_topic_clustering`) also read `DATABASE_URL` and are not yet in their own
+schemas, so their resets and evals would act on the shared Supabase database too. Check before running them with
+this `.env`.
+
+In a worktree, either symlink `.env` (`ln -s <main checkout>/.env .env`; it is gitignored) and drop `--env-file`, or
+pass it as below.
+
+## Commands
+
+Commands that embed or chat (`ingest`, `chat`) need `OPENAI_API_KEY`: write `uv run --env-file <main checkout>/.env`
+instead of `uv run` unless you symlinked `.env` (see Setup).
+
+```sh
+uv run python -m agents tutor project create NAME       # start an empty project
+uv run python -m agents tutor project list              # projects and their source counts
+uv run python -m agents tutor ingest --project NAME [--source NAME] PATH   # PDF or capture folder; adds or replaces
+uv run python -m agents tutor remove-source --project NAME SOURCE          # deletes its chunks and quiz history
+uv run python -m agents tutor capture-web URL --source NAME [--prefix PATH] [--exclude SEG ...] [--single]
+                                   [--max-pages N] [--replace]   # save web pages as Markdown (below)
+uv run python -m agents tutor chat --user EMAIL [--project NAME]     # ask questions, or "quiz me on chapter 3"
+uv run python -m agents tutor progress --user EMAIL [--project NAME] # mastery per source and section, weakest first
+uv run python -m agents tutor migrate                   # web app view, grants and row security (below)
+uv run python -m agents tutor serve [--host H] [--port N] # the agent over HTTP for the web app (below)
+```
+
+`--project` can be left off `chat` and `progress` when there is only one project. `--source` defaults to the PDF's
+file name or the folder's name. Re-ingesting a source replaces only that source's text and keeps its quiz history.
+`exit`, `quit` or Ctrl-D ends a chat session. `--user` names a Supabase Auth account (created in the dashboard):
+quiz history is per user. `TUTOR_CHAT_MODEL` overrides the chat model (default `openai-codex:gpt-6.1-terra`).
+
+### The AI Engineering book
+
+Start from an empty database: create the project, then ingest the book under the source name the evals expect.
+
+```sh
+uv run python -m agents tutor project create "AI engineering"
+uv run python -m agents tutor ingest --project "AI engineering" --source "AI Engineering" ai-engineering.pdf
+```
+
+### Capturing web pages
+
+`capture-web` opens a real Chromium window with its own saved profile, follows links under a URL prefix one page at a
+time (about a second apart, at most `--max-pages`, default 50), and saves each page's lesson text as Markdown in
+`agents/tutor/data/web/<source-slug>/`. It doesn't ingest; look at the files, then run `ingest` on the folder.
+Page text never goes to a model while capturing.
+
+The Agentic System Design track on Hello Interview:
+
+```sh
+uv run python -m agents tutor capture-web https://www.hellointerview.com/learn/agentic-system-design/in-a-hurry/introduction \
+  --prefix /learn/agentic-system-design/ --exclude vote --source "Hello Interview"
+uv run python -m agents tutor project create "Agentic system design"
+uv run python -m agents tutor ingest --project "Agentic system design" agents/tutor/data/web/hello-interview --source "Hello Interview"
+```
+
+On the first run, when the start page sends the window to the site's sign-in page, sign in yourself in that window,
+then press Enter in the terminal. The login is kept in the profile, so later runs skip this until the session expires. The code never
+sees your password.
+
+- `--prefix` is the URL path to stay under (default: the start URL's folder). `--exclude` skips URLs with any of
+  those path segments. `--single` saves only the start page, for one blog post.
+- Without `--replace`, a capture adds new pages and overwrites the ones it fetched again, but keeps files for pages
+  that have since disappeared from the site; `ingest` reads the whole folder, so those stay in the source. Use
+  `--replace` for a clean refresh: it empties the folder before capturing.
+- The folder is named from `--source` (lowercase, runs of other characters become `-`), so two names that slugify
+  the same ("Hello Interview" and "hello-interview") share one folder.
+
+What gets saved: the page's lesson body (Hello Interview's `#markdown` element; otherwise `main`, `article` or the
+whole page), without navigation, buttons, the in-lesson quiz widget (`[id^="quiz-"]`), or anything outside the
+lesson such as the promo banner, "Mark as read", the comment section and the footer. Look at the first saved file
+before ingesting: a page from another site may need its own content element.
+
+Captured pages, the browser profile (`data/browser-profile/`, which holds your login) and eval cases all stay in the
+gitignored `agents/tutor/data/`.
+
+## Web app
+
+A React app (`web/tutor`) signs in with Supabase Auth and reads chats through PostgREST; each message goes through
+the `tutor-turn` Edge Function (which wakes the Daytona sandbox via `tutor-wake` when it sleeps) to this agent's HTTP
+server.
+
+1. Once, and after upgrades: `uv run --env-file <main checkout>/.env python -m agents tutor migrate` (prints
+   `tutor schema migrated`). It adds the transcript view, row security and the browser's grants; other commands
+   never take those table locks. It waits at most 5 s for locks, so retry if a turn was running.
+2. In Supabase → API settings, add `tutor` to the exposed schemas. **Do not run the `GRANT ALL ... TO anon,
+   authenticated` snippet Supabase suggests**: it would let a user rewrite their chat's history. `tutor migrate`
+   sets the right grants.
+3. The agent server (in the sandbox, env `OPENAI_API_KEY`, `DATABASE_URL`, `TUTOR_SECRET`, `TUTOR_CHAT_MODEL`):
+   `TUTOR_SECRET=… TUTOR_CHAT_MODEL=… uv run python -m agents tutor serve` (port 8000).
+4. Edge Functions, env `DAYTONA_API_KEY`, `DAYTONA_SANDBOX_ID`, `TUTOR_SECRET` (the same value), `ALLOWED_ORIGIN`
+   (the web app's origin), and locally `AGENT_URL` (e.g. `http://host.docker.internal:8000`, skips Daytona):
+   `supabase functions serve --env-file <file>`.
+5. The browser app: `cd web/tutor && npm install && npm run dev`, with `.env.local` holding `VITE_SUPABASE_URL` and
+   `VITE_SUPABASE_ANON_KEY` (see `.env.example`).
+
+Sign-ups are open: anyone who reaches the app can create an account, confirm it by email and reset a forgotten
+password. In Supabase → Authentication → URL Configuration, set the Site URL and add redirect URLs for each origin
+the app runs on (`http://localhost:5173` now, the Amplify origin later) so confirmation and reset links come back to
+the app. Supabase's built-in email sender only sends a few emails an hour; connect your own SMTP provider for real
+use.
+
+### Deploy
+
+After the branch is merged to `main` (the sandbox clones it from GitHub):
+
+1. **Agent server on Daytona.** With `DAYTONA_API_KEY` plus the four server variables in the main checkout's `.env`:
+   `uv run --group deploy --env-file <main checkout>/.env python -m agents.tutor.deploy.daytona create`.
+   `TUTOR_CHAT_MODEL` must be an `openai:` model such as `openai:gpt-6.1-terra` (the sandbox has no Codex login, so
+   `create` refuses `openai-codex:`); the deployed chat is billed to `OPENAI_API_KEY` (see Cost). It builds an
+   image with the repo at `main`'s current commit (`--branch` picks another), starts a private sandbox that stops
+   after 15 idle minutes, waits for `/health` and prints `DAYTONA_SANDBOX_ID=…`. The server is the image's entrypoint,
+   so it comes back when the sandbox restarts. `status|start|stop|delete [ID]` manage it. New code needs a new
+   `create` (then `delete` the old sandbox and update the secret below).
+2. **Edge Functions.** `supabase secrets set --project-ref <ref> DAYTONA_API_KEY=… DAYTONA_SANDBOX_ID=…
+   TUTOR_SECRET=… ALLOWED_ORIGIN=https://main.<app id>.amplifyapp.com` (`TUTOR_SECRET` the same value as the
+   server's; `ALLOWED_ORIGIN` the Amplify origin, no trailing slash), then
+   `supabase functions deploy tutor-turn tutor-wake --project-ref <ref>`.
+3. **Web app on AWS Amplify Hosting.** Create an app from GitHub `YichiZ/agent-pydantic`, branch `main`, tick "My app
+   is a monorepo" with root `web/tutor`; the build spec is `amplify.yml` at the repo root. Environment variables:
+   `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` (read at build time; redeploy after changing them). Under Rewrites and
+   redirects add the single-page-app rule: source
+   `</^[^.]+$|\.(?!(css|gif|ico|jpg|js|png|txt|svg|woff|woff2|ttf|map|json|webp)$)([^.]+$)/>`, target `/index.html`,
+   type `200 (Rewrite)`.
+4. **Supabase Auth.** In Authentication → URL Configuration, set the Site URL to the Amplify origin and add it to the
+   redirect URLs, so confirmation and reset emails land on the deployed app.
+
+## What you can ask
+
+Talk to it in plain English; it decides when to search the project's sources and when to quiz you. A chat is in one
+project and sees all of that project's sources, never another project's. Run `progress` to see the source, chapter
+and section names it knows (for a web source, each page is one lesson).
+
+**Questions about your sources.** Every claim comes with a citation naming its source, so you can go back and read
+it: `[Source › section path, p. N]` for a PDF, `[Source › page › heading](url)` for a web page. When an answer draws
+on several sources it says which claim came from which, and points out where they disagree. If the sources don't
+cover something, it says so first and labels anything it adds from outside them.
+
+- Concepts: "What is RAG?", "Explain how sampling temperature works."
+- Comparisons: "When should I finetune instead of using RAG?", "How do the evaluation approaches differ?"
+- Reasons: "Why would you try prompt engineering before finetuning?"
+- Within one source, chapter or lesson: "What does the Hello Interview RAG lesson say about chunking?", "In chapter
+  3, what metrics are discussed?" (chapter numbers or names both work)
+- Follow-ups: "Give me an example of that.", "Which page was that on?"
+
+**Quizzes.** One question at a time, testing understanding (explain, why, compare, when), not trivia.
+
+- "Quiz me": picks from all the project's sources, favouring sections you haven't seen or keep missing.
+- "Quiz me on Hello Interview", "Quiz me on chapter 4" or "Quiz me on evaluation": limits it to a source, a chapter
+  or lesson, or a topic.
+- Answer in your own words. It grades 0 (missed), 1 (partial) or 2 (got it), says what you got right and what you
+  missed with a citation, and saves the grade.
+- Mid-quiz you can ask a follow-up ("why is that?") and then say `next` for another question.
+
+**Your progress.** `progress` lists each source in turn: a PDF's chapters in book order with their sections weakest
+first, a web source's lessons weakest first. Each shows `unseen` or the mean of your last three grades (0.0–2.0).
+Re-ingesting or re-capturing a source keeps this history (a web lesson is keyed by its URL, so a renamed page keeps
+its grades); `remove-source` deletes it.
+
+The bot can't see figures or images, and only knows table contents that the PDF's text layer has. Ask it about
+something outside the project's sources and it will say they don't cover it.
+
+A PDF needs bookmarks (an outline): chapters and sections come from them. A captured page's headings play the same
+part.
+
+## Cost
+
+- Embedding the whole book (`ingest`): about $0.005 with `text-embedding-3-small`. A captured web source costs in
+  proportion to its text.
+- Capturing web pages: nothing (local browser, no model).
+- Each question you ask (one query embedding): about $0.0000004.
+- Chat and grading, locally: on your Codex subscription, no API charge.
+- Chat and grading in the deployed sandbox: on `OPENAI_API_KEY` (`openai:gpt-6.1-terra`, about $1 per million input
+  and $5 per million output tokens). A turn is usually a few thousand input tokens, so well under a cent.
+
+## Evals
+
+```sh
+uv run python -m agents.tutor.evals [--kind retrieval|answer|all] [--project NAME]   # default all, "AI engineering"
+# answer and judged runs also need --user EMAIL (or env TUTOR_EVAL_USER); attempts they make are deleted again
+uv run python -m agents.tutor.evals --kind judged --cases evals-agentic.json [--calibrate]
+```
+
+Evals need `agents/tutor/data/evals.json` (gitignored: the cases are tailored to the book); without it they stop
+with a one-line error. Each run prints a
+summary and the failing case ids, and writes per-case detail to `agents/tutor/data/eval-runs/<timestamp>.json`.
+
+- **Retrieval** (20 cases): does `db.search` (hybrid, k=6) return a chunk from the expected section? Reports hit@1,
+  hit@6 and MRR@6, overall and per style: `term` (names the book's term; tests the keyword leg), `paraphrase` (avoids
+  the book's terms; tests the vector leg), `scoped` (searched within one chapter), `cross` (answer spans two
+  sections). Time is embed + SQL per query; cost is query embedding tokens at $0.02/1M.
+- **Answer** (6 cases): one fresh `study_agent()` conversation per case on the real models. `cite`: the answer cites
+  the expected section (`[Source › path, p. N]` or `[Source › path](url)`; the source name is dropped before
+  matching). `not_covered`: says "doesn't cover" before any citation. `quiz`: "quiz me
+  on chapter 6" makes `start_quiz` find a section, ends with a question and writes no attempt (any attempts a run
+  creates are deleted). Chat runs on the Codex subscription ($0; tokens reported); cost is query embeddings.
+
+Baseline (measured on local Docker Postgres; Supabase adds network round trips, so record a new row there before
+comparing times):
+
+| Date | Kind | n | Accuracy | Mean / p95 time | Cost | Fails |
+|------|------|---|----------|-----------------|------|-------|
+| 2026-12-15 | retrieval, all | 20 | hit@1 0.70, hit@6 0.95, MRR 0.80 | 0.25 s / 0.31 s | $0.000006 (303 tokens) | r06 (paraphrase) |
+| | retrieval, term | 7 | hit@1 1.00, hit@6 1.00, MRR 1.00 | 0.28 s / 0.49 s | | |
+| | retrieval, paraphrase | 8 | hit@1 0.38, hit@6 0.88, MRR 0.58 | 0.24 s / 0.29 s | | |
+| | retrieval, scoped | 3 | hit@1 0.67, hit@6 1.00, MRR 0.75 | 0.23 s / 0.26 s | | |
+| | retrieval, cross | 2 | hit@1 1.00, hit@6 1.00, MRR 1.00 | 0.23 s / 0.24 s | | |
+| 2026-12-15 | answer, all | 6 | 5/6 | 6.9 s / 10.7 s | $0.000001 embeddings; chat 25.8k in / 1.5k out tokens, Codex $0 | a06 (quiz) |
+| | answer, cite | 3 | 3/3 | 8.0 s / 10.7 s | | |
+| | answer, not_covered | 2 | 2/2 | 7.3 s / 8.3 s | | |
+| | answer, quiz | 1 | 0/1 | 2.9 s / 2.9 s | | |
+| 2026-12-18 | retrieval, all (Supabase) | 20 | hit@1 0.70, hit@6 0.95, MRR 0.79 | 0.37 s / 0.59 s | $0.000006 (303 tokens) | r06 (paraphrase) |
+| | retrieval, term | 7 | hit@1 1.00, hit@6 1.00, MRR 1.00 | 0.47 s / 1.06 s | | |
+| | retrieval, paraphrase | 8 | hit@1 0.38, hit@6 0.88, MRR 0.57 | 0.33 s / 0.59 s | | |
+| | retrieval, scoped | 3 | hit@1 0.67, hit@6 1.00, MRR 0.75 | 0.27 s / 0.29 s | | |
+| | retrieval, cross | 2 | hit@1 1.00, hit@6 1.00, MRR 1.00 | 0.34 s / 0.35 s | | |
+
+The answer evals were not re-run on Supabase.
+
+a06 fails because the model passes the scope as "chapter 6", which `start_quiz` matches to no section.
+
+### Judged eval (Agentic system design)
+
+`--kind judged` runs the cases in `--cases` (here `agents/tutor/data/evals-agentic.json`, gitignored: the questions
+and reference answers paraphrase the paid course). 35 cases: 5 candidate questions were written per lesson for all 11
+lessons, the top 3 per lesson kept (33), plus 2 the course doesn't cover. Each asks for something a model could only
+know from the lesson. Styles: `fact` (a number or design choice specific to the course), `deep` (late section, table
+or list), `paraphrase` (none of the passage's key words), `disambiguate` (the topic is on several pages; asks for this
+page's take), `cross` (two places), `not_covered`.
+
+Per case: retrieval ranks of the expected sections (hit@6, MRR), one fresh tutor answer, citation hit (a citation
+points into an expected section), and a verdict from a judge agent (`judge.py`, same Codex model, $0) that sees the
+question, the reference answer, its key facts and the tutor's answer, but not the page: `correct` (1), `partial`
+(0.5, a key fact missing), `wrong` (0, contradicts the reference, or for `not_covered` invents a specific). Run
+`--calibrate` first: it grades each reference answer (should be `correct`) and another case's answer (should be
+`wrong`) without running the tutor, so a judge that can't tell them apart is caught before its scores are trusted.
+
+Results (Supabase, Codex `gpt-6.1-terra` for tutor and judge). Calibration 2026-12-18: references → correct 35/35,
+swapped answers → wrong 34/35 (b08's swap was half on-topic; the judge said partial).
+
+| Date | Style | n | Score (c/p/w) | Cite | Retrieval hit@6 / MRR | Tutor mean / p95 | Judge mean / p95 | Cost | Wrong or partial |
+|------|-------|---|---------------|------|-----------------------|------------------|------------------|------|------------------|
+| 2026-12-18 | all | 35 | 0.89 (28/6/1) | 30/33 | 0.90 / 0.72 | 7.2 s / 11.4 s | 2.5 s / 3.4 s | $0.00003 embeddings; tutor 139k in / 9.8k out, judge 23k / 2.1k tokens, Codex $0 | b08, b04, a15, c01, a06, d01, c11 |
+| | cross | 3 | 0.67 (2/0/1) | 3/3 | 0.67 / 0.53 | 10.9 s / 15.7 s | 2.7 s / 3.5 s | | a15 (wrong) |
+| | deep | 11 | 0.95 (10/1/0) | 10/11 | 1.00 / 0.79 | 6.6 s / 9.2 s | 2.4 s / 3.3 s | | c11 |
+| | disambiguate | 7 | 0.93 (6/1/0) | 7/7 | 1.00 / 0.90 | 6.3 s / 9.2 s | 2.4 s / 3.0 s | | a06 |
+| | fact | 5 | 0.90 (4/1/0) | 5/5 | 1.00 / 0.76 | 5.8 s / 7.4 s | 2.3 s / 2.8 s | | c01 |
+| | not_covered | 2 | 1.00 (2/0/0) | n/a | n/a | 8.0 s / 9.2 s | 2.5 s / 2.6 s | | |
+| | paraphrase | 7 | 0.79 (4/3/0) | 5/7 | 0.71 / 0.60 | 8.3 s / 11.4 s | 2.5 s / 3.4 s | | b08, b04, d01 |
+
+Misses track retrieval: the three partials whose expected section was missing or at rank 6 (b08, b04, c11) are the
+three wrong citations. a15 found one of its two sections only at rank 6 and said the lesson didn't cover the second.
+
+## Where your data lives
+
+Chunks of your sources' text, the source list and your quiz history live in the `tutor` schema of the Supabase
+database named by `DATABASE_URL`. Captured pages, the browser profile with your login, your PDFs, eval cases and
+eval runs stay on this machine in the gitignored `agents/tutor/data/` of the checkout you run from. A worktree's
+`data/` is deleted with the worktree: run live commands from the main checkout, or move `data/` there before
+removing the worktree. Nothing derived from your sources goes in git: tests use invented text.

@@ -1,0 +1,216 @@
+import asyncio
+import contextvars
+import threading
+import uuid
+
+import psycopg
+import pytest
+from fastapi.testclient import TestClient
+from pydantic_ai import models
+from pydantic_ai.exceptions import ModelHTTPError
+from pydantic_ai.messages import ModelResponse, TextPart, ToolCallPart, ToolReturnPart, UserPromptPart
+from pydantic_ai.models.function import FunctionModel
+
+from agents.tutor import db
+from agents.tutor.agent import study_agent
+from agents.tutor.server import app
+from agents.tutor.tests.conftest import TEST_URL, user
+from agents.tutor.tests.test_agent import add
+from agents.tutor.tests.test_chats import new_chat
+
+SECRET = "s3cret"
+OK = {"X-Tutor-Secret": SECRET}
+
+
+def last_prompt(messages) -> str:
+    return [p.content for m in messages for p in m.parts if isinstance(p, UserPromptPart)][-1]
+
+
+async def echo(messages, _info):
+    await asyncio.sleep(0.2)  # long enough for a second request to arrive mid-turn
+    return ModelResponse(parts=[TextPart(f"re: {last_prompt(messages)}")])
+
+
+@pytest.fixture
+def client(conn, monkeypatch):
+    monkeypatch.setenv("TUTOR_SECRET", SECRET)
+    monkeypatch.setattr(db, "DATABASE_URL", TEST_URL)
+    monkeypatch.setattr(models, "ALLOW_MODEL_REQUESTS", False)  # a missed override fails, never calls out
+    with TestClient(app) as c:
+        yield c
+
+
+def turn(client, uid, chat, text, headers=OK):
+    return client.post("/turn", json={"user_id": str(uid), "chat_id": str(chat), "text": text}, headers=headers)
+
+
+def chat_rows(conn, chat):
+    return conn.execute("SELECT role, text FROM chat_messages WHERE chat_id = %s ORDER BY ord", (chat,)).fetchall()
+
+
+def test_health(client):
+    assert client.get("/health").json() == {"ok": True}
+
+
+def test_refuses_to_start_without_secret(monkeypatch):
+    monkeypatch.delenv("TUTOR_SECRET", raising=False)
+    with pytest.raises(RuntimeError, match="TUTOR_SECRET"):
+        with TestClient(app):
+            pass
+
+
+def test_turn_requires_secret(client, conn, monkeypatch):
+    chat = new_chat(conn, uid := user(conn))
+    monkeypatch.setattr(db, "DATABASE_URL", None)  # any DB access would fail with 502, not 401
+    for headers in ({}, {"X-Tutor-Secret": "wrong"}):
+        r = turn(client, uid, chat, "Q1", headers)
+        assert r.status_code == 401 and set(r.json()) == {"error"}
+
+
+def test_turn_unknown_or_foreign_chat_404(client, conn):
+    a, b = user(conn, "a@test"), user(conn, "b@test")
+    chat = new_chat(conn, a)
+    with study_agent().override(model=FunctionModel(echo)):
+        for uid, chat_id in ((b, chat), (a, uuid.uuid4())):
+            r = turn(client, uid, chat_id, "Q1")
+            assert r.status_code == 404 and set(r.json()) == {"error"}
+    assert chat_rows(conn, chat) == []
+    assert conn.execute("SELECT count(*) FROM attempts").fetchone()[0] == 0
+
+
+def test_turn_appends_history_and_returns_reply(client, conn):
+    chat = new_chat(conn, uid := user(conn))
+    before = conn.execute("SELECT updated_at FROM chats WHERE id = %s", (chat,)).fetchone()[0]
+    with study_agent().override(model=FunctionModel(echo)):
+        assert turn(client, uid, chat, "Q1").json() == {"reply": "re: Q1", "chat_id": str(chat)}
+        assert turn(client, uid, chat, "Q2").json() == {"reply": "re: Q2", "chat_id": str(chat)}
+    assert chat_rows(conn, chat) == [("user", "Q1"), ("assistant", "re: Q1"), ("user", "Q2"), ("assistant", "re: Q2")]
+    assert conn.execute("SELECT updated_at FROM chats WHERE id = %s", (chat,)).fetchone()[0] > before
+
+
+def test_concurrent_turns_serialize(client, conn):
+    chat = new_chat(conn, uid := user(conn))
+    codes = []
+    with study_agent().override(model=FunctionModel(echo)):
+        post = lambda q: codes.append(turn(client, uid, chat, q).status_code)  # noqa: E731
+        # each thread carries the override, which lives in a context variable
+        threads = [threading.Thread(target=contextvars.copy_context().run, args=(post, q)) for q in ("Q1", "Q2")]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+    assert codes == [200, 200]
+    rows = chat_rows(conn, chat)
+    assert [r for r, _ in rows] == ["user", "assistant", "user", "assistant"]
+    assert {rows[0][1], rows[2][1]} == {"Q1", "Q2"}
+    assert rows[1][1] == f"re: {rows[0][1]}" and rows[3][1] == f"re: {rows[2][1]}"
+
+
+def test_model_error_leaves_history(client, conn):
+    chat = new_chat(conn, uid := user(conn))
+    with study_agent().override(model=FunctionModel(echo)):
+        turn(client, uid, chat, "Q1")
+
+    def broken(_messages, _info):
+        raise RuntimeError("model down\nsecond line")
+
+    with study_agent().override(model=FunctionModel(broken)):
+        r = turn(client, uid, chat, "Q2")
+    assert r.status_code == 502
+    assert r.json() == {"error": "that turn failed; ask again"}  # fixed: no exception text to the browser
+    assert chat_rows(conn, chat) == [("user", "Q1"), ("assistant", "re: Q1")]
+
+
+def test_quiz_attempt_gets_user_and_chat(client, conn):
+    add(conn, "A › A1", "Invented filler about widgets.", 3)
+    chat = new_chat(conn, uid := user(conn))
+
+    def grade(messages, _info):
+        if any(isinstance(p, ToolReturnPart) for m in messages for p in m.parts):
+            return ModelResponse(parts=[TextPart("graded")])
+        return ModelResponse(parts=[ToolCallPart("record_grade", {
+            "source": "Book", "section": "A › A1", "question": "Why?", "user_answer": "Because.", "score": 1,
+            "feedback": "Partly right."})])
+
+    with study_agent().override(model=FunctionModel(grade)):
+        assert turn(client, uid, chat, "my answer").json()["reply"] == "graded"
+    assert conn.execute("SELECT user_id, chat_id FROM attempts").fetchall() == [(uid, chat)]
+
+
+def test_db_unreachable_hides_connection_details(client, conn, monkeypatch):
+    chat = new_chat(conn, uid := user(conn))
+    monkeypatch.setattr(db, "DATABASE_URL", "postgresql://secretuser:pw@127.0.0.1:1/nope")
+    r = turn(client, uid, chat, "Q1")
+    assert r.status_code == 502 and r.json() == {"error": "the tutor can't reach its database; try again"}
+    monkeypatch.setattr(db, "DATABASE_URL", None)
+    assert turn(client, uid, chat, "Q1").json() == {"error": "the tutor can't reach its database; try again"}
+
+
+def test_bad_request_is_one_line_error(client, conn):
+    r = turn(client, user(conn), uuid.uuid4(), "")
+    assert r.status_code == 422 and r.json() == {"error": "bad request: invalid text"}
+    r = client.post("/turn", json={"user_id": "not-a-uuid-SECRETINPUT", "text": "x" * 4001}, headers=OK)
+    assert r.status_code == 422 and r.json() == {"error": "bad request: invalid chat_id, text, user_id"}
+
+
+def test_long_chat_keeps_full_history(client, conn):
+    # the agent trims what the model sees to KEEP_MESSAGES; the saved history must stay whole
+    from pydantic_ai.messages import ModelRequest
+
+    chat = new_chat(conn, uid := user(conn))
+    old = [m for i in range(20) for m in (ModelRequest(parts=[UserPromptPart(f"old{i}")]),
+                                          ModelResponse(parts=[TextPart(f"re: old{i}")]))]
+    db.save_history(conn, chat, old)
+    with study_agent().override(model=FunctionModel(echo)):
+        assert turn(client, uid, chat, "new").json()["reply"] == "re: new"
+    rows = chat_rows(conn, chat)
+    assert len(rows) == 42
+    assert rows[:2] == [("user", "old0"), ("assistant", "re: old0")]
+    assert rows[-2:] == [("user", "new"), ("assistant", "re: new")]
+
+
+def test_mid_turn_db_error_hides_details(client, conn):
+    chat = new_chat(conn, uid := user(conn))
+
+    def db_down(_messages, _info):
+        raise psycopg.OperationalError('connection to server at "pooler.example" failed: FATAL: user "secretuser"')
+
+    with study_agent().override(model=FunctionModel(db_down)):
+        r = turn(client, uid, chat, "Q1")
+    assert r.status_code == 502 and r.json() == {"error": "the tutor can't reach its database; try again"}
+
+
+def test_model_auth_error_hides_details(client, conn):
+    chat = new_chat(conn, uid := user(conn))
+
+    def bad_key(_messages, _info):
+        raise ModelHTTPError(401, "gpt", {"message": "Incorrect API key provided: sk-ab***wxyz"})
+
+    with study_agent().override(model=FunctionModel(bad_key)):
+        r = turn(client, uid, chat, "Q1")
+    assert r.status_code == 502 and r.json() == {"error": "the tutor's model is unavailable; try again"}
+    assert chat_rows(conn, chat) == []
+
+
+def test_turn_over_time_limit_is_504_and_saves_nothing(client, conn, monkeypatch):
+    from agents.tutor import server
+
+    chat = new_chat(conn, uid := user(conn))
+    monkeypatch.setattr(server, "TURN_TIMEOUT_S", 0.05)  # echo sleeps 0.2 s
+    with study_agent().override(model=FunctionModel(echo)):
+        r = turn(client, uid, chat, "Q1")
+    assert r.status_code == 504 and r.json() == {"error": server.TOO_SLOW}
+    assert chat_rows(conn, chat) == []
+
+
+def test_busy_chat_fails_fast_with_409(client, conn, monkeypatch):
+    from agents.tutor import server
+
+    chat = new_chat(conn, uid := user(conn))
+    monkeypatch.setattr(server, "LOCK_TIMEOUT", "100ms")
+    with conn.transaction():  # another turn holds the chat's row lock
+        conn.execute("SELECT 1 FROM chats WHERE id = %s FOR UPDATE", (chat,))
+        with study_agent().override(model=FunctionModel(echo)):
+            r = turn(client, uid, chat, "Q1")
+    assert r.status_code == 409 and r.json() == {"error": "this chat is still answering; try again in a moment"}
+    assert chat_rows(conn, chat) == []
