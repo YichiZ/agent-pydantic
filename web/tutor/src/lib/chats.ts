@@ -8,7 +8,7 @@ export type Message = { ord: number; role: 'user' | 'assistant'; text: string }
 
 type Result<T> = { data: T | null; error: { message: string } | null }
 
-function oneLine(message: string): string {
+export function oneLine(message: string): string {
   return message.replace(/\s+/g, ' ').trim()
 }
 

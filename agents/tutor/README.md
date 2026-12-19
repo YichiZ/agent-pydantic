@@ -117,6 +117,12 @@ server.
 5. The browser app: `cd web/tutor && npm install && npm run dev`, with `.env.local` holding `VITE_SUPABASE_URL` and
    `VITE_SUPABASE_ANON_KEY` (see `.env.example`).
 
+Sign-ups are open: anyone who reaches the app can create an account, confirm it by email and reset a forgotten
+password. In Supabase → Authentication → URL Configuration, set the Site URL and add redirect URLs for each origin
+the app runs on (`http://localhost:5173` now, the Amplify origin later) so confirmation and reset links come back to
+the app. Supabase's built-in email sender only sends a few emails an hour; connect your own SMTP provider for real
+use.
+
 ## What you can ask
 
 Talk to it in plain English; it decides when to search the project's sources and when to quiz you. A chat is in one

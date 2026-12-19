@@ -6,7 +6,8 @@ import { Button } from '@/components/ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { listProjects, type Project } from '@/lib/chats'
 import { supabase } from '@/lib/supabase'
-import { SignIn } from '@/pages/SignIn'
+import { UpdatePasswordForm } from '@/components/update-password-form'
+import { Auth } from '@/pages/Auth'
 
 const PROJECT_KEY = 'tutor.projectId'
 
@@ -27,15 +28,21 @@ export default function App() {
 
 function Authed({ sb }: { sb: SupabaseClient }) {
   const [session, setSession] = useState<Session | null | undefined>(undefined)
+  // Set when the user lands from a reset email: they choose a new password before the app.
+  const [recovering, setRecovering] = useState(false)
 
   useEffect(() => {
     sb.auth.getSession().then(({ data }) => setSession(data.session))
-    const { data } = sb.auth.onAuthStateChange((_event, s) => setSession(s))
+    const { data } = sb.auth.onAuthStateChange((event, s) => {
+      if (event === 'PASSWORD_RECOVERY') setRecovering(true)
+      setSession(s)
+    })
     return () => data.subscription.unsubscribe()
   }, [sb])
 
   if (session === undefined) return null
-  if (!session) return <SignIn sb={sb} />
+  if (!session) return <Auth sb={sb} />
+  if (recovering) return <UpdatePasswordForm sb={sb} onDone={() => setRecovering(false)} />
   return <Home sb={sb} session={session} />
 }
 
