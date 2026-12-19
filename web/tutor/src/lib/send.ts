@@ -15,21 +15,29 @@ class FunctionFailure extends Error {
 
 const oneLine = (s: string) => s.replace(/\s+/g, ' ').trim()
 
-/** Calls an Edge Function; a non-2xx reply throws its `{error}` line with the status. */
+type ErrorResponse = { status: number; text: () => Promise<string> }
+const isErrorResponse = (r: unknown): r is ErrorResponse =>
+  typeof (r as ErrorResponse | null)?.status === 'number' && typeof (r as ErrorResponse).text === 'function'
+
+/** The line to show for a non-2xx reply: our `{error}`, else the platform's `{message}` (e.g. a function timeout),
+ * else the status. Never supabase-js's generic "Edge Function returned a non-2xx status code". */
+async function errorLine(res: ErrorResponse): Promise<string> {
+  try {
+    const json = JSON.parse(await res.text())
+    if (typeof json?.error === 'string') return json.error
+    if (typeof json?.message === 'string') return json.message
+  } catch { /* not JSON */ }
+  return `the tutor's server answered HTTP ${res.status}`
+}
+
+/** Calls an Edge Function; a non-2xx reply throws its error line with the status. */
 async function call<T>(sb: SupabaseClient, name: string, body: object): Promise<T> {
   const { data, error } = await sb.functions.invoke(name, { body })
   if (!error) return data as T
+  // supabase-js v2: FunctionsHttpError.context is the Response. Duck-typed: instanceof fails across realms.
   const res = (error as { context?: unknown }).context
-  let message = (error as Error).message
-  let status = 0
-  if (res instanceof Response) {
-    status = res.status
-    try {
-      const json = await res.json()
-      if (typeof json?.error === 'string') message = json.error
-    } catch { /* not JSON: keep supabase-js's message */ }
-  }
-  throw new FunctionFailure(oneLine(message), status)
+  if (!isErrorResponse(res)) throw new FunctionFailure(oneLine((error as Error).message), 0)
+  throw new FunctionFailure(oneLine(await errorLine(res)), res.status)
 }
 
 /** Wakes the sandbox; `woke` is true only if it was asleep and had to be started. */
