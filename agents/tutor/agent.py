@@ -71,10 +71,10 @@ class Deps:
 
 
 def _label(hit: Hit) -> str:
-    """Source › node path, without the node path's first segment when it repeats the source name (a lesson's
+    """Source › node path, without repeating the source name at the start of the node path (a lesson's
     passages start with the lesson title, which names the source)."""
     path = hit.node_path.removeprefix(f"{hit.source}{SEP}")
-    return hit.source if path == hit.source else f"{hit.source}{SEP}{path}"
+    return f"{hit.source}{SEP}{path}"
 
 
 def _format(hit: Hit) -> str:
