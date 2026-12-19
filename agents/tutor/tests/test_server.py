@@ -23,6 +23,7 @@ from agents.tutor.server import app
 from agents.tutor.tests.conftest import JWT_SECRET, REST_URL, TEST_URL, source_id, user
 from agents.tutor.tests.test_agent import add
 from agents.tutor.tests.test_chats import new_chat
+from agents.tutor.tests.test_db import FUNCTIONS
 
 SECRET = "s3cret"
 OK = {"X-Tutor-Secret": SECRET}
@@ -47,15 +48,28 @@ def rest_url():
     return REST_URL
 
 
+STEADY_S = 0.3  # PostgREST can finish an earlier, mid-reset reload after ours; wait it out
+
+
 def wait_for_functions(conn, url: str, token: str) -> None:
-    """The schema was just recreated: have PostgREST reload its cache, and wait until it sees the functions."""
+    """The schema was just recreated: mark it, have PostgREST reload its cache, and wait until the cache it serves
+    has had the mark and every function for STEADY_S. A cache loaded mid-reset lacks the mark."""
+    mark = str(uuid.uuid4())
+    conn.execute(f"COMMENT ON SCHEMA tutor IS '{mark}'")
     conn.execute("NOTIFY pgrst, 'reload schema'")
-    headers = {"Authorization": f"Bearer {token}", "Content-Profile": "tutor", "Accept-Profile": "tutor"}
-    body = {"project": str(uuid.uuid4()), "source_name": "x", "path": "x"}
-    deadline = time.monotonic() + 10
-    while (r := httpx.post(f"{url}/rpc/section_ref", json=body, headers=headers)).status_code != 200:
-        assert time.monotonic() < deadline, r.text
+    headers = {"Authorization": f"Bearer {token}", "Accept-Profile": "tutor"}
+    wanted = {f"/rpc/{fn}" for fn in FUNCTIONS}
+    deadline, ready_at = time.monotonic() + 10, None
+    while (now := time.monotonic()) < deadline:
+        api = httpx.get(f"{url}/", headers=headers).json()  # OpenAPI: info.title is the schema comment
+        if api.get("info", {}).get("title") == mark and wanted <= set(api.get("paths", {})):
+            ready_at = ready_at or now
+            if now - ready_at >= STEADY_S:
+                return
+        else:
+            ready_at = None
         time.sleep(0.05)
+    pytest.fail(f"PostgREST never served the reloaded schema: {api.get('info')}")
 
 
 @pytest.fixture(params=["local", "rest"])
