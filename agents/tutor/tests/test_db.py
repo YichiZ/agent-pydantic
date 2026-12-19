@@ -216,6 +216,14 @@ def test_search_candidates_are_both_ranked_legs(conn):
     assert rows == [(1, 1, "Ch2 › Tuning"), (1, 2, "Ch1 › Basics"), (2, 1, "Ch1 › Basics")]
 
 
+def test_search_legs_are_top_n_sorts_of_narrow_rows(conn):
+    # On 5,000 chunks, a window over every wide row, or a text `vec` cast per row, made it ~15x slower (report).
+    body, args = conn.execute("SELECT prosrc, pg_get_function_arguments(oid) FROM pg_proc "
+                              "WHERE proname = 'search_candidates'").fetchone()
+    assert body.count("LIMIT n") == 2 and "c.*" not in body and "::vector" not in body
+    assert "vec vector" in args
+
+
 def test_search_keyword_leg_finds_exact_term(conn):
     add(conn, "Ch1 › Basics", "Widgets are assembled from small gears.", unit(0), page=3)
     add(conn, "Ch2 › Tuning", "LoRA adapters fine-tune a frozen model cheaply.", unit(1), page=7)
@@ -470,6 +478,15 @@ def test_migrate_takes_execute_from_the_browser_on_functions_made_by_hand(conn):
     for role in ("anon", "authenticated"):
         assert conn.execute(f"SELECT has_function_privilege('{role}', 'tutor.by_hand()', 'EXECUTE')").fetchone() == (
             False,), role
+
+
+def test_no_parameter_shares_a_name_with_a_column(conn):
+    # in a SQL function a column silently wins over a parameter of the same name; record_attempt qualifies its three
+    shared = conn.execute(
+        "SELECT p.proname, a FROM pg_proc p, unnest(p.proargnames[1:p.pronargs]) a "  # inputs only, not RETURNS TABLE
+        "WHERE p.pronamespace = 'tutor'::regnamespace AND a IN "
+        "(SELECT column_name FROM information_schema.columns WHERE table_schema = 'tutor') ORDER BY 1, 2").fetchall()
+    assert shared == [("record_attempt", "feedback"), ("record_attempt", "question"), ("record_attempt", "score")]
 
 
 def test_functions_pin_pg_temp_last(conn):

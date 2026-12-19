@@ -32,26 +32,29 @@ $$;
 
 -- The project's chunks (optionally of one source, optionally under a section path prefix) ranked two ways, as rows:
 -- leg 1 by vector distance, leg 2 by full-text rank of the query, each 1..n (ties by id). At most 2n rows.
-CREATE FUNCTION tutor.search_candidates(project uuid, query text, vec text, n int DEFAULT 30, src uuid DEFAULT NULL,
+-- Each leg sorts only (id, distance or rank) and keeps n (a top-n sort); the wide columns are joined after. `vec` is
+-- typed vector so it is parsed once, not per row.
+CREATE FUNCTION tutor.search_candidates(project uuid, query text, vec vector, n int DEFAULT 30, src uuid DEFAULT NULL,
                                         prefix text DEFAULT NULL)
 RETURNS TABLE (leg int, rnk int, id uuid, node_path text, section_path text, page_start int, page_end int,
                text text, source text, url text)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = tutor, extensions, public, pg_temp AS $$
   WITH pool AS (
-    SELECT c.*, s.name AS source FROM chunks c JOIN sources s ON s.id = c.source_id
+    SELECT c.id, c.embedding, c.tsv FROM chunks c JOIN sources s ON s.id = c.source_id
     WHERE s.project_id = project AND (src IS NULL OR c.source_id = src)
       AND (prefix IS NULL OR starts_with(c.section_path, prefix))
   ), by_vector AS (
-    SELECT p.*, row_number() OVER (ORDER BY p.embedding <=> vec::vector, p.id) AS rnk FROM pool p
+    SELECT p.id, p.embedding <=> vec AS dist FROM pool p ORDER BY dist, p.id LIMIT n
   ), by_text AS (
-    SELECT p.*, row_number() OVER (ORDER BY ts_rank(p.tsv, q) DESC, p.id) AS rnk
-    FROM pool p, websearch_to_tsquery('english', query) q WHERE p.tsv @@ q
+    SELECT p.id, ts_rank(p.tsv, q) AS r FROM pool p, websearch_to_tsquery('english', query) q
+    WHERE p.tsv @@ q ORDER BY r DESC, p.id LIMIT n
+  ), legs AS (
+    SELECT 1 AS leg, row_number() OVER (ORDER BY v.dist, v.id) AS rnk, v.id FROM by_vector v
+    UNION ALL
+    SELECT 2, row_number() OVER (ORDER BY t.r DESC, t.id), t.id FROM by_text t
   )
-  SELECT 1, v.rnk::int, v.id, v.node_path, v.section_path, v.page_start, v.page_end, v.text, v.source, v.url
-  FROM by_vector v WHERE v.rnk <= n
-  UNION ALL
-  SELECT 2, t.rnk::int, t.id, t.node_path, t.section_path, t.page_start, t.page_end, t.text, t.source, t.url
-  FROM by_text t WHERE t.rnk <= n
+  SELECT l.leg, l.rnk::int, c.id, c.node_path, c.section_path, c.page_start, c.page_end, c.text, s.name, c.url
+  FROM legs l JOIN chunks c ON c.id = l.id JOIN sources s ON s.id = c.source_id
 $$;
 
 -- [[source_id, source, section_key, section_path, [the user's last last_n scores, newest first]]] for every current
@@ -60,8 +63,8 @@ $$;
 CREATE FUNCTION tutor.mastery(project uuid, uid uuid, last_n int DEFAULT 3) RETURNS jsonb
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = tutor, extensions, public, pg_temp AS $$
   SELECT coalesce(jsonb_agg(jsonb_build_array(x.source_id, x.source, x.section_key, x.section_path,
-    (SELECT coalesce(jsonb_agg(r.score), '[]')
-     FROM (SELECT a.score FROM attempts a
+    (SELECT coalesce(jsonb_agg(r.score ORDER BY r.asked_at DESC), '[]')
+     FROM (SELECT a.score, a.asked_at FROM attempts a
            WHERE a.user_id = uid AND a.source_id = x.source_id AND a.section_key = x.section_key
            ORDER BY a.asked_at DESC LIMIT last_n) r))), '[]')
   FROM (SELECT DISTINCT c.source_id, s.name AS source, c.section_key, c.section_path

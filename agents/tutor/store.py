@@ -104,7 +104,7 @@ class Store:
         rows = self._rpc("search_candidates", {
             "project": project_id, "query": query, "n": n, "src": source_id, "prefix": section_prefix,
             "vec": json.dumps([float(x) for x in query_vec], separators=(",", ":"))}, False)
-        rows.sort(key=lambda r: (r["leg"], r["rnk"]))  # vector leg first, so it wins rrf's ties
+        rows = sorted(rows, key=lambda r: (r["leg"], r["rnk"]))  # vector leg first, so it wins rrf's ties
         hits = {r["id"]: Hit(r["node_path"], r["section_path"], r["page_start"], r["page_end"], r["text"],
                              r["source"], r["url"]) for r in rows}
         legs = [[r["id"] for r in rows if r["leg"] == leg] for leg in (1, 2)]
