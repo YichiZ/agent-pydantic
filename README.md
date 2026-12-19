@@ -4,8 +4,8 @@
 
 **Real agents, real benchmarks, real receipts.**
 
-Seven AI agents built with [Pydantic AI](https://ai.pydantic.dev/). Each one is scored on public benchmarks for
-accuracy, time and cost, and every run is written down.
+Seven AI agents built with [Pydantic AI](https://ai.pydantic.dev/). Each one is graded on accuracy, time and cost, on a public benchmark
+where one exists, and every run is written down.
 
 [![CI](https://github.com/YichiZ/agent-pydantic/actions/workflows/ci.yml/badge.svg)](https://github.com/YichiZ/agent-pydantic/actions/workflows/ci.yml)
 ![Python 3.13](https://img.shields.io/badge/python-3.13-3776AB?logo=python&logoColor=white)
