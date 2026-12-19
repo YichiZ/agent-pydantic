@@ -145,7 +145,7 @@ Projects and knowledge bases in the Tutor app are global and managed from the CL
 
 #### Flow C: Projects
 - **Project switcher** at the top of the left sidebar: list of the user's projects, **+ New project**, and a `⋯` menu per project (*Rename*, *Delete*).
-- **New project dialog:** name (1–80 chars, unique per user, case-insensitive), optional PDFs/links, or **Start from Agentic System Design** (re-adds the starter project if the user deleted it; does not count toward the monthly limit; at most one copy at a time). Existing users also see **Start from AI Engineering**.
+- **New project dialog:** name (1–80 chars; duplicates allowed, since projects are picked by id), optional PDFs/links, or **Start from Agentic System Design** (re-adds the starter project if the user deleted it; does not count toward the monthly limit; at most one copy at a time). Existing users also see **Start from AI Engineering**.
 - **Limit:** 2 new projects per calendar month (UTC). The dialog shows "1 of 2 new projects left this month". Deleting a project does not give the slot back.
 - **Delete project:** confirmation shows counts ("Deletes 4 chats, 13 sources, 2 Learn sessions and quiz history"). Passages go with their sources; the browser then deletes the project's files from Storage, and the daily clean-up removes any it missed (§4.7).
 
@@ -439,12 +439,11 @@ today (`chunks.source_id`, and the `id` search ranks by); nothing is shared betw
 ALTER TABLE tutor.projects
   ADD COLUMN user_id uuid DEFAULT auth.uid() REFERENCES auth.users ON DELETE CASCADE,
                                          -- NULL only for templates (CHECK below); created_at already exists (db.py)
-  ADD COLUMN template_slug text UNIQUE,  -- set only on starter templates: 'agentic-system-design', 'ai-engineering'
+  ADD COLUMN template_slug text,         -- set only on starter templates: 'agentic-system-design', 'ai-engineering'
   ADD COLUMN template_id uuid REFERENCES tutor.projects ON DELETE SET NULL,  -- the template a user's copy came from
   ADD COLUMN starter_prompts jsonb NOT NULL DEFAULT '[]' CHECK (jsonb_typeof(starter_prompts) = 'array'),
   ADD CONSTRAINT projects_owner CHECK ((user_id IS NULL) = (template_slug IS NOT NULL));  -- after migration (§4.6)
 ALTER TABLE tutor.projects DROP CONSTRAINT projects_name_key;
-CREATE UNIQUE INDEX projects_user_name ON tutor.projects (user_id, lower(name)) WHERE user_id IS NOT NULL;
 
 ALTER TABLE tutor.sources
   ADD COLUMN template_source_id uuid REFERENCES tutor.sources ON DELETE SET NULL,  -- set = starter row (L1, L11)
@@ -486,7 +485,7 @@ ALTER TABLE tutor.chats ADD COLUMN turn_state jsonb NOT NULL DEFAULT '{}';
 CREATE TABLE tutor.learn_sessions (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id uuid NOT NULL REFERENCES auth.users ON DELETE CASCADE,
-  chat_id uuid NOT NULL UNIQUE REFERENCES tutor.chats ON DELETE CASCADE,
+  chat_id uuid NOT NULL REFERENCES tutor.chats ON DELETE CASCADE,
   source_id uuid NOT NULL REFERENCES tutor.sources ON DELETE CASCADE,
   chapter text,                       -- PDF chapter; NULL when the whole source is the chapter
   state jsonb NOT NULL DEFAULT '{}',
@@ -496,7 +495,6 @@ CREATE TABLE tutor.learn_sessions (
   mastered_at timestamptz,
   updated_at timestamptz NOT NULL DEFAULT now()
 );
-CREATE UNIQUE INDEX learn_sessions_chapter ON tutor.learn_sessions (user_id, source_id, coalesce(chapter, ''));
 ```
 
 #### C. Users and activity
@@ -511,7 +509,6 @@ CREATE TABLE tutor.users (
   warned_at timestamptz,                         -- deletion warning sent; cleared by touch_activity()
   seeded_at timestamptz
 );
-CREATE INDEX users_last_active ON tutor.users (last_active_at) WHERE plan = 'free' AND NOT never_delete;
 -- A row is created for every auth user by an AFTER INSERT trigger on auth.users that only inserts this row
 -- (ON CONFLICT DO NOTHING; it cannot fail a sign-up), and by the migration for existing users.
 
@@ -530,7 +527,6 @@ CREATE TABLE tutor.activity_log (
     -- turns: { "via": "typed|starter|chip|button", "button": "idk|hint|…", "mode": "…",
     --          "latency_ms": 2400, "input_tokens": 1800, "output_tokens": 350 }
 );
-CREATE INDEX activity_log_user_time ON tutor.activity_log (user_id, kind, created_at);
 ```
 
 - **Limit values** come from `tutor.limit_value(plan, name)`, a small immutable SQL function (`messages` 100,
@@ -538,6 +534,18 @@ CREATE INDEX activity_log_user_time ON tutor.activity_log (user_id, kind, create
   premium is one more branch (§10).
 
 `attempts` is unchanged: it keys on `(source_id, section_key)`, and each user has their own source rows.
+
+**Indexes:** only one new index, `chunks (source_id, version, ord)`, which replaces today's `(source_id, ord)` (versions
+would collide with it) and is what every search uses to find a project's passages. The existing
+`sources_project_name` (the agent picks sources by name) and `chunks_tsv` stay. No others in v1; at this size
+(hundreds of users) the scans are fast, and each is easy to add when a query gets slow:
+
+| Add later | When |
+|---|---|
+| `activity_log (user_id, kind, created_at)` | Counting a user's monthly messages gets slow (tens of thousands of rows) |
+| `users (last_active_at)`, partial on free accounts | The daily clean-up query gets slow |
+| Unique `learn_sessions (user_id, source_id, chapter)` | Duplicate sessions appear (`start_learn_session` already takes the per-user lock and returns an existing session) |
+| HNSW on `chunks.embedding` | Search latency shows a need (§4.3) |
 
 ### 4.3 Search, Citations and Quizzes
 
@@ -701,8 +709,7 @@ BEGIN
 END $$;
 ```
 
-`copy_template(uid, slug)` (internal) copies the template project (name, `starter_prompts`; if the user already has a
-project with that name it adds a suffix, "Agentic System Design (2)") with `template_id` set, then each of its sources
+`copy_template(uid, slug)` (internal) copies the template project (name, `starter_prompts`) with `template_id` set, then each of its sources
 with `template_source_id` set, `status = 'ready'` and the same `meta`, then each source's passages: one
 `INSERT INTO chunks (…) SELECT …` that lists the columns and leaves out `id` and the generated `tsv`; nothing is
 re-embedded. `start_from_template(slug)` calls it for a template the user doesn't currently have: **Agentic System
@@ -937,7 +944,7 @@ invalid ones become `[]` and never fail the turn. When `mode = quiz_question`, s
 ### 5.9 Learn Mode Agent (L13)
 
 - **Starting a session:** `start_learn_session(source_id, chapter, goal_level)` creates the Learn chat (`kind =
-  'learn'`) and the session, or returns the existing one. Chapters are keyed by `source_id` plus the PDF chapter title
+  'learn'`) and the session, or returns the existing one (under the per-user lock, so two clicks can't create two). Chapters are keyed by `source_id` plus the PDF chapter title
   (`NULL` for a lesson or link), so renaming a user source doesn't lose progress. Deleting a session (directly or by
   cascade from its source) deletes its chat.
 - **Separate system prompt** adapted from the `socratic-tutor` skill (teaching loop, strict evaluation, mastery).
@@ -1260,14 +1267,13 @@ Browser access today: `SELECT` on `projects` (all rows) and `chat_messages`; own
 CREATE TABLE projects (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id uuid DEFAULT auth.uid() REFERENCES auth.users ON DELETE CASCADE,       -- new; NULL only for templates
-  name text NOT NULL,                                                             -- changed: unique per user
-  template_slug text UNIQUE,                                                      -- new; set only on templates
+  name text NOT NULL,                                                             -- changed: no longer unique
+  template_slug text,                                                             -- new; set only on templates
   template_id uuid REFERENCES projects ON DELETE SET NULL,                        -- new; the template copied from
   starter_prompts jsonb NOT NULL DEFAULT '[]' CHECK (jsonb_typeof(starter_prompts) = 'array'),  -- new
   created_at timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT projects_owner CHECK ((user_id IS NULL) = (template_slug IS NOT NULL))              -- new
 );
-CREATE UNIQUE INDEX projects_user_name ON projects (user_id, lower(name)) WHERE user_id IS NOT NULL;
 -- Browser: SELECT, UPDATE (name), DELETE on own rows. Create through create_project() / start_from_template().
 
 CREATE TABLE sources (
@@ -1331,20 +1337,18 @@ CREATE TABLE users (                                                            
   warned_at timestamptz,
   seeded_at timestamptz
 );
-CREATE INDEX users_last_active ON users (last_active_at) WHERE plan = 'free' AND NOT never_delete;
 -- Browser: none (my_usage()). Row created by a sign-up trigger.
 
 CREATE TABLE learn_sessions (                                                     -- new
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id uuid NOT NULL REFERENCES auth.users ON DELETE CASCADE,
-  chat_id uuid NOT NULL UNIQUE REFERENCES chats ON DELETE CASCADE,
+  chat_id uuid NOT NULL REFERENCES chats ON DELETE CASCADE,
   source_id uuid NOT NULL REFERENCES sources ON DELETE CASCADE,
   chapter text,
   state jsonb NOT NULL DEFAULT '{}',                        -- goal_level, phase, subskills with levels and checks
   mastered_at timestamptz,
   updated_at timestamptz NOT NULL DEFAULT now()
 );
-CREATE UNIQUE INDEX learn_sessions_chapter ON learn_sessions (user_id, source_id, coalesce(chapter, ''));
 -- Browser: SELECT own rows.
 
 CREATE TABLE activity_log (                                                       -- new
@@ -1357,7 +1361,6 @@ CREATE TABLE activity_log (                                                     
   created_at timestamptz NOT NULL DEFAULT now(),
   meta jsonb NOT NULL DEFAULT '{}'                          -- via, button, mode, latency_ms, tokens
 );
-CREATE INDEX activity_log_user_time ON activity_log (user_id, kind, created_at);
 -- Browser: none (my_usage()).
 
 -- View chat_messages: unchanged, unless the step 1 spike picks structured output (§5.8).
@@ -1371,5 +1374,6 @@ CREATE INDEX activity_log_user_time ON activity_log (user_id, kind, created_at);
 | Columns (all tables) | 43 | 79 |
 | Columns added to existing tables | — | 14 (projects 4, sources 8, chunks 1, chats 1) |
 | jsonb columns | 1 (`chats.history`) | 6 |
+| Indexes (besides primary keys) | 4 (`projects.name` unique, `sources_project_name`, `chunks_tsv`, `chunks_source_ord`) | 3 (`sources_project_name`, `chunks_tsv`, `chunks_source_ver_ord`) |
 | Triggers | 0 | 1 (`users` row on sign-up) |
 | Storage buckets | 0 | 1 (`kb-files`) |
