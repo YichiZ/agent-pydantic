@@ -709,6 +709,7 @@ CREATE FUNCTION tutor.set_starter_prompts(project uuid, prompts jsonb) RETURNS v
 LANGUAGE sql SECURITY DEFINER SET search_path = tutor, extensions, public, pg_temp AS $$
   UPDATE projects p SET starter_prompts = prompts
   WHERE p.id = project AND p.user_id IS NOT NULL AND jsonb_typeof(prompts) = 'array'
+$$;
 
 -- --- Learn mode (§5.9): the server's side ---
 
