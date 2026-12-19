@@ -13,7 +13,7 @@ clock** from "start" to verified live, plus the eval run:
 |---|---|
 | Build (backend and frontend Opus subagents in parallel, tests first; ~360k subagent tokens) | 11 min (frontend 5 min) |
 | Review, all test suites, read-only two-turn check on the real model | ~15 min |
-| Waiting on owner approvals (prompt, model check, deploy) | the rest of the hour, not counted below |
+| Waiting on owner approvals (prompt, model check, deploy) | ~20 min (the rest of the hour) |
 | Deploy: Daytona image build, migrate, secrets, merge, Amplify (2 min) | ~10 min |
 | Live e2e (4 checks, 3 model turns) | ~5 min |
 | Judged and answer evals (73 cases, Codex $0, $0.00006 embeddings) | ~11 min |
@@ -24,7 +24,7 @@ for Claude plus the owner's review (one data point, so treat as a range, not a p
 
 | Step | Design-doc estimate | Revised | What dominates |
 |---|---|---|---|
-| 0. Socratic prototype | 0.5–1 day | 2–4 h | Learner/tutor runs (15–30 min per round) and owner review of the findings |
+| 0. Socratic prototype | 0.5–1 day | **done** (PR #56, findings await owner review) | Owner decisions on the Learn prompt and level rules gate step 4 |
 | 1. Chips and quiz mode | 2–3 days | **~1 h actual** + evals | Approvals |
 | 2. Per-user projects | 5–7 days | 1–1.5 days | Migration rehearsal on a copy of real data, two-user security suite, owner sets up CAPTCHA and email confirmation |
 | 3. New shell | 6–9 days | 1.5–2.5 days | Design review rounds with the owner at 3 widths; many screens |
