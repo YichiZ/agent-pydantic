@@ -59,7 +59,8 @@ async def run_retrieval(conn, cases: list[dict]) -> list[dict]:
     rows = []
     for c in cases:
         t0 = time.perf_counter()
-        hits = db.search(conn, c["question"], await ingest.embed_query(c["question"]), k=K,
+        hits = db.search(conn, db.project_id(conn, db.MIGRATED_PROJECT),  # interim: replaced in Task 8
+                         c["question"], await ingest.embed_query(c["question"]), k=K,
                          section_prefix=c.get("section_prefix"))
         rows.append({"id": c["id"], "style": c["style"], "secs": time.perf_counter() - t0,
                      "tokens": ingest._n_tokens(c["question"]),

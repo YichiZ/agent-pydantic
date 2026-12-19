@@ -12,6 +12,7 @@ from pydantic_ai.capabilities import ProcessHistory
 from pydantic_ai.messages import ModelMessage, ModelRequest, SystemPromptPart, UserPromptPart
 
 from agents.book_study import ingest
+from agents.book_study import db
 from agents.book_study.db import CHAT_MODEL, pick_section, record_attempt, search
 from agents.book_study.ingest import SEP
 
@@ -71,7 +72,8 @@ async def search_book(ctx: RunContext[Deps], query: str, chapter: str | None = N
             listed = "\n".join(matches or chapters)
             return f"Chapter {chapter!r} matches {'several' if matches else 'no'} chapters. Choose one of:\n{listed}"
         prefix = f"{matches[0]}{SEP.rstrip()}"  # "1. X ›" so "1." can't match "10."
-    hits = search(ctx.deps.conn, query, await ingest.embed_query(query), section_prefix=prefix)
+    pid = db.project_id(ctx.deps.conn, None)  # interim: replaced in Task 5
+    hits = search(ctx.deps.conn, pid, query, await ingest.embed_query(query), section_prefix=prefix)
     if not hits:
         return "No passages found."
     return "\n\n".join(_format(h.node_path, h.page_start, h.page_end, h.text) for h in hits)
@@ -83,18 +85,21 @@ def start_quiz(ctx: RunContext[Deps], scope: str | None = None) -> str:
     section_scope = scope
     if scope and len(matches := _resolve_chapter(_chapters(conn), scope)) == 1:
         section_scope = f"{matches[0]}{SEP.rstrip()}"  # "1. X ›" so "1." can't match "10."
-    section = pick_section(conn, section_scope, ctx.deps.rng)
+    # interim: replaced in Task 5 — the only project; a chapter scope "1. X ›" now matches "Book › 1. X ›" by substring.
+    section = pick_section(conn, db.project_id(conn, None), section_scope, ctx.deps.rng)
     if section is None:
         return f"no section matches {scope}"
+    key = (section.source_id, section.section_key)
     rows = conn.execute(
-        "SELECT node_path, page_start, page_end, text FROM chunks WHERE section_path = %s ORDER BY id", (section,)
+        "SELECT node_path, page_start, page_end, text FROM chunks WHERE source_id = %s AND section_key = %s ORDER BY id",
+        key,
     ).fetchall()
     # Rows come in ingest (reading) order; a sorted sample keeps that order while varying passages across quizzes.
     picked = sorted(ctx.deps.rng.sample(range(len(rows)), min(QUIZ_PASSAGES, len(rows))))
-    out = f"Section: {section}\n\n" + "\n\n".join(_format(*rows[i]) for i in picked)
+    out = f"Section: {section.section_path}\n\n" + "\n\n".join(_format(*rows[i]) for i in picked)
     recent = conn.execute(
-        "SELECT question FROM attempts WHERE section_path = %s ORDER BY asked_at DESC, id DESC LIMIT %s",
-        (section, RECENT_QUESTIONS),
+        "SELECT question FROM attempts WHERE source_id = %s AND section_key = %s ORDER BY asked_at DESC, id DESC LIMIT %s",
+        (*key, RECENT_QUESTIONS),
     ).fetchall()
     if recent:
         out += "\n\nRecently asked (don't repeat):\n" + "\n".join(f"- {q}" for (q,) in recent)
@@ -104,9 +109,15 @@ def start_quiz(ctx: RunContext[Deps], scope: str | None = None) -> str:
 def record_grade(ctx: RunContext[Deps], section_path: str, question: str, user_answer: str,
                  score: Literal[0, 1, 2], feedback: str) -> str:
     """Save the grade for the user's answer; `section_path` is the one start_quiz returned."""
-    if ctx.deps.conn.execute("SELECT 1 FROM chunks WHERE section_path = %s LIMIT 1", (section_path,)).fetchone() is None:
+    # interim: replaced in Task 5 — resolve the section by path within the only project.
+    conn = ctx.deps.conn
+    row = conn.execute(
+        "SELECT c.source_id, c.section_key FROM chunks c JOIN sources s ON s.id = c.source_id "
+        "WHERE s.project_id = %s AND c.section_path = %s LIMIT 1", (db.project_id(conn, None), section_path),
+    ).fetchone()
+    if row is None:
         raise ModelRetry(f"Unknown section {section_path!r}: use the exact section path start_quiz returned.")
-    record_attempt(ctx.deps.conn, section_path, question, user_answer, score, feedback)
+    record_attempt(conn, *row, section_path, question, user_answer, score, feedback)
     return "Recorded."
 
 

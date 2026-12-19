@@ -147,13 +147,20 @@ def remove_source(conn: psycopg.Connection, project_id: int, name: str) -> None:
 class Hit:
     node_path: str
     section_path: str
-    page_start: int
-    page_end: int
+    page_start: int | None
+    page_end: int | None
     text: str
+    source: str
+    url: str | None
 
 
-# The prefix arrives LIKE-escaped (backslash is LIKE's default escape); NULL means no filter.
-_FILTER = "(%(prefix)s::text IS NULL OR section_path LIKE %(prefix)s || '%%')"
+# Both legs stay inside the project, optionally one source. The prefix arrives LIKE-escaped (backslash is LIKE's
+# default escape); NULL means no filter.
+_FILTER = (
+    "source_id IN (SELECT id FROM sources WHERE project_id = %(pid)s) "
+    "AND (%(sid)s::int IS NULL OR source_id = %(sid)s) "
+    "AND (%(prefix)s::text IS NULL OR section_path LIKE %(prefix)s || '%%')"
+)
 _VECTOR_SQL = f"SELECT id FROM chunks WHERE {_FILTER} ORDER BY embedding <=> %(vec)s LIMIT %(n)s"
 _TEXT_SQL = (
     f"SELECT id FROM chunks, websearch_to_tsquery('english', %(query)s) q WHERE tsv @@ q AND {_FILTER} "
@@ -174,9 +181,11 @@ def _escape_like(s: str) -> str:
     return s.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
-def search(conn: psycopg.Connection, query: str, query_vec: list[float], k: int = 6, n: int = 30,
-           section_prefix: str | None = None) -> list[Hit]:
+def search(conn: psycopg.Connection, project_id: int, query: str, query_vec: list[float], k: int = 6, n: int = 30,
+           source_id: int | None = None, section_prefix: str | None = None) -> list[Hit]:
     params = {
+        "pid": project_id,
+        "sid": source_id,
         "query": query,
         "vec": np.asarray(query_vec, dtype=np.float32),
         "n": n,
@@ -187,7 +196,8 @@ def search(conn: psycopg.Connection, query: str, query_vec: list[float], k: int 
     if not ids:
         return []
     rows = conn.execute(
-        "SELECT id, node_path, section_path, page_start, page_end, text FROM chunks WHERE id = ANY(%s)", (ids,)
+        "SELECT c.id, node_path, section_path, page_start, page_end, text, s.name, url "
+        "FROM chunks c JOIN sources s ON s.id = c.source_id WHERE c.id = ANY(%s)", (ids,)
     ).fetchall()
     by_id = {row[0]: Hit(*row[1:]) for row in rows}
     return [by_id[id_] for id_ in ids]
@@ -199,35 +209,42 @@ def search(conn: psycopg.Connection, query: str, query_vec: list[float], k: int 
 LAST_N = 3
 MASTERED = 2.0
 
+@dataclass(frozen=True)
+class Section:
+    source_id: int
+    source: str
+    section_key: str
+    section_path: str
+
+
+# Attempts key on (source_id, section_key); the display path comes from current chunks, so a renamed lesson
+# shows its new title with its old attempts.
 MASTERY_SQL = """
 WITH ranked AS (
-  SELECT section_path, score,
-         row_number() OVER (PARTITION BY section_path ORDER BY asked_at DESC, id DESC) AS rn
+  SELECT source_id, section_key, score,
+         row_number() OVER (PARTITION BY source_id, section_key ORDER BY asked_at DESC, id DESC) AS rn
   FROM attempts
 )
-SELECT s.section_path, avg(r.score)::float
-FROM (SELECT DISTINCT section_path FROM chunks) s
-LEFT JOIN ranked r ON r.section_path = s.section_path AND r.rn <= %s
-GROUP BY s.section_path
+SELECT c.source_id, c.source, c.section_key, c.section_path, avg(r.score)::float
+FROM (SELECT DISTINCT ch.source_id, s.name AS source, ch.section_key, ch.section_path
+      FROM chunks ch JOIN sources s ON s.id = ch.source_id WHERE s.project_id = %s) c
+LEFT JOIN ranked r ON r.source_id = c.source_id AND r.section_key = c.section_key AND r.rn <= %s
+GROUP BY c.source_id, c.source, c.section_key, c.section_path
 """
 
 
-def record_attempt(
-    conn: psycopg.Connection, section_path: str, question: str, user_answer: str, score: int, feedback: str
-) -> None:
-    # interim: replaced in Task 4 — source and key come from the section's chunks.
-    row = conn.execute(
+def record_attempt(conn: psycopg.Connection, source_id: int, section_key: str, section_path: str, question: str,
+                   user_answer: str, score: int, feedback: str) -> None:
+    conn.execute(
         "INSERT INTO attempts (source_id, section_key, section_path, question, user_answer, score, feedback) "
-        "SELECT source_id, section_key, %s, %s, %s, %s, %s FROM chunks WHERE section_path = %s LIMIT 1 RETURNING id",
-        (section_path, question, user_answer, score, feedback, section_path),
-    ).fetchone()
-    if row is None:
-        raise ValueError(f"no section {section_path!r}")
+        "VALUES (%s, %s, %s, %s, %s, %s, %s)",
+        (source_id, section_key, section_path, question, user_answer, score, feedback),
+    )
 
 
-def mastery(conn: psycopg.Connection) -> dict[str, float | None]:
-    """Every current section (from chunks) -> mean of its last 3 scores, or None if never asked."""
-    return dict(conn.execute(MASTERY_SQL, (LAST_N,)).fetchall())
+def mastery(conn: psycopg.Connection, project_id: int) -> dict[Section, float | None]:
+    """Every current section of the project (from chunks) -> mean of its last 3 scores, or None if never asked."""
+    return {Section(*row[:4]): row[4] for row in conn.execute(MASTERY_SQL, (project_id, LAST_N))}
 
 
 def _weight(m: float | None) -> float:
@@ -236,13 +253,20 @@ def _weight(m: float | None) -> float:
     return 2 if m < MASTERED else 0.5
 
 
-def pick_section(conn: psycopg.Connection, scope: str | None, rng: random.Random) -> str | None:
-    """Weighted pick favouring weak or unseen sections; scope matches by prefix, else substring."""
-    scores = mastery(conn)
-    candidates = sorted(scores)
+def _label(s: Section) -> str:
+    return f"{s.source} › {s.section_path}".lower()
+
+
+def pick_section(conn: psycopg.Connection, project_id: int, scope: str | None,
+                 rng: random.Random) -> Section | None:
+    """Weighted pick favouring weak or unseen sections; scope matches "source › section path" by prefix, else
+    substring, case-insensitive."""
+    scores = mastery(conn, project_id)
+    candidates = sorted(scores, key=lambda s: (s.source, s.section_path, s.section_key))
     if scope:
         s = scope.lower()
-        candidates = [p for p in candidates if p.lower().startswith(s)] or [p for p in candidates if s in p.lower()]
+        candidates = ([c for c in candidates if _label(c).startswith(s)]
+                      or [c for c in candidates if s in _label(c)])
     if not candidates:
         return None
-    return rng.choices(candidates, [_weight(scores[p]) for p in candidates])[0]
+    return rng.choices(candidates, [_weight(scores[c]) for c in candidates])[0]

@@ -119,7 +119,8 @@ def progress(_args) -> int:
     chapters = [r[0] for r in conn.execute("SELECT chapter FROM chunks GROUP BY chapter ORDER BY min(id)")]
     if not chapters:
         return _error(NO_BOOK)
-    scores = mastery(conn)
+    # interim: replaced in Task 7 — the only project, keyed back to section paths.
+    scores = {s.section_path: m for s, m in mastery(conn, db.project_id(conn, None)).items()}
     for chapter in chapters:
         print(chapter)
         sections = [p for p in scores if p.split(SEP)[0] == chapter]

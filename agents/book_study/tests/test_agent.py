@@ -129,7 +129,7 @@ def test_start_quiz_samples_every_passage_over_calls(conn):
 def test_start_quiz_lists_recent_questions(conn):
     add(conn, "A › A1", "Invented passage.", 1)
     for q in ("Old question?", "Why gears?", "How widgets?", "When sprockets?"):
-        record_attempt(conn, "A › A1", q, "answer", 1, "feedback")
+        record_attempt(conn, source_id(conn), "A › A1", "A › A1", q, "answer", 1, "feedback")
     out = start_quiz(ctx(conn), "A")
     recent = out.split("Recently asked (don't repeat):\n")[1]
     assert recent.splitlines() == ["- When sprockets?", "- How widgets?", "- Why gears?"]

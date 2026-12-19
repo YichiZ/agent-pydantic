@@ -47,9 +47,9 @@ def test_db_down_message(monkeypatch, capsys):
 def test_progress_lists_weakest_first(test_db, capsys):
     for p in ("Ch1 › Strong", "Ch1 › Weak", "Ch1 › Unseen", "Ch2 › Only"):
         add_section(test_db, p)
-    record_attempt(test_db, "Ch1 › Strong", "Q", "A", 2, "f")
-    record_attempt(test_db, "Ch1 › Weak", "Q", "A", 1, "f")
-    record_attempt(test_db, "Ch1 › Weak", "Q", "A", 0, "f")
+    record_attempt(test_db, source_id(test_db), "Ch1 › Strong", "Ch1 › Strong", "Q", "A", 2, "f")
+    record_attempt(test_db, source_id(test_db), "Ch1 › Weak", "Ch1 › Weak", "Q", "A", 1, "f")
+    record_attempt(test_db, source_id(test_db), "Ch1 › Weak", "Ch1 › Weak", "Q", "A", 0, "f")
     assert cli.main(["progress"]) == 0
     assert capsys.readouterr().out.splitlines() == [
         "Ch1", "  Unseen: unseen", "  Weak: 0.5", "  Strong: 2.0",
