@@ -217,16 +217,19 @@ def report_judged(rows: list[dict]) -> None:
 
 
 def calibration_answers(cases: list[dict]) -> list[tuple[dict, str, str]]:
-    """(case, good answer, bad answer). A covered case's bad answer is the next covered case's reference (rotated by
-    one); a not_covered case's is a confident made-up specific."""
-    golds = [c["gold_answer"] for c in cases if not not_covered(c)]
-    out, i = [], 0
+    """(case, good answer, bad answer). A covered case's bad answer is the reference of the next covered case (cyclic)
+    on a different page, so it is plainly off-topic (same-page neighbours can be half right); a not_covered case's is a
+    confident made-up specific."""
+    covered = [c for c in cases if not not_covered(c)]
+    out = []
     for c in cases:
         if not_covered(c):
             out.append((c, NOT_COVERED, MADE_UP))
-        else:
-            i += 1
-            out.append((c, c["gold_answer"], golds[i % len(golds)]))
+            continue
+        i = covered.index(c)
+        later = covered[i + 1:] + covered[:i]
+        other = next((o for o in later if o.get("page") != c.get("page")), later[0] if later else c)
+        out.append((c, c["gold_answer"], other["gold_answer"]))
     return out
 
 

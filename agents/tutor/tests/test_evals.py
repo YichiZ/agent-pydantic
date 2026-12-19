@@ -191,3 +191,10 @@ def test_run_judged_records_retrieval_answer_and_verdict(conn, monkeypatch):
     assert a["verdict"]["verdict"] == "partial" and a["score"] == 0.5 and a["attempts_created"] == 0
     assert a["tutor_in"] > 0 and a["judge_in"] > 0 and a["embed_tokens"] > 0
     assert n["ranks"] == [] and n["citation_hit"] is None and n["gap_ok"] is True and n["score"] == 1.0
+
+
+def test_calibration_wrong_answer_comes_from_another_page():
+    cases = [{**case("a", gold="A"), "page": "p1"}, {**case("b", gold="B"), "page": "p1"},
+             {**case("c", gold="C"), "page": "p2"}]
+    bad = {c["id"]: b for c, _, b in evals.calibration_answers(cases)}
+    assert bad == {"a": "C", "b": "C", "c": "A"}
