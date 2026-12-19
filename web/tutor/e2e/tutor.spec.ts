@@ -1,0 +1,141 @@
+import { expect, test, type Page } from '@playwright/test'
+import { fakeSupabase, GRADED_REPLY, logIn, PDF_CITE, PROJECT, WEB_CITE } from './fake-supabase'
+
+const box = (page: Page) => page.getByRole('textbox', { name: 'Message' })
+const sidebar = (page: Page) => page.getByRole('navigation', { name: 'Chats' })
+
+async function ask(page: Page, question: string) {
+  await box(page).fill(question)
+  await box(page).press('Enter')
+}
+
+test('landing: Log in and Sign up sit top right; Sign up opens /signup', async ({ page }) => {
+  await fakeSupabase(page)
+  await page.goto('/')
+  const header = page.getByRole('banner')
+  await expect(header.getByRole('link', { name: 'Log in' })).toBeVisible()
+  const signUp = header.getByRole('link', { name: 'Sign up' })
+  await expect(signUp).toBeVisible()
+  const rect = await signUp.boundingBox()
+  expect(rect!.x).toBeGreaterThan(page.viewportSize()!.width / 2)
+  await signUp.click()
+  await expect(page).toHaveURL('/signup')
+  await expect(page.getByRole('heading', { name: 'Create your account' })).toBeVisible()
+})
+
+test('signed out, /app redirects to /login', async ({ page }) => {
+  await fakeSupabase(page)
+  await page.goto('/app')
+  await expect(page).toHaveURL('/login')
+  await expect(page.getByRole('heading', { name: 'Log in to Tutor' })).toBeVisible()
+})
+
+test('logging in through the form lands on the dashboard', async ({ page }) => {
+  await fakeSupabase(page)
+  await logIn(page)
+  await expect(page.getByRole('combobox', { name: 'Project' })).toHaveText(PROJECT.name)
+  await expect(page.getByRole('heading', { name: `Ask about ${PROJECT.name}` })).toBeVisible()
+})
+
+test('a starter question gets a cited reply in a new, selected chat', async ({ page }) => {
+  await fakeSupabase(page)
+  await logIn(page)
+  const starter = 'Summarize the key ideas, with sources'
+  await page.getByRole('button', { name: starter }).click()
+  await expect(box(page)).toHaveValue(starter)
+  await box(page).press('Enter')
+  await expect(page.getByText('Thinking')).toBeVisible()
+
+  const web = page.getByRole('link', { name: WEB_CITE })
+  await expect(web).toHaveAttribute('title', WEB_CITE)
+  await expect(web).toHaveText('High-Level Design')
+  const pdf = page.getByTitle(PDF_CITE)
+  await expect(pdf.getByText(PDF_CITE, { exact: true })).toBeAttached()  // screen-reader text: the full path
+  await expect(pdf.locator('[aria-hidden="true"]')).toHaveText('Write policies, p. 112')
+  await expect(pdf.getByText(', p. 112', { exact: true })).toBeVisible()
+  await expect(page.getByText('Thinking')).toHaveCount(0)
+
+  const row = sidebar(page).getByRole('button', { name: starter, exact: true })
+  await expect(row).toHaveAttribute('aria-current', 'true')
+  await expect(box(page)).toBeFocused()
+})
+
+test('a graded quiz reply shows a Partial badge instead of the bold score', async ({ page }) => {
+  await fakeSupabase(page, { reply: GRADED_REPLY })
+  await logIn(page)
+  await ask(page, 'Quiz me on one idea')
+  await expect(page.getByText('Partial 1/2')).toBeVisible()
+  await expect(page.getByText('You named write-through but not its cost.')).toBeVisible()
+  await expect(page.getByText('1/2 — Partial.')).toHaveCount(0)
+})
+
+test('cold start: a 503 wakes the tutor and resends once', async ({ page }) => {
+  const store = await fakeSupabase(page, {
+    woke: true,
+    turn: (n) => (n === 1 ? { status: 503, json: { error: 'asleep' } } : undefined),
+  })
+  // Hold the wake that follows the 503 (call 2; call 1 is the pre-warm) until its label has been seen.
+  let release!: () => void
+  const seen = new Promise<void>((r) => { release = r })
+  let wakes = 0
+  await page.route('**/functions/v1/tutor-wake', async (route) => {
+    if (route.request().method() === 'POST' && ++wakes === 2) await seen
+    await route.fallback()
+  })
+  await logIn(page)
+  await ask(page, 'What is a write-back cache?')
+  await expect(page.getByText(/^Waking the tutor/)).toBeVisible()
+  release()
+  await expect(page.getByRole('link', { name: WEB_CITE })).toBeVisible()
+  expect(store.turns).toBe(2)
+})
+
+test('a failed turn shows an error and puts the question back in the box', async ({ page }) => {
+  await fakeSupabase(page, { turn: () => ({ status: 500, json: { error: 'boom' } }) })
+  await logIn(page)
+  const question = 'Why do caches go stale?'
+  await ask(page, question)
+  await expect(page.getByRole('alert')).toHaveText("The tutor didn't answer: boom, try again")
+  await expect(box(page)).toHaveValue(question)
+})
+
+test('rename and delete a chat from the sidebar', async ({ page }) => {
+  await fakeSupabase(page, { chats: [{ id: 'c1', title: 'Caching basics', messages: [['user', 'hi'], ['assistant', 'hello']] }] })
+  await logIn(page)
+  await sidebar(page).getByRole('button', { name: 'Rename Caching basics' }).click()
+  const rename = page.getByRole('dialog', { name: 'Rename chat' })
+  await rename.getByLabel('Title').fill('Write policies')
+  await rename.getByRole('button', { name: 'Save' }).click()
+  await expect(rename).toBeHidden()
+  await expect(sidebar(page).getByRole('button', { name: 'Write policies', exact: true })).toBeVisible()
+
+  await sidebar(page).getByRole('button', { name: 'Delete Write policies' }).click()
+  const del = page.getByRole('dialog', { name: 'Delete chat?' })
+  await del.getByRole('button', { name: 'Delete' }).click()
+  await expect(del).toBeHidden()
+  await expect(sidebar(page).getByRole('button', { name: 'Write policies', exact: true })).toHaveCount(0)
+})
+
+test.describe('phone', () => {
+  test.use({ viewport: { width: 375, height: 812 }, hasTouch: true, isMobile: true })
+
+  test('the chat list is a drawer that closes on picking a chat', async ({ page }) => {
+    await fakeSupabase(page, { chats: [{ id: 'c1', title: 'Caching basics', messages: [['user', 'hi'], ['assistant', 'hello there']] }] })
+    await logIn(page)
+    await expect(page.getByRole('heading', { name: `Ask about ${PROJECT.name}` })).toBeVisible()
+    await expect(sidebar(page)).toBeHidden()
+    await page.getByRole('button', { name: 'Chats' }).click()
+    const drawer = page.getByRole('dialog', { name: 'Chats' })
+    await drawer.getByRole('button', { name: 'Caching basics', exact: true }).click()
+    await expect(drawer).toBeHidden()
+    await expect(page.getByText('hello there')).toBeVisible()
+  })
+})
+
+test('log out returns to the landing page', async ({ page }) => {
+  await fakeSupabase(page)
+  await logIn(page)
+  await page.getByRole('button', { name: 'Log out' }).click()
+  await expect(page).toHaveURL('/')
+  await expect(page.getByRole('banner').getByRole('link', { name: 'Log in' })).toBeVisible()
+})

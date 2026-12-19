@@ -1,9 +1,12 @@
-import { useEffect, useRef, useState, type ComponentProps, type FormEvent, type KeyboardEvent } from 'react'
+import {
+  useEffect, useRef, useState, type ComponentProps, type FormEvent, type KeyboardEvent, type ReactNode,
+} from 'react'
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { ArrowUp } from 'lucide-react'
+import { ArrowUp, Check, Copy } from 'lucide-react'
 import Markdown from 'react-markdown'
 import { Bubble, BubbleContent } from '@/components/ui/bubble'
-import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupTextarea } from '@/components/ui/input-group'
+import { Button } from '@/components/ui/button'
+import { InputGroupTextarea } from '@/components/ui/input-group'
 import { Message, MessageContent } from '@/components/ui/message'
 import {
   MessageScroller, MessageScrollerButton, MessageScrollerContent, MessageScrollerItem,
@@ -11,6 +14,9 @@ import {
 } from '@/components/ui/message-scroller'
 import { listMessages, type Message as ChatMessage } from '@/lib/chats'
 import { prewarm, SendError, sendMessage } from '@/lib/send'
+import { CITE_HREF, citeLabel, isCitation, linkBareCitations, parseGrade, type Grade } from '@/lib/answer'
+import { cn } from '@/lib/utils'
+import { FOCUS } from '@/pages/landing/styles'
 
 const TEXT_MAX = 4000
 
@@ -23,23 +29,56 @@ type Props = {
   onChatCreated: (id: string) => void
   /** A send finished (or created a chat): the chat list's order or contents changed. */
   onTurnDone: () => void
+  /** Named in the new-chat empty state. */
+  projectName?: string
 }
 
 // Markdown without raw HTML (react-markdown escapes it by default) and without images, which would fetch a URL the
 // model wrote with no click (a prompt-injected page could leak the chat that way); links open in a new tab.
-const markdownClass = '[&_a]:underline [&_code]:font-mono [&_ol]:list-decimal [&_ol]:pl-5 [&_p:not(:first-child)]:mt-2 '
-  + '[&_pre]:overflow-x-auto [&_ul]:list-disc [&_ul]:pl-5 [&_h1,&_h2,&_h3]:mt-3 [&_h1,&_h2,&_h3]:font-semibold'
+const markdownClass = '[&_a:not([data-cite])]:underline [&_code]:font-mono [&_ol]:list-decimal [&_ol]:pl-5 [&_p:not(:first-child)]:mt-2 '
+  + '[&_pre]:overflow-x-auto [&_ul]:list-disc [&_ul]:pl-5 [&_:is(ul,ol)]:my-2 [&_li]:mt-1.5 [&_li]:pl-0.5 '
+  + '[&_:is(h1,h2,h3)]:mt-4 [&_:is(h1,h2,h3)]:mb-1 [&_:is(h1,h2,h3)]:font-serif [&_:is(h1,h2,h3)]:text-[1.15em] '
+  + '[&_:is(h1,h2,h3)]:font-medium [&_:is(h1,h2,h3):first-child]:mt-0 [&_strong]:font-semibold'
 const markdownComponents = {
-  a: (props: ComponentProps<'a'>) => <a {...props} target="_blank" rel="noreferrer" />,
+  a: (props: ComponentProps<'a'>) => {
+    const full = textOf(props.children)
+    if (!isCitation(full)) return <a {...props} target="_blank" rel="noreferrer" />
+    const label = citeLabel(full)
+    // The section truncates; the page never does, since it's what the reader looks up.
+    const [, section = label, page = ''] = /^(.*?)(, pp?\. .+)?$/.exec(label) ?? []
+    const inner = <><span className="min-w-0 truncate">{section}</span>{page && <span className="shrink-0">{page}</span>}</>
+    if (props.href === CITE_HREF) return <span data-cite className={CHIP} title={full}>
+      <span aria-hidden="true" className="contents">{inner}</span><span className="sr-only">{full}</span></span>
+    return <a data-cite href={props.href} target="_blank" rel="noreferrer" title={full} aria-label={full}
+      className={cn(CHIP, 'transition-colors hover:bg-highlighter/60', FOCUS)}>{inner}</a>
+  },
+}
+
+// A citation: a highlighter chip with the section (and page); the full path is in its title and accessible name.
+const CHIP = 'mx-px inline-flex max-w-[34ch] whitespace-nowrap rounded-[4px] bg-highlighter/35 px-1.5 align-text-bottom '
+  + 'text-[0.8em] leading-normal font-medium text-ink no-underline'
+
+function textOf(node: ReactNode): string {
+  if (typeof node === 'string' || typeof node === 'number') return String(node)
+  if (Array.isArray(node)) return node.map(textOf).join('')
+  return ''
+}
+
+const STARTERS = ['Quiz me on one idea', 'Summarize the key ideas, with sources', 'Explain the hardest idea simply']
+const SLOW_MS = 20_000
+
+/** Focus the box on mouse/trackpad devices only: on a phone it would pop the keyboard up unasked. */
+function focusOnFinePointer(el: HTMLTextAreaElement | null) {
+  if (window.matchMedia?.('(pointer: fine)').matches) el?.focus()
 }
 
 // Drafts and in-flight sends are kept per chat (a new chat per project), so switching chats mid-send neither shows
 // nor loses another chat's.
-type Pending = { text: string; waking: boolean }
+type Pending = { text: string; waking: boolean; since: number }
 const without = <T,>(rec: Record<string, T>, key: string) =>
   Object.fromEntries(Object.entries(rec).filter(([k]) => k !== key))
 
-export function ChatPane({ sb, projectId, userId, chatId, onChatCreated, onTurnDone }: Props) {
+export function ChatPane({ sb, projectId, userId, chatId, onChatCreated, onTurnDone, projectName }: Props) {
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const [drafts, setDrafts] = useState<Record<string, string>>({})
   const [pendings, setPendings] = useState<Record<string, Pending>>({})
@@ -48,11 +87,14 @@ export function ChatPane({ sb, projectId, userId, chatId, onChatCreated, onTurnD
   const [error, setError] = useState('')
   const current = useRef<string | null | undefined>(chatId)  // undefined once unmounted: no late send lands here
   const handoff = useRef<string | null>(null)  // a new chat this pane just created: its send's error carries over
+  const box = useRef<HTMLTextAreaElement>(null)
+  // The reply that just arrived after a send (not history): it fades in.
+  const [fresh, setFresh] = useState<number | null>(null)
 
   useEffect(() => {
     current.current = chatId
     prewarm(sb)
-    if (handoff.current !== chatId) setError('')
+    if (handoff.current !== chatId) { setError(''); setFresh(null) }
     handoff.current = null
     if (!chatId) return
     let live = true
@@ -65,6 +107,8 @@ export function ChatPane({ sb, projectId, userId, chatId, onChatCreated, onTurnD
   useEffect(() => () => { current.current = undefined }, [])
 
   const key = chatId ?? `new:${projectId}`
+  useEffect(() => focusOnFinePointer(box.current), [key])
+
   const text = drafts[key] ?? ''
   const pending = pendings[key]
   const failedText = pending ? undefined : unanswered[key]
@@ -74,11 +118,18 @@ export function ChatPane({ sb, projectId, userId, chatId, onChatCreated, onTurnD
   const tooLong = text.length > TEXT_MAX
   const setDraft = (k: string, value: string) => setDrafts((d) => ({ ...d, [k]: value }))
 
-  /** Re-reads `id`'s messages; applies them only if the pane still shows `view` when the read lands. */
-  async function reload(id: string, view: string | null) {
+  /** Re-reads `id`'s messages; applies them only if the pane still shows `view` when the read lands. `answered`:
+   * the last message is the reply that was just sent for, so it fades in. */
+  async function reload(id: string, view: string | null, answered: boolean) {
     try {
       const rows = await listMessages(sb, id)
-      if (current.current === view) setMessages(rows)
+      if (current.current !== view) return
+      setMessages(rows)
+      const last = rows.at(-1)
+      if (answered && last?.role === 'assistant') setFresh(last.ord)
+      // Back to the box, unless the user has moved focus somewhere on purpose while waiting.
+      const active = document.activeElement
+      if (!active || active === document.body || active === box.current) focusOnFinePointer(box.current)
     } catch (e) {
       if (current.current === view) setError((e as Error).message)
     }
@@ -89,7 +140,7 @@ export function ChatPane({ sb, projectId, userId, chatId, onChatCreated, onTurnD
     if (sending || !trimmed || tooLong) return
     const sentFrom = chatId
     const sentKey = key
-    setPendings((p) => ({ ...p, [sentKey]: { text, waking: false } }))
+    setPendings((p) => ({ ...p, [sentKey]: { text, waking: false, since: Date.now() } }))
     setDraft(sentKey, '')
     setUnanswered((u) => without(u, sentKey))
     setError('')
@@ -97,7 +148,7 @@ export function ChatPane({ sb, projectId, userId, chatId, onChatCreated, onTurnD
     let landed: string | null = sentFrom
     let failed = false
     try {
-      landed = (await sendMessage({ chatId, projectId, userId, text }, { sb, onWaking })).chatId
+      landed = (await sendMessage({ chatId, projectId, userId, text }, { sb, onWaking, onCreated: () => onTurnDone() })).chatId
     } catch (err) {
       failed = true
       if (err instanceof SendError) landed = err.chatId
@@ -107,12 +158,13 @@ export function ChatPane({ sb, projectId, userId, chatId, onChatCreated, onTurnD
     // A failed first send that created a chat moves to it (if the user stayed), so its draft goes there too.
     if (failed) {
       const failedKey = stayed && !sentFrom && landed ? landed : sentKey
-      setDraft(failedKey, text)
+      // Restore the question only into an empty box: the user may have started typing the next one meanwhile.
+      setDrafts((d) => (d[failedKey] ? d : { ...d, [failedKey]: text }))
       setUnanswered((u) => ({ ...u, [failedKey]: text }))
     }
     // The server's history is the truth: re-read it if the user is still on this chat.
     if (landed && stayed) {
-      await reload(landed, sentFrom)
+      await reload(landed, sentFrom, !failed)
       if (!sentFrom && current.current === sentFrom) {
         handoff.current = landed
         onChatCreated(landed)
@@ -135,12 +187,13 @@ export function ChatPane({ sb, projectId, userId, chatId, onChatCreated, onTurnD
         <MessageScroller className="flex-1">
           <MessageScrollerViewport>
             <MessageScrollerContent className="mx-auto flex w-full max-w-3xl flex-col gap-4 p-4">
-              {shown.length === 0 && !sending && failedText === undefined && (
-                <p className="py-12 text-center text-muted-foreground">
-                  {chatId ? 'No messages yet.' : 'Ask a question to start a new chat.'}
-                </p>
-              )}
-              {shown.map((m) => <Turn key={m.ord} id={String(m.ord)} role={m.role} text={m.text} />)}
+              {shown.length === 0 && !sending && failedText === undefined && (chatId
+                ? <p className="py-12 text-center text-muted-foreground">No messages yet.</p>
+                : <Welcome projectName={projectName} onPick={(s) => { setDraft(key, s); box.current?.focus() }} />)}
+              {shown.map((m, i) => (
+                <Turn key={m.ord} id={String(m.ord)} role={m.role} text={m.text} fresh={m.ord === fresh}
+                  copy={m.role === 'assistant' && shown[i + 1]?.role !== 'assistant' ? replyRun(shown, i) : undefined} />
+              ))}
               {failedText !== undefined && (
                 <>
                   <Turn id="unanswered" role="user" text={failedText} />
@@ -151,15 +204,7 @@ export function ChatPane({ sb, projectId, userId, chatId, onChatCreated, onTurnD
                 <>
                   <Turn id="pending-user" role="user" text={pending.text} />
                   <MessageScrollerItem messageId="pending-reply">
-                    <Message>
-                      <MessageContent>
-                        <Bubble variant="muted">
-                          <BubbleContent className="text-muted-foreground" aria-live="polite">
-                            {pending.waking ? 'Waking up the tutor…' : 'Thinking…'}
-                          </BubbleContent>
-                        </Bubble>
-                      </MessageContent>
-                    </Message>
+                    <PendingReply waking={pending.waking} since={pending.since} />
                   </MessageScrollerItem>
                 </>
               )}
@@ -170,14 +215,17 @@ export function ChatPane({ sb, projectId, userId, chatId, onChatCreated, onTurnD
       </MessageScrollerProvider>
 
       <form onSubmit={send} className="mx-auto w-full max-w-3xl p-4 pt-0">
-        <InputGroup>
-          <InputGroupTextarea aria-label="Message" placeholder="Ask the tutor…" value={text} disabled={sending}
-            onChange={(e) => setDraft(key, e.target.value)} onKeyDown={onKeyDown} className="max-h-48" />
-          <InputGroupAddon align="block-end" className="justify-end">
-            <InputGroupButton type="submit" size="icon-sm" variant="default" aria-label="Send"
-              disabled={sending || !trimmed || tooLong}><ArrowUp /></InputGroupButton>
-          </InputGroupAddon>
-        </InputGroup>
+        {/* Never disabled while sending (that would drop focus): only the submit is blocked. */}
+        <div className={cn('flex items-end gap-2 rounded-2xl border border-input bg-white py-1.5 pr-1.5 pl-2',
+          'shadow-[0_1px_2px_rgb(24_34_43/0.05),0_6px_20px_-12px_rgb(24_34_43/0.18)] transition-[border-color,box-shadow]',
+          'focus-within:border-pine/50 focus-within:ring-3 focus-within:ring-pine/12')}>
+          <InputGroupTextarea ref={box} aria-label="Message" placeholder="Ask the tutor…" value={text} rows={1}
+            onChange={(e) => setDraft(key, e.target.value)} onKeyDown={onKeyDown}
+            className="min-h-9 max-h-48 py-1.5 text-[15px] leading-6 md:text-[15px]" />
+          <Button type="submit" size="icon-sm" aria-label="Send" className="mb-px rounded-full"
+            disabled={sending || !trimmed || tooLong}><ArrowUp /></Button>
+        </div>
+        <p className="mt-1.5 hidden px-2 text-xs text-graphite sm:block">Enter to send, Shift+Enter for a new line</p>
         {tooLong && <p role="alert" className="mt-2 text-sm text-destructive">
           Messages are limited to {TEXT_MAX} characters (this one has {text.length}).</p>}
         {!tooLong && error && <p role="alert" className="mt-2 text-sm text-destructive">{error}</p>}
@@ -186,19 +234,116 @@ export function ChatPane({ sb, projectId, userId, chatId, onChatCreated, onTurnD
   )
 }
 
-function Turn({ id, role, text }: { id: string; role: ChatMessage['role']; text: string }) {
+/** The tutor can answer one question in several messages: the whole run ending at `end`, for one Copy button. */
+function replyRun(rows: ChatMessage[], end: number): string {
+  let start = end
+  while (start > 0 && rows[start - 1].role === 'assistant') start--
+  return rows.slice(start, end + 1).map((m) => m.text).join('\n\n')
+}
+
+/** `copy`: set on the last message of a reply, with the text the Copy button copies. */
+type TurnProps = { id: string; role: ChatMessage['role']; text: string; fresh?: boolean; copy?: string }
+
+function Turn({ id, role, text, fresh, copy }: TurnProps) {
   const mine = role === 'user'
+  const { score, body } = mine ? { score: null, body: text } : parseGrade(text)
   return (
     <MessageScrollerItem messageId={id} scrollAnchor={mine}>
-      <Message align={mine ? 'end' : 'start'}>
+      <Message align={mine ? 'end' : 'start'}
+        className={cn(fresh && 'animate-in fade-in-0 slide-in-from-bottom-1.5 duration-[220ms] ease-out')}>
         <MessageContent>
+          {score !== null && <GradeMark score={score} />}
           <Bubble align={mine ? 'end' : 'start'} variant={mine ? 'muted' : 'ghost'}>
             <BubbleContent className={mine ? 'whitespace-pre-wrap' : markdownClass}>
-              {mine ? text : <Markdown components={markdownComponents} disallowedElements={['img']}>{text}</Markdown>}
+              {mine ? text : <Markdown components={markdownComponents} disallowedElements={['img']}>
+                {linkBareCitations(body)}</Markdown>}
             </BubbleContent>
           </Bubble>
+          {copy !== undefined && <CopyAnswer text={copy} />}
         </MessageContent>
       </Message>
     </MessageScrollerItem>
+  )
+}
+
+const GRADES: Record<Grade, { label: string; className: string }> = {
+  2: { label: 'Got it', className: 'border-pine/35 bg-pine/[0.06] text-pine' },
+  1: { label: 'Partial', className: 'border-graphite/40 text-ink' },
+  0: { label: 'Missed', className: 'border-red-pencil/40 bg-red-pencil/[0.06] text-red-pencil' },
+}
+
+function GradeMark({ score }: { score: Grade }) {
+  const { label, className } = GRADES[score]
+  return (
+    <p className={cn('w-fit rounded-full border px-2 py-px text-xs font-medium tabular-nums', className)}>
+      {`${label} ${score}/2`}
+    </p>
+  )
+}
+
+function CopyAnswer({ text }: { text: string }) {
+  const [copied, setCopied] = useState(false)
+  useEffect(() => {
+    if (!copied) return
+    const t = setTimeout(() => setCopied(false), 1500)
+    return () => clearTimeout(t)
+  }, [copied])
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(text)
+      setCopied(true)
+    } catch (e) {
+      console.warn('Copy failed', e)  // no clipboard permission: the button just doesn't flip to "Copied"
+    }
+  }
+  return (
+    <Button type="button" variant="ghost" size="icon-xs" onClick={copy} aria-label={copied ? 'Copied' : 'Copy answer'}
+      className={cn('-mt-1 text-graphite opacity-0 transition-opacity group-hover/message:opacity-100',
+        'group-focus-within/message:opacity-100 [@media(hover:none)]:opacity-100')}>
+      {copied ? <Check /> : <Copy />}
+    </Button>
+  )
+}
+
+/** The reply in flight: three pulsing dots and a label that only changes when there's news (waking, slow). */
+function PendingReply({ waking, since }: { waking: boolean; since: number }) {
+  const [slow, setSlow] = useState(() => Date.now() - since >= SLOW_MS)
+  useEffect(() => {
+    const t = setTimeout(() => setSlow(true), Math.max(0, since + SLOW_MS - Date.now()))
+    return () => clearTimeout(t)
+  }, [since])
+  const label = waking ? 'Waking the tutor. The first answer after a break can take up to a minute.'
+    : slow ? 'Still working. Some answers take up to a minute.' : 'Thinking'
+  return (
+    <div className="flex items-center gap-2.5 py-1 text-sm text-graphite">
+      <span aria-hidden="true" className="flex gap-1">
+        {[0, 1, 2].map((i) => (
+          <span key={i} className="tutor-dot size-1.5 rounded-full bg-pine" style={{ animationDelay: `${i * 160}ms` }} />
+        ))}
+      </span>
+      <span aria-live="polite">{label}</span>
+    </div>
+  )
+}
+
+function Welcome({ projectName, onPick }: { projectName?: string; onPick: (starter: string) => void }) {
+  return (
+    <div className="flex min-h-[50dvh] flex-col justify-center py-8">
+      <h2 className="font-serif text-[1.75rem] leading-tight font-medium text-ink sm:text-[2rem]">
+        {projectName ? `Ask about ${projectName}` : 'Ask the tutor'}
+      </h2>
+      <p className="mt-2 text-sm text-graphite">
+        Answers cite the page they come from. Ask for a quiz whenever you're ready.
+      </p>
+      <div className="mt-6 flex flex-col items-start gap-2">
+        {STARTERS.map((s) => (
+          <button key={s} type="button" onClick={() => onPick(s)}
+            className={cn('rounded-full border border-border bg-white px-3.5 py-1.5 text-sm text-ink transition-colors',
+              'hover:border-pine/40 hover:bg-accent', FOCUS)}>
+            {s}
+          </button>
+        ))}
+      </div>
+    </div>
   )
 }

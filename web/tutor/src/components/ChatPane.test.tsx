@@ -51,12 +51,13 @@ describe('ChatPane switching chats mid-send', () => {
     const view = render(<ChatPane {...props} chatId="A" />)
     await screen.findByText('history of A')
     typeAndSend('question for A')
-    expect(screen.getByText('Thinking…')).toBeTruthy()
-    expect(box().disabled).toBe(true)
+    expect(screen.getByText('Thinking')).toBeTruthy()
+    expect(box().disabled).toBe(false)  // only Send is blocked, so focus stays in the box
+    expect((screen.getByRole('button', { name: 'Send' }) as HTMLButtonElement).disabled).toBe(true)
 
     view.rerender(<ChatPane {...props} chatId="B" />)
     await screen.findByText('history of B')
-    expect(screen.queryByText('Thinking…')).toBeNull()
+    expect(screen.queryByText('Thinking')).toBeNull()
     expect(box().disabled).toBe(false)
     expect(box().value).toBe('')
 
@@ -142,7 +143,7 @@ describe('ChatPane failed first send, wired like App', () => {
     vi.mocked(sendMessage).mockReturnValueOnce(again.promise)
     fireEvent.keyDown(box(), { key: 'Enter' })
     expect(screen.queryByText(/Not answered/)).toBeNull()
-    expect(screen.getByText('Thinking…')).toBeTruthy()
+    expect(screen.getByText('Thinking')).toBeTruthy()
   })
 })
 
@@ -164,9 +165,9 @@ describe('ChatPane switching projects', () => {
 
     const view = render(<ChatPane key="A" {...props} projectId="A" chatId={null} onChatCreated={onChatCreated} />)
     typeAndSend('question for A')
-    expect(screen.getByText('Thinking…')).toBeTruthy()
+    expect(screen.getByText('Thinking')).toBeTruthy()
     view.rerender(<ChatPane key="B" {...props} projectId="B" chatId={null} onChatCreated={onChatCreated} />)
-    expect(screen.queryByText('Thinking…')).toBeNull()
+    expect(screen.queryByText('Thinking')).toBeNull()
     expect(box().disabled).toBe(false)
 
     await act(async () => send.resolve({ chatId: 'chatInA', reply: 'r' }))
@@ -180,5 +181,52 @@ describe('ChatPane markdown', () => {
     const view = render(<ChatPane {...props} chatId="A" />)
     await screen.findByText(/see/)
     expect(view.container.querySelector('img')).toBeNull()
+  })
+})
+
+describe('ChatPane answers', () => {
+  const web = 'Hello Interview › Support Agent › 2) The agent can take actions'
+  const pdf = 'Designing Agents › Ch 3 › Tool use, p. 12'
+
+  it('renders citations as chips named by their full path', async () => {
+    vi.mocked(listMessages).mockResolvedValue([msg(1, `Act on orders [${web}](https://example.com/a) and [${pdf}].`)])
+    render(<ChatPane {...props} chatId="A" />)
+    const webChip = await screen.findByLabelText(web)
+    expect(webChip.tagName).toBe('A')
+    expect(webChip.getAttribute('href')).toBe('https://example.com/a')
+    expect(webChip.textContent).toBe('2) The agent can take actions')
+    // A PDF chip is a span: screen readers get its full path as visually hidden text, sighted users the short label.
+    const pdfChip = screen.getByText(pdf).closest('[data-cite]')!
+    expect(pdfChip.tagName).toBe('SPAN')
+    expect(pdfChip.querySelector('[aria-hidden]')!.textContent).toBe('Tool use, p. 12')
+  })
+
+  it('shows a grade mark and drops the bold score from the reply', async () => {
+    vi.mocked(listMessages).mockResolvedValue([msg(1, "**1/2 — Partial.** You're right that tools act.")])
+    render(<ChatPane {...props} chatId="A" />)
+    expect(await screen.findByText('Partial 1/2')).toBeTruthy()
+    expect(screen.queryByText(/— Partial\./)).toBeNull()
+    expect(screen.getByText(/You're right that tools act/)).toBeTruthy()
+  })
+
+  it('copies the raw markdown of a reply', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+    vi.mocked(listMessages).mockResolvedValue([msg(1, `See [${pdf}].`)])
+    render(<ChatPane {...props} chatId="A" />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Copy answer' }))
+    expect(writeText).toHaveBeenCalledWith(`See [${pdf}].`)
+    expect(await screen.findByRole('button', { name: 'Copied' })).toBeTruthy()
+  })
+})
+
+describe('ChatPane new chat', () => {
+  it('a starter fills the box without sending', () => {
+    render(<ChatPane {...props} chatId={null} projectName="Agentic system design" />)
+    expect(screen.getByRole('heading', { name: 'Ask about Agentic system design' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Quiz me on one idea' }))
+    expect(box().value).toBe('Quiz me on one idea')
+    expect(document.activeElement).toBe(box())
+    expect(sendMessage).not.toHaveBeenCalled()
   })
 })
