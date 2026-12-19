@@ -2,10 +2,9 @@
 
 # agent-pydantic
 
-**Real agents, real benchmarks, real receipts.**
+**Agents graded like production systems: accuracy, time and cost on every trial, with 95% intervals.**
 
-Seven AI agents built with [Pydantic AI](https://ai.pydantic.dev/). Each one is graded on accuracy, time and cost, on a public benchmark
-where one exists, and every run is written down.
+Built with [Pydantic AI](https://ai.pydantic.dev/) by [Yichi Zhang](https://github.com/YichiZ): ex-CTO FlashCut, ex-Google.
 
 [![CI](https://github.com/YichiZ/agent-pydantic/actions/workflows/ci.yml/badge.svg)](https://github.com/YichiZ/agent-pydantic/actions/workflows/ci.yml)
 ![Python 3.13](https://img.shields.io/badge/python-3.13-3776AB?logo=python&logoColor=white)
@@ -24,6 +23,16 @@ Most agent demos stop at "it worked once." Every agent here comes with an eval t
 trial: **accuracy**, **time** and **cost**. A change counts only if it holds up on all three, and the logs record
 the misses along with the wins.
 
+## Start here
+
+| | What it shows | Evidence |
+|---|---|---|
+| **[intake](agents/intake/README.md)** (flagship) | Signed webhooks and email → Postgres → Celery workers run a Pydantic AI agent that matches each event to a client, and flags ambiguity instead of guessing | 7 service tests on real Redis, Postgres and Celery; [design](agents/intake/docs/implementation-plan.md). Retries and failure handling are [next](agents/intake/README.md#status) |
+| **[revenuebench](agents/revenuebench/README.md)** | A sales agent on a public benchmark | RevBench mean reward 0.69 (0.58–0.79) vs. 0.75 on the leaderboard for the same model; not distinguishable at n=36 |
+| **[browser](agents/browser/README.md)** | A web agent across all 200 BU Bench tasks | mean 0.38 (0.35–0.42), every trial logged |
+
+The other agents are experiments and benchmarks built on the same harness.
+
 ## Scoreboard
 
 Every row gives the sample size, a 95% interval, and something to compare against. Intervals are a bootstrap over
@@ -35,11 +44,11 @@ trials instead. Each result links to its run log, which has the caveats in full.
 | Agent | Benchmark | n | Result (95% interval) | Compared with | Cost | Run log |
 |---|---|---|---|---|---|---|
 | **revenuebench** | [RevBench](https://github.com/snorkel-ai/RevBench), all 36 sales tasks | 36 tasks × 1 trial | mean reward **0.69** (0.58–0.79) | Leaderboard entry for the same model: 0.75 (mean of 3 runs, max effort). Gap per task: −0.06 (−0.14 to +0.03), so **not distinguishable** at this n | $0.08 per task, notional* (leaderboard $0.38) | [runs/README.md](agents/revenuebench/evals/runs/README.md) |
-| **browser** | [BU Bench V2.1](https://github.com/browser-use/benchmark), all 200 tasks | 200 tasks × 1 trial | mean **0.38** (0.35–0.42) | No reference agent run yet. Sites blocked the browser in about half the tasks (a rough keyword match flags 109 of 200) | $0.036 per task, notional*, plus $0.022 judge | [full-benchmark.md](agents/browser/evals/runs/full-benchmark.md) |
+| **browser** | [BU Bench V2.1](https://github.com/browser-use/benchmark), all 200 tasks | 200 tasks × 1 trial | mean **0.38** (0.35–0.42) | No reference agent on these tasks yet. Bot-blocking explains little: 0.36 on the 109 tasks a keyword match flags as blocked vs. 0.41 on the rest | $0.036 per task, notional*, plus $0.022 judge | [full-benchmark.md](agents/browser/evals/runs/full-benchmark.md) |
 | **browser** | BU Bench, one task (`bu2-052`) | 4 trials per model | gpt-6.1-terra mean **0.90** (range 0.82–1.00) | Sonnet 5.5: mean 0.71 (range 0.60–0.86). Not like-for-like: 3 of the Sonnet trials ran under a lower request limit | Sonnet about 22× terra | [runs/README.md](agents/browser/evals/runs/README.md) |
 
-\* Notional: the API price of the tokens used. These runs used a Codex (ChatGPT) subscription, so this is not money
-that was spent. Judge costs were spent.
+\* Cost is the API list price of the tokens used; these runs were billed to a ChatGPT subscription. Judge costs were
+paid.
 
 Two caveats for RevBench: the 4 held-out tasks were run in this round, so later prompt changes have no unseen test
 set; and our trial used medium reasoning effort, the leaderboard's max.
@@ -52,8 +61,9 @@ numbers.
 | Agent | Eval | n | Result (95% interval) | Compared with | Run log |
 |---|---|---|---|---|---|
 | **chat_topic_clustering** | Search queries, rewritten over 4 rounds to be harder | 100 queries | **82%** found in top 10 (73–88%) | Keyword search 15% (9–23%), hybrid 67% (57–75%) on the same queries | [runs/README.md](agents/chat_topic_clustering/evals/runs/README.md) |
-| **intake** | Synthetic calls and emails, 600 look-alike clients | 82 events × 1 trial | 82/82 right tenant (96–100%) | None. **Saturated:** the run log says the set has no headroom, so it shows no regression, not that the agent is reliable | [realistic/README.md](agents/intake/evals/realistic/README.md) |
-| **tutor** | Retrieval and answers on one textbook | 20 retrieval, 6 answer cases | right section in top 6: 19/20 (76–99%); answers 5/6 (44–97%) | None. A smoke test at this size | [README.md](agents/tutor/README.md#evals) |
+
+Smaller regression sets for [intake](agents/intake/evals/realistic/README.md) and [tutor](agents/tutor/README.md#evals)
+live in each agent's README; they have no baseline to compare against.
 
 ## The agents
 
@@ -79,14 +89,16 @@ uv run python -m agents            # list the agents
 uv run python -m agents browser    # chat with the browser agent
 ```
 
-For live runs, either log in with the [Codex CLI](https://github.com/openai/codex) (the default model for most agents
-runs on a ChatGPT subscription) or put an API key in `.env`:
+For live runs, put an API key in `.env`:
 
 ```bash
 cp .env.example .env               # then add ANTHROPIC_API_KEY and/or OPENAI_API_KEY
 uv run python -m agents browser --model sonnet-5.5
 uv run python -m agents revenue chat --as <user>
 ```
+
+Or log in with the [Codex CLI](https://github.com/openai/codex): the default model for most agents runs on a ChatGPT
+subscription.
 
 Each agent's README covers its own data, services and eval commands.
 
@@ -150,4 +162,4 @@ supabase/functions/    # Edge Functions for the tutor web app
 
 ## License
 
-[MIT](LICENSE). If this is useful to you, a ⭐ helps other people find it.
+[MIT](LICENSE).
