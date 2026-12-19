@@ -178,6 +178,12 @@ def record_check(state: State, subskills: list[str], result: str, kind: str,
     note = "" if counts or result != "correct" else (
         " It doesn't count toward a level (it came right after a wrong or partial answer, a hint or Just tell me): "
         "come back to it later with a fresh question.")
+    before, after = levels(state), levels(new)
+    waiting = [n for n in subskills if counts and kind != "diagnostic" and after[n][0] == before[n][0] >= 3
+               and after[n][0] < 5]
+    if waiting:
+        note += (f" Counted toward the next level of {', '.join(waiting)}: it rises after another correct answer at "
+                 f"least {SPACING_TURNS} turns later, with another subskill asked in between.")
     below = _below_goal(new)
     if below and (new["phase"] == "final" or (new["phase"] == "mastered" and new["review"])):
         new = {**new, "phase": "learning", "review": False, "final_from": None}
@@ -192,8 +198,8 @@ def set_phase(state: State, phase: str) -> tuple[State, str]:
     Final -> learning is allowed (a failed teach-back). In a review after mastery, 'mastered' ends the review."""
     cur, checks = state["phase"], state["checks"]
     if phase == "learning":
-        if cur == "final":
-            return {**state, "phase": "learning", "final_from": None}, "Phase: learning."
+        if cur == "final":  # final_from stays: the final-check answers already given still count on return
+            return {**state, "phase": "learning"}, "Phase: learning."
         if cur != "diagnostic":
             return state, f"Refused: the session is in {cur}."
         n = sum(c["kind"] == "diagnostic" for c in checks)
@@ -205,7 +211,8 @@ def set_phase(state: State, phase: str) -> tuple[State, str]:
             return state, f"Refused: the final check comes after learning (now: {cur})."
         if below := _below_goal(state):
             return state, f"Refused: still below the goal: {', '.join(below)}. Keep teaching these."
-        return {**state, "phase": "final", "final_from": len(checks)}, "Phase: final."
+        start = len(checks) if state["final_from"] is None else state["final_from"]
+        return {**state, "phase": "final", "final_from": start}, "Phase: final."
     if phase == "mastered":
         return _master(state)
     return state, f"Refused: no move to {phase!r}; the phases are diagnostic, learning, final, mastered."

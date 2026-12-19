@@ -6,6 +6,8 @@ of that name is searched; TUTOR_EVAL_USER is the default)
 
 The judged eval (--kind judged --cases FILE) grades fresh tutor answers with judge.py against each case's reference;
 --calibrate grades the references themselves (expect correct) and rotated wrong answers (expect wrong) instead.
+
+--kind socratic runs simulated learners against the Learn agent (socratic_evals.py; cases in data/evals-socratic.json).
 """
 
 import argparse
@@ -330,7 +332,7 @@ async def main(kind: str, project: str | None, cases_file: str = DEFAULT_CASES, 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("--kind", choices=["retrieval", "answer", "all", "judged"], default="all")
+    parser.add_argument("--kind", choices=["retrieval", "answer", "all", "judged", "socratic"], default="all")
     parser.add_argument("--project", default=db.DEFAULT_EVAL_PROJECT,
                         help=f"default {db.DEFAULT_EVAL_PROJECT!r}; judged cases name their own")
     parser.add_argument("--cases", default=DEFAULT_CASES,
@@ -338,7 +340,18 @@ if __name__ == "__main__":
     parser.add_argument("--calibrate", action="store_true", help="judged only: grade references and wrong answers")
     parser.add_argument("--user", default=os.environ.get("TUTOR_EVAL_USER"), metavar="EMAIL",
                         help="the account the tutor runs as, whose project is used (default: env TUTOR_EVAL_USER)")
+    parser.add_argument("--chapters", nargs="*", help="socratic: chapter case ids (default all)")
+    parser.add_argument("--personas", nargs="*", default=["novice", "misconceptions", "expert", "bluffer"],
+                        help="socratic: personas (default all four)")
+    parser.add_argument("--resume", type=int, default=0, help="socratic: resume cases, on the first N chapters")
+    parser.add_argument("--concurrency", type=int, default=4, help="socratic: sessions at once")
     args = parser.parse_args()
     if args.calibrate and args.kind != "judged":
         parser.error("--calibrate needs --kind judged")
+    if args.kind == "socratic":
+        from agents.tutor import socratic_evals
+        if not args.user:
+            parser.error("--kind socratic needs --user EMAIL")
+        sys.exit(asyncio.run(socratic_evals.main(args.user, args.chapters, args.personas, args.resume,
+                                                 args.concurrency)))
     sys.exit(asyncio.run(main(args.kind, args.project, args.cases, args.calibrate, args.user)))

@@ -393,3 +393,20 @@ def test_resume_note_after_a_day_names_the_subskills_at_4_or_more():
 def test_unknown_phase_moves_are_refused_with_a_reason(phase):
     _, msg = learn.set_phase(session(), phase)
     assert msg and not msg.startswith("Phase")
+
+
+def test_after_a_failed_teach_back_the_final_answers_already_given_still_count():
+    s, _ = learn.set_phase(at_goal(), "final")
+    for n in NAMES:
+        s = ok(s, n, kind="review")
+    s = ok(s, [], "partial", kind="teach_back")
+    s, _ = learn.set_phase(s, "learning")
+    s, msg = learn.set_phase(s, "final")
+    s = ok(s, [], kind="teach_back")
+    assert learn.set_phase(s, "mastered")[0]["phase"] == "mastered", msg
+
+
+def test_a_counted_answer_at_3_says_when_the_level_can_rise():
+    s = diagnosed()  # Attention 3
+    _, msg = check(s, "Attention")
+    assert "at least 3 turns later" in msg
