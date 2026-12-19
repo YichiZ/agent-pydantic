@@ -160,7 +160,7 @@ After the code is merged to `main` (the sandbox clones it from GitHub). Keep the
 `TUTOR_DAILY_LIMIT`) in their own env file rather than the main
 `.env`, so the CLI keeps chatting on Codex. Make the secret with `openssl rand -hex 32`. Mint the token with
 `SUPABASE_JWT_SECRET=… uv run python -m agents tutor agent-token` (Supabase → Settings → JWT Keys → the legacy JWT
-secret), e.g. `... agent-token >> prod.env` so it never lands in your scrollback: an HS256 JWT for role
+secret), e.g. `printf 'TUTOR_AGENT_TOKEN=%s\n' "$(... agent-token)" >> prod.env` (it prints the bare token) so it never lands in your scrollback: an HS256 JWT for role
 `tutor_agent`, valid 10 years. It stops working when the legacy JWT secret is revoked or rotated (moving to the new
 signing keys alone doesn't revoke it); re-run the data-path check below after any JWT or API-key change. If the
 token leaks, `REVOKE tutor_agent FROM authenticator;` in the SQL editor disables it at once; then rotate the legacy
