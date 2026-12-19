@@ -12,6 +12,7 @@ where one exists, and every run is written down.
 [![Pydantic AI](https://img.shields.io/badge/built%20with-Pydantic%20AI-E92063)](https://ai.pydantic.dev/)
 ![1,000+ offline tests](https://img.shields.io/badge/offline%20tests-1%2C000%2B-brightgreen)
 [![uv](https://img.shields.io/badge/packaged%20with-uv-DE5FE9)](https://docs.astral.sh/uv/)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
 [Agents](#the-agents) · [Scoreboard](#scoreboard) · [Quickstart](#quickstart) · [How it works](#how-every-agent-is-built) · [Add an agent](#add-an-agent)
 
@@ -133,4 +134,6 @@ supabase/functions/    # Edge Functions for the tutor web app
 [Logfire](https://pydantic.dev/logfire) · [Playwright](https://playwright.dev/) · [pgvector](https://github.com/pgvector/pgvector) ·
 [Celery](https://docs.celeryq.dev/) · [Harbor](https://pypi.org/project/harbor/) · [Supabase](https://supabase.com/)
 
-If this is useful to you, a ⭐ helps other people find it.
+## License
+
+[MIT](LICENSE). If this is useful to you, a ⭐ helps other people find it.
