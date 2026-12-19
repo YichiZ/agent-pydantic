@@ -61,7 +61,7 @@ uv run python -m agents tutor ingest --project "AI engineering" --source "AI Eng
 ### Capturing web pages
 
 `capture-web` opens a real Chromium window with its own saved profile, follows links under a URL prefix one page at a
-time (about a second apart, at most `--max-pages`, default 50), and saves each page's main text as Markdown in
+time (about a second apart, at most `--max-pages`, default 50), and saves each page's lesson text as Markdown in
 `agents/tutor/data/web/<source-slug>/`. It doesn't ingest; look at the files, then run `ingest` on the folder.
 Page text never goes to a model while capturing.
 
@@ -85,6 +85,11 @@ sees your password.
   `--replace` for a clean refresh: it empties the folder before capturing.
 - The folder is named from `--source` (lowercase, runs of other characters become `-`), so two names that slugify
   the same ("Hello Interview" and "hello-interview") share one folder.
+
+What gets saved: the page's lesson body (Hello Interview's `#markdown` element; otherwise `main`, `article` or the
+whole page), without navigation, buttons, the in-lesson quiz widget (`[id^="quiz-"]`), or anything outside the
+lesson such as the promo banner, "Mark as read", the comment section and the footer. Look at the first saved file
+before ingesting: a page from another site may need its own content element.
 
 Captured pages, the browser profile (`data/browser-profile/`, which holds your login) and eval cases all stay in the
 gitignored `agents/tutor/data/`.
@@ -139,6 +144,7 @@ part.
 
 ```sh
 uv run python -m agents.tutor.evals [--kind retrieval|answer|all] [--project NAME]   # default all, "AI engineering"
+uv run python -m agents.tutor.evals --kind judged --cases evals-agentic.json [--calibrate]
 ```
 
 Evals need `agents/tutor/data/evals.json` (gitignored: the cases are tailored to the book); without it they stop
@@ -178,6 +184,22 @@ comparing times):
 The answer evals were not re-run on Supabase.
 
 a06 fails because the model passes the scope as "chapter 6", which `start_quiz` matches to no section.
+
+### Judged eval (Agentic system design)
+
+`--kind judged` runs the cases in `--cases` (here `agents/tutor/data/evals-agentic.json`, gitignored: the questions
+and reference answers paraphrase the paid course). 35 cases: 5 candidate questions were written per lesson for all 11
+lessons, the top 3 per lesson kept (33), plus 2 the course doesn't cover. Each asks for something a model could only
+know from the lesson. Styles: `fact` (a number or design choice specific to the course), `deep` (late section, table
+or list), `paraphrase` (none of the passage's key words), `disambiguate` (the topic is on several pages; asks for this
+page's take), `cross` (two places), `not_covered`.
+
+Per case: retrieval ranks of the expected sections (hit@6, MRR), one fresh tutor answer, citation hit (a citation
+points into an expected section), and a verdict from a judge agent (`judge.py`, same Codex model, $0) that sees the
+question, the reference answer, its key facts and the tutor's answer, but not the page: `correct` (1), `partial`
+(0.5, a key fact missing), `wrong` (0, contradicts the reference, or for `not_covered` invents a specific). Run
+`--calibrate` first: it grades each reference answer (should be `correct`) and another case's answer (should be
+`wrong`) without running the tutor, so a judge that can't tell them apart is caught before its scores are trusted.
 
 ## Where your data lives
 
