@@ -43,6 +43,8 @@ export function ChatPane({ sb, projectId, userId, chatId, onChatCreated, onTurnD
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const [drafts, setDrafts] = useState<Record<string, string>>({})
   const [pendings, setPendings] = useState<Record<string, Pending>>({})
+  // A question whose send failed: shown in the conversation (it isn't in the saved history) until sent again.
+  const [unanswered, setUnanswered] = useState<Record<string, string>>({})
   const [error, setError] = useState('')
   const current = useRef<string | null | undefined>(chatId)  // undefined once unmounted: no late send lands here
   const handoff = useRef<string | null>(null)  // a new chat this pane just created: its send's error carries over
@@ -65,6 +67,7 @@ export function ChatPane({ sb, projectId, userId, chatId, onChatCreated, onTurnD
   const key = chatId ?? `new:${projectId}`
   const text = drafts[key] ?? ''
   const pending = pendings[key]
+  const failedText = pending ? undefined : unanswered[key]
   const sending = pending !== undefined
   const shown = chatId ? messages : []
   const trimmed = text.trim()
@@ -88,6 +91,7 @@ export function ChatPane({ sb, projectId, userId, chatId, onChatCreated, onTurnD
     const sentKey = key
     setPendings((p) => ({ ...p, [sentKey]: { text, waking: false } }))
     setDraft(sentKey, '')
+    setUnanswered((u) => without(u, sentKey))
     setError('')
     const onWaking = () => setPendings((p) => (p[sentKey] ? { ...p, [sentKey]: { ...p[sentKey], waking: true } } : p))
     let landed: string | null = sentFrom
@@ -101,7 +105,11 @@ export function ChatPane({ sb, projectId, userId, chatId, onChatCreated, onTurnD
     }
     const stayed = current.current === sentFrom
     // A failed first send that created a chat moves to it (if the user stayed), so its draft goes there too.
-    if (failed) setDraft(stayed && !sentFrom && landed ? landed : sentKey, text)
+    if (failed) {
+      const failedKey = stayed && !sentFrom && landed ? landed : sentKey
+      setDraft(failedKey, text)
+      setUnanswered((u) => ({ ...u, [failedKey]: text }))
+    }
     // The server's history is the truth: re-read it if the user is still on this chat.
     if (landed && stayed) {
       await reload(landed, sentFrom)
@@ -127,12 +135,18 @@ export function ChatPane({ sb, projectId, userId, chatId, onChatCreated, onTurnD
         <MessageScroller className="flex-1">
           <MessageScrollerViewport>
             <MessageScrollerContent className="mx-auto flex w-full max-w-3xl flex-col gap-4 p-4">
-              {shown.length === 0 && !sending && (
+              {shown.length === 0 && !sending && failedText === undefined && (
                 <p className="py-12 text-center text-muted-foreground">
                   {chatId ? 'No messages yet.' : 'Ask a question to start a new chat.'}
                 </p>
               )}
               {shown.map((m) => <Turn key={m.ord} id={String(m.ord)} role={m.role} text={m.text} />)}
+              {failedText !== undefined && (
+                <>
+                  <Turn id="unanswered" role="user" text={failedText} />
+                  <p className="text-right text-xs text-muted-foreground">Not answered. It's still in the box below.</p>
+                </>
+              )}
               {pending && (
                 <>
                   <Turn id="pending-user" role="user" text={pending.text} />
