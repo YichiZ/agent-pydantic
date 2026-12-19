@@ -4,6 +4,40 @@ Implements [design-doc-projects-kb.md](design-doc-projects-kb.md) (rev 4.1). Sec
 Each step is one PR off `main`. A step is done only after it is merged, deployed and has passed the live e2e
 check below.
 
+## Estimate (revised after step 1, 2026-12-19)
+
+The design doc (§9.1) estimated 28–41 working days. Step 1, estimated at 2–3 days, took about **1 hour of wall
+clock** from "start" to verified live, plus the eval run:
+
+| Phase of step 1 | Actual |
+|---|---|
+| Build (backend and frontend Opus subagents in parallel, tests first; ~360k subagent tokens) | 11 min (frontend 5 min) |
+| Review, all test suites, read-only two-turn check on the real model | ~15 min |
+| Waiting on owner approvals (prompt, model check, deploy) | ~20 min (the rest of the hour) |
+| Deploy: Daytona image build, migrate, secrets, merge, Amplify (2 min) | ~10 min |
+| Live e2e (4 checks, 3 model turns) | ~5 min |
+| Judged and answer evals (73 cases, Codex $0, $0.00006 embeddings) | ~11 min |
+
+Writing code is no longer the bottleneck. What sets the pace now: owner decisions (prompts, designs, deploys),
+anything touching real user data, design review loops, and eval-and-fix rounds. Revised per step, as working time
+for Claude plus the owner's review (one data point, so treat as a range, not a promise):
+
+| Step | Design-doc estimate | Revised | What dominates |
+|---|---|---|---|
+| 0. Socratic prototype | 0.5–1 day | **done** (PR #56, findings await owner review) | Owner decisions on the Learn prompt and level rules gate step 4 |
+| 1. Chips and quiz mode | 2–3 days | **~1 h actual** + evals | Approvals |
+| 2. Per-user projects | 5–7 days | 1–1.5 days | Migration rehearsal on a copy of real data, two-user security suite, owner sets up CAPTCHA and email confirmation |
+| 3. New shell | 6–9 days | 1.5–2.5 days | Design review rounds with the owner at 3 widths; many screens |
+| 4. Learn mode | 6–9 days | 1.5–3 days | Eval-and-fix rounds (40 simulated sessions each) until §8.2 targets hold |
+| 5. PDF uploads | 4–5 days | 0.5–1 day | Storage security tests, parser subprocess |
+| 6. Links | 2–4 days | 0.5–1 day | Playwright in the Daytona image, SSRF guard and proxy tests |
+| 7. Hardening | 2–3 days | 0.5 day + DNS wait | Resend domain verification (owner) |
+| **Total** | **28–41 days (6–8 weeks)** | **~6–10 working days (about 2 weeks)** | |
+
+Running steps in parallel sessions (0 beside 1–3; 5 beside 4; 6 beside 7) could shorten it to 5–7 days. The
+biggest risks to this estimate are unchanged: the step 2 migration (real user data) and how many rounds Learn mode
+needs to meet its eval targets.
+
 ## Ground rules
 
 - **TDD.** Every step starts with failing tests: `agents/tutor/tests` (pytest, local Docker Postgres +
@@ -54,7 +88,7 @@ Results (pass/fail per check, screenshots of failures) go in the PR description.
 §8.2 Process step 1. Runs in its own session in parallel with step 1. Output: a findings list and draft Learn
 prompt for Yichi's review. Step 4 depends on it.
 
-## Step 1 — Chips and quiz mode (~2–3 days)
+## Step 1 — Chips and quiz mode (done: PR #55, live 2026-12-19)
 
 **Backend**
 1. **Spike** (½ day): structured output `TutorTurn { reply, suggestions }` vs a trailing delimited block. Measure

@@ -346,8 +346,8 @@ comparing times):
 | | retrieval, paraphrase | 8 | hit@1 0.38, hit@6 0.88, MRR 0.57 | 0.33 s / 0.59 s | | |
 | | retrieval, scoped | 3 | hit@1 0.67, hit@6 1.00, MRR 0.75 | 0.27 s / 0.29 s | | |
 | | retrieval, cross | 2 | hit@1 1.00, hit@6 1.00, MRR 1.00 | 0.34 s / 0.35 s | | |
+| 2026-12-19 | answer, all (Supabase, after chips and quiz mode) | 6 | 5/6 | 6.9 s / 8.5 s | $0.000001 embeddings; chat 34.2k in / 1.6k out tokens, Codex $0 | a06 (quiz) |
 
-The answer evals were not re-run on Supabase.
 
 a06 fails because the model passes the scope as "chapter 6", which `start_quiz` matches to no section.
 
@@ -379,6 +379,13 @@ swapped answers → wrong 34/35 (b08's swap was half on-topic; the judge said pa
 | | fact | 5 | 0.90 (4/1/0) | 5/5 | 1.00 / 0.76 | 5.8 s / 7.4 s | 2.3 s / 2.8 s | | c01 |
 | | not_covered | 2 | 1.00 (2/0/0) | n/a | n/a | 8.0 s / 9.2 s | 2.5 s / 2.6 s | | |
 | | paraphrase | 7 | 0.79 (4/3/0) | 5/7 | 0.71 / 0.60 | 8.3 s / 11.4 s | 2.5 s / 3.4 s | | b08, b04, d01 |
+| 2026-12-19 (after chips and quiz mode) | all | 35 | 0.91 (29/6/0) | 31/33 | 0.90 / 0.72 | 7.0 s / 10.4 s | 2.1 s / 2.8 s | $0.00003 embeddings; tutor 146k in / 11.7k out, judge 24k / 2.1k tokens, Codex $0 | b08, c01, a06, a08, a03, d01 |
+| | cross | 3 | 1.00 (3/0/0) | 3/3 | 0.67 / 0.53 | 9.5 s / 14.7 s | 2.0 s / 2.0 s | | |
+| | deep | 11 | 1.00 (11/0/0) | 11/11 | 1.00 / 0.79 | 6.5 s / 10.4 s | 2.0 s / 2.2 s | | |
+| | disambiguate | 7 | 0.93 (6/1/0) | 7/7 | 1.00 / 0.90 | 5.9 s / 6.6 s | 2.0 s / 2.2 s | | |
+| | fact | 5 | 0.90 (4/1/0) | 5/5 | 1.00 / 0.76 | 6.5 s / 7.7 s | 2.2 s / 2.8 s | | |
+| | not_covered | 2 | 1.00 (2/0/0) | n/a | n/a | 6.2 s / 6.4 s | 2.1 s / 2.2 s | | |
+| | paraphrase | 7 | 0.71 (3/4/0) | 5/7 | 0.71 / 0.60 | 8.6 s / 10.2 s | 2.4 s / 3.4 s | | |
 
 Misses track retrieval: the three partials whose expected section was missing or at rank 6 (b08, b04, c11) are the
 three wrong citations. a15 found one of its two sections only at rank 6 and said the lesson didn't cover the second.
