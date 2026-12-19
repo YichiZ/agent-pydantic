@@ -38,3 +38,9 @@ def test_ingest_folder_stores_url(conn, tmp_path):
     rows = conn.execute("SELECT DISTINCT url, section_key, page_start FROM chunks").fetchall()
     assert n == 3
     assert rows == [("https://ex.test/learn/w/basics", "https://ex.test/learn/w/basics", None)]
+
+
+def test_malformed_front_matter_rejected(tmp_path):
+    (tmp_path / "bad.md").write_text("---\ntitle: a: b\nurl: https://ex.test/x\n---\nwords\n")
+    with pytest.raises(ValueError, match="bad.md"):
+        web.read_nodes(tmp_path)

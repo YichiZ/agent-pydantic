@@ -13,11 +13,14 @@ _FENCE = re.compile(r"^\s*(```|~~~)")
 
 
 def _front_matter(file: Path) -> tuple[dict, str]:
-    text = file.read_text()
+    text = file.read_text(encoding="utf-8-sig")  # a BOM would hide the opening ---
     parts = re.split(r"^---[ \t]*$\n?", text, maxsplit=2, flags=re.M)
     if len(parts) < 3 or parts[0].strip():
         raise ValueError(f"{file}: no front matter")
-    meta = yaml.safe_load(parts[1]) or {}
+    try:
+        meta = yaml.safe_load(parts[1]) or {}
+    except yaml.YAMLError as e:
+        raise ValueError(f"{file}: bad front matter: {e}") from e
     if not isinstance(meta, dict) or not meta.get("url"):
         raise ValueError(f"{file}: front matter has no url")
     return meta, parts[2]
