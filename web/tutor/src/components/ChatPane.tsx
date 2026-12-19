@@ -44,11 +44,13 @@ export function ChatPane({ sb, projectId, userId, chatId, onChatCreated, onTurnD
   const [pendings, setPendings] = useState<Record<string, Pending>>({})
   const [error, setError] = useState('')
   const current = useRef(chatId)
+  const handoff = useRef<string | null>(null)  // a new chat this pane just created: its send's error carries over
 
   useEffect(() => {
     current.current = chatId
     prewarm(sb)
-    setError('')
+    if (handoff.current !== chatId) setError('')
+    handoff.current = null
     if (!chatId) return
     let live = true
     listMessages(sb, chatId)
@@ -100,7 +102,10 @@ export function ChatPane({ sb, projectId, userId, chatId, onChatCreated, onTurnD
     // The server's history is the truth: re-read it if the user is still on this chat.
     if (landed && stayed) {
       await reload(landed, sentFrom)
-      if (!sentFrom && current.current === sentFrom) onChatCreated(landed)
+      if (!sentFrom && current.current === sentFrom) {
+        handoff.current = landed
+        onChatCreated(landed)
+      }
     }
     if (landed) onTurnDone()
     setPendings((p) => without(p, sentKey))

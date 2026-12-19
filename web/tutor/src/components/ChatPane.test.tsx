@@ -90,3 +90,21 @@ describe('ChatPane switching chats mid-send', () => {
     expect(screen.getByText('history of B')).toBeTruthy()
   })
 })
+
+describe('ChatPane first send of a new chat', () => {
+  it('keeps the error when a failed send created the chat and the pane moves to it', async () => {
+    vi.mocked(listMessages).mockResolvedValue([])
+    vi.mocked(sendMessage).mockRejectedValue(new SendError('model failed', 'N'))
+    const onChatCreated = vi.fn()
+
+    const view = render(<ChatPane {...props} chatId={null} onChatCreated={onChatCreated} />)
+    typeAndSend('first question')
+    await act(async () => {})
+    expect(onChatCreated).toHaveBeenCalledWith('N')
+
+    view.rerender(<ChatPane {...props} chatId="N" onChatCreated={onChatCreated} />)
+    await act(async () => {})
+    expect(screen.getByRole('alert').textContent).toMatch(/didn't answer: model failed/)
+    expect(box().value).toBe('first question')
+  })
+})
