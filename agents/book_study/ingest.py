@@ -54,11 +54,14 @@ class Node:
     text: str
 
 
-def _title_pattern(title: str) -> re.Pattern:
-    """Regex for a heading: any whitespace (incl. line breaks) between words, either quote style, any case."""
+def _title_pattern(title: str, line_start: bool) -> re.Pattern:
+    """Regex for a heading: any whitespace (incl. line breaks) between words, either quote style, any case.
+
+    line_start: only match where the title opens a line, so a mention in prose is not taken for the heading."""
     words = title.translate(str.maketrans(_QUOTES)).split()
     parts = ["".join(_QUOTE_CLASS.get(ch, re.escape(ch)) for ch in w) for w in words]
-    return re.compile(r"(?<!\w)" + r"\s+".join(parts) + r"(?!\w)", re.IGNORECASE)
+    prefix = r"(?m)^[ \t]*" if line_start else r"(?<!\w)"
+    return re.compile(prefix + r"\s+".join(parts) + r"(?!\w)", re.IGNORECASE)
 
 
 def _heading_cut(pages: list[str], entry: OutlineEntry, search_from: int) -> tuple[int, int, int]:
@@ -67,7 +70,8 @@ def _heading_cut(pages: list[str], entry: OutlineEntry, search_from: int) -> tup
     Not found: cut at search_from (page start, or just after the previous heading on the same page)."""
     p = entry.page - 1
     text = pages[p]
-    m = _title_pattern(entry.title).search(text, search_from)
+    m = (_title_pattern(entry.title, line_start=True).search(text, search_from)
+         or _title_pattern(entry.title, line_start=False).search(text, search_from))
     if m is None:
         log.warning("heading %r not found on page %d; cutting at offset %d", entry.title, entry.page, search_from)
         return p, search_from, search_from
@@ -223,6 +227,8 @@ async def ingest(conn: psycopg.Connection, pdf: Path, embed: EmbedFn = embed_doc
         for node in build_nodes(*read_pdf(pdf))
         for text in chunk_text(node.text)
     ]
+    if not rows:  # e.g. a scanned PDF: keep the current book rather than wipe it
+        raise ValueError("no text extracted from PDF")
     texts = [row[-1] for row in rows]
     vectors = [v for i in range(0, len(texts), batch) for v in await embed(texts[i:i + batch])]
     if len(vectors) != len(rows):

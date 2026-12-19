@@ -231,3 +231,19 @@ def test_non_ascii_long_paragraph_not_corrupted():
         assert n_tokens(chunk) <= 550
     bodies = chunk_text(text, overlap=0)
     assert "".join("".join(bodies).split()) == "".join(text.split())
+
+
+def test_heading_mentioned_in_prose_not_taken_as_heading():
+    pages = ["Ch\nintro\nSetup\nWe skip testing here, more setup\nTesting\nreal test words"]
+    entries = [OutlineEntry("Ch", 1, 0), OutlineEntry("Setup", 1, 1), OutlineEntry("Testing", 1, 1)]
+    nodes = by_title(build_nodes(pages, entries))
+    assert nodes["Setup"].text == "We skip testing here, more setup"
+    assert nodes["Testing"].text == "real test words"
+
+
+def test_ingest_with_no_text_keeps_current_book(conn, monkeypatch):
+    run(conn)
+    monkeypatch.setattr(ingest, "read_pdf", lambda path: (["", "", ""], ENTRIES))
+    with pytest.raises(ValueError, match="no text"):
+        run(conn)
+    assert conn.execute("SELECT count(*) FROM chunks").fetchone()[0] > 0
