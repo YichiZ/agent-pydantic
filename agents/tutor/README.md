@@ -106,13 +106,14 @@ server. Every query a chat runs is a Postgres function in schema `tutor` (`funct
 its direct connection; the deployed server calls them through Supabase's REST API (`/rest/v1/rpc/<function>`) as
 role `tutor_agent`, because Daytona's Tier 1/2 sandboxes allow outbound traffic only on port 443, so Postgres
 (5432/6543) times out from there. `tutor_agent` may execute those functions and nothing else: no table grants, and
-the browser's roles (`anon`, `authenticated`) may not execute them. A chat saves only if no other turn saved since it
-was loaded; the loser gets "this chat is still answering" and its answer is dropped (a quiz grade it recorded stays).
+the browser's roles (`anon`, `authenticated`) may not execute them. A turn claims its chat for at most 150 s; a
+second message to a busy chat gets "this chat is still answering" at once, before any model call, and isn't counted.
 
 1. Once, and after upgrades: `uv run --env-file <main checkout>/.env python -m agents tutor migrate` (prints
    `tutor schema migrated`). It adds the transcript view, row security, the browser's grants, the agent's functions
    and role `tutor_agent` (granted to Supabase's `authenticator`); other commands never take those table locks. The
-   CLI's `chat` needs those functions too, so run it once on a new database. It waits at most 5 s for locks, so retry if a turn was running.
+   CLI's `chat` needs those functions too, so run it once on a new database. It waits at most 5 s for locks, so
+   retry if a turn was running.
 2. In Supabase → API settings, add `tutor` to the exposed schemas. **Do not run the `GRANT ALL ... TO anon,
    authenticated` snippet Supabase suggests**: it would let a user rewrite their chat's history. `tutor migrate`
    sets the right grants.
@@ -120,8 +121,9 @@ was loaded; the loser gets "this chat is still answering" and its answer is drop
    `SUPABASE_ANON_KEY`, `TUTOR_AGENT_TOKEN`, optional `TUTOR_DAILY_LIMIT`):
    `TUTOR_SECRET=… TUTOR_CHAT_MODEL=… uv run python -m agents tutor serve` (port 8000). Without `TUTOR_AGENT_TOKEN`
    it connects to `DATABASE_URL` directly, which is how it runs locally.
-   One daily cap is shared by the whole site: `TUTOR_DAILY_LIMIT` answered turns per UTC day (default 1000), then
-   every account gets a 429 until midnight UTC. The CLI and evals are not limited.
+   One daily cap is shared by the whole site: `TUTOR_DAILY_LIMIT` turns per UTC day (default 1000), then every
+   account gets a 429 until midnight UTC. A turn counts once the model is called, even if it then fails, since the
+   model bills it; one refused earlier (unknown or busy chat, the cap itself) doesn't. The CLI and evals are not limited.
 4. Edge Functions, env `DAYTONA_API_KEY`, `DAYTONA_SANDBOX_ID`, `TUTOR_SECRET` (the same value), `ALLOWED_ORIGIN`
    (the web app's origin), and locally `AGENT_URL` (e.g. `http://host.docker.internal:8000`, skips Daytona):
    `supabase functions serve --env-file <file>`.
@@ -140,9 +142,12 @@ After the code is merged to `main` (the sandbox clones it from GitHub). Keep the
 `TUTOR_DAILY_LIMIT`) in their own env file rather than the main
 `.env`, so the CLI keeps chatting on Codex. Make the secret with `openssl rand -hex 32`. Mint the token with
 `SUPABASE_JWT_SECRET=… uv run python -m agents tutor agent-token` (Supabase → Settings → JWT Keys → the legacy JWT
-secret): an HS256 JWT for role `tutor_agent`, valid 10 years. If the project moves to the new JWT signing keys, the
-legacy secret stops being accepted and the token must be reissued. Run `tutor migrate` before deploying, so the
-functions and the role exist.
+secret), e.g. `... agent-token >> prod.env` so it never lands in your scrollback: an HS256 JWT for role
+`tutor_agent`, valid 10 years. It stops working when the legacy JWT secret is revoked or rotated (moving to the new
+signing keys alone doesn't revoke it); re-run the data-path check below after any JWT or API-key change. If the
+token leaks, `REVOKE tutor_agent FROM authenticator;` in the SQL editor disables it at once; then rotate the legacy
+secret, re-grant (`tutor migrate`), mint a new token and recreate the sandbox. Run `tutor migrate` before deploying,
+so the functions and the role exist.
 
 1. **Agent server on Daytona.**
    `uv run --group deploy --env-file <main checkout>/.env --env-file <prod.env> python -m agents.tutor.deploy.daytona create`
@@ -184,8 +189,8 @@ functions and the role exist.
   `curl -s -H "Authorization: Bearer $DAYTONA_API_KEY" https://app.daytona.io/api/sandbox/$DAYTONA_SANDBOX_ID/ports/8000/preview-url`,
   then post a turn for a chat that doesn't exist:
   `curl -si -X POST <url>/turn -H "x-daytona-preview-token: <token>" -H "x-tutor-secret: $TUTOR_SECRET" -H 'content-type: application/json' -d '{"user_id":"00000000-0000-0000-0000-000000000000","chat_id":"00000000-0000-0000-0000-000000000000","text":"hi"}'`.
-  `404 no such chat` means the server counted the turn, looked the chat up through the REST API and took the count
-  back, with no model call; `502 the tutor can't reach its database` means `SUPABASE_URL`, the anon key or the token
+  `404 no such chat` means the server looked the chat up through the REST API, with no model call and nothing
+  counted; `502 the tutor can't reach its database` means `SUPABASE_URL`, the anon key or the token
   is wrong (or `tutor migrate` hasn't run).
 - The site: open the Amplify origin, sign in, ask a question, and check the reply cites its source.
 
@@ -236,8 +241,8 @@ part.
 - Chat and grading, locally: on your Codex subscription, no API charge.
 - Chat and grading in the deployed sandbox: on `OPENAI_API_KEY` (`openai:gpt-6.1-terra`, about $1 per million input
   and $5 per million output tokens). A turn is usually a few thousand input tokens, so well under a cent.
-  The server caps the whole site at `TUTOR_DAILY_LIMIT` answered turns per UTC day (default 1000), which bounds the
-  deployed chat at roughly $5 a day.
+  The server caps the whole site at `TUTOR_DAILY_LIMIT` turns per UTC day (default 1000), counting every turn that
+  reached the model, which bounds the deployed chat at roughly $5 a day.
 - Daytona: a sandbox costs compute only while it runs (it stops after 15 idle minutes) and disk while stopped.
 
 ## Evals
