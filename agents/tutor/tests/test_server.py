@@ -117,7 +117,7 @@ def test_model_error_leaves_history(client, conn):
     with study_agent().override(model=FunctionModel(broken)):
         r = turn(client, uid, chat, "Q2")
     assert r.status_code == 502
-    assert r.json() == {"error": "That turn failed (RuntimeError: model down); ask again."}
+    assert r.json() == {"error": "that turn failed; ask again"}  # fixed: no exception text to the browser
     assert chat_rows(conn, chat) == [("user", "Q1"), ("assistant", "re: Q1")]
 
 
@@ -189,4 +189,28 @@ def test_model_auth_error_hides_details(client, conn):
     with study_agent().override(model=FunctionModel(bad_key)):
         r = turn(client, uid, chat, "Q1")
     assert r.status_code == 502 and r.json() == {"error": "the tutor's model is unavailable; try again"}
+    assert chat_rows(conn, chat) == []
+
+
+def test_turn_over_time_limit_is_504_and_saves_nothing(client, conn, monkeypatch):
+    from agents.tutor import server
+
+    chat = new_chat(conn, uid := user(conn))
+    monkeypatch.setattr(server, "TURN_TIMEOUT_S", 0.05)  # echo sleeps 0.2 s
+    with study_agent().override(model=FunctionModel(echo)):
+        r = turn(client, uid, chat, "Q1")
+    assert r.status_code == 504 and r.json() == {"error": server.TOO_SLOW}
+    assert chat_rows(conn, chat) == []
+
+
+def test_busy_chat_fails_fast_with_409(client, conn, monkeypatch):
+    from agents.tutor import server
+
+    chat = new_chat(conn, uid := user(conn))
+    monkeypatch.setattr(server, "LOCK_TIMEOUT", "100ms")
+    with conn.transaction():  # another turn holds the chat's row lock
+        conn.execute("SELECT 1 FROM chats WHERE id = %s FOR UPDATE", (chat,))
+        with study_agent().override(model=FunctionModel(echo)):
+            r = turn(client, uid, chat, "Q1")
+    assert r.status_code == 409 and r.json() == {"error": "this chat is still answering; try again in a moment"}
     assert chat_rows(conn, chat) == []

@@ -3,6 +3,7 @@
 Run with `python -m agents tutor serve`. Env: DATABASE_URL, TUTOR_SECRET, TUTOR_CHAT_MODEL and the model's key.
 """
 
+import asyncio
 import hmac
 import logging
 import os
@@ -21,11 +22,16 @@ from pydantic import BaseModel, Field
 from pydantic_ai.exceptions import ModelAPIError, UserError
 
 from agents.tutor import db
-from agents.tutor.agent import Deps, study_agent, turn_failed
+from agents.tutor.agent import Deps, study_agent
 
 NO_SECRET = "TUTOR_SECRET is not set: the server needs the secret the Edge Function sends as X-Tutor-Secret"
 NO_DB = "the tutor can't reach its database; try again"  # fixed: connect errors name the host and user
 NO_MODEL = "the tutor's model is unavailable; try again"  # fixed: auth errors can echo part of the key
+TURN_FAILED = "that turn failed; ask again"  # fixed: the detail goes to the log, not the browser
+TOO_SLOW = "the tutor took too long, so nothing was saved; ask again"
+BUSY = "this chat is still answering; try again in a moment"
+TURN_TIMEOUT_S = 120  # under the Edge Function's ~150 s wall clock, so the browser gets our error, not the platform's
+LOCK_TIMEOUT = "5s"  # a second turn on a busy chat fails fast instead of queueing behind the model call
 MODEL_ERRORS = (ModelAPIError, UserError, openai.OpenAIError, httpx.HTTPError)
 log = logging.getLogger(__name__)
 
@@ -74,17 +80,23 @@ async def turn(body: TurnIn, x_tutor_secret: str = Header("")):
         return _error(502, NO_DB)
     try:
         with conn, conn.transaction():  # lock held from load to save
+            conn.execute("SELECT set_config('lock_timeout', %s, true)", (LOCK_TIMEOUT,))  # SET LOCAL
             chat = await run_in_threadpool(db.load_chat, conn, body.chat_id, body.user_id)
             if chat is None:
                 return _error(404, "no such chat")
             deps = Deps(conn, random.Random(), chat.project_id, body.user_id, chat.id)
-            result = await study_agent().run(body.text, deps=deps, message_history=chat.history)
+            async with asyncio.timeout(TURN_TIMEOUT_S):
+                result = await study_agent().run(body.text, deps=deps, message_history=chat.history)
             db.save_history(conn, chat.id, [*chat.history, *result.new_messages()])  # all_messages() is trimmed
     except Exception as e:  # the transaction rolled back: history and grades as before the turn
         log.exception("turn failed for chat %s", body.chat_id)
+        if isinstance(e, TimeoutError):
+            return _error(504, TOO_SLOW)
+        if isinstance(e, psycopg.errors.LockNotAvailable):
+            return _error(409, BUSY)
         if isinstance(e, psycopg.Error):
             return _error(502, NO_DB)
         if isinstance(e, MODEL_ERRORS):
             return _error(502, NO_MODEL)
-        return _error(502, turn_failed(e))
+        return _error(502, TURN_FAILED)
     return {"reply": result.output, "chat_id": str(chat.id)}
