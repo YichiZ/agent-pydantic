@@ -203,7 +203,7 @@ One chat state per project (`activeChatId`, thread list, latest suggestions, qui
 - Brand + collapse toggle (icon rail ~56 px, remembered).
 - Project switcher (Flow C).
 - Nav: **Chats** (default), **Learn** (§3.7), **Knowledge Base**, **Plan** ("Coming soon").
-- Footer: **Settings** (docked-chat preferences, **Delete my account**) and **Profile** (email, plan, **usage**: messages this month, new projects this month, knowledge base size, file storage, with reset dates; sign out).
+- Footer: **Settings** (docked-chat preferences, **Delete my account**), **Contact the founder** (see below) and **Profile** (email, plan, **usage**: messages this month, new projects this month, knowledge base size, file storage, with reset dates; sign out).
 
 #### 3.2.4 Tablet and phone
 - **Tablet (768–1023 px):** icon rail by default; docked chat becomes a right drawer opened by a **Chat** button.
@@ -260,6 +260,11 @@ Each row is one source: a starter lesson, a starter PDF (*AI Engineering*, exist
   30-minute rule if the tab closed).
 
 ### 3.5 Edge Cases
+- **Contact the founder:** a **Contact the founder** link in the sidebar footer, on the landing page and in Profile
+  opens an email to the support address (`support@` on the Resend sending domain, forwarding to the owner; set as
+  `VITE_SUPPORT_EMAIL`, never a personal address in code). It pre-fills the user's email, current page and, from an
+  error, the source or chat id. The same link appears on every failed source, every limit message, the
+  "temporarily unavailable" message and the deletion warning email (whose reply-to is the same address).
 - **Chatting while indexing:** allowed. If the project has nothing searchable yet, the chat shows "Your sources are still indexing" or "Add a PDF or link in Knowledge Base".
 - **Duplicate names in a project:** auto-suffix (`paper (2).pdf`), since the agent picks sources by name.
 - **Failed indexing:** red `Failed` badge with a short reason ("No selectable text found (this PDF may be a scanned image)", "The page returned HTTP 403", "This page needs a login, so it can't be read") and **Retry**.
@@ -304,8 +309,7 @@ While a quiz question is open (`chats.quiz_open`, §5.8):
 - **End quiz** closes the quiz without grading (§5.8). Normal chips come back from the next reply.
 - Follow-up questions typed mid-quiz keep the quiz open, so the buttons stay until the question is answered or the quiz ends.
 - The quiz buttons don't count toward the monthly message limit. To keep that from being abused, they only work while
-  a question is open, **Hint** works once per question (`chats.hint_used`), and every turn, free or not, counts toward
-  a safety limit of 40 turns per user per day (§4.5.1).
+  a question is open and **Hint** works once per question (`chats.hint_used`).
 
 ### 3.7 Learn Mode: Socratic Mastery of One Chapter (L13)
 
@@ -692,7 +696,6 @@ Every limit belongs to one of four kinds, each with one counting rule. The four 
 | | Link fetch | https on port 443 only, 5 MB, 15 s | | |
 | | PDF parse | 2,000 pages, 60 s, in a subprocess | | |
 | | Chat turn | 100 s | | |
-| | Turns per user per day | 40, counted or free (stops free buttons being used as unlimited model calls, and one user using up the site-wide cap) | | |
 | | Hint | Once per open question | | |
 | | Chips / starter prompts | 3 / 2, each ≤ 80 characters | | |
 | **Site-wide backstop** | Turns per day | 1,000 (`TUTOR_DAILY_LIMIT`, existing; counts every turn that reached the model, even if it failed) | | |
@@ -710,7 +713,6 @@ Every limit belongs to one of four kinds, each with one counting rule. The four 
    - Messages: `claim_chat` calls `use_allowance('message')` (unless the turn is a free button); the turn removes the
      row if it fails.
    - Projects: `create_project(name)` calls `use_allowance('project')`.
-   - Every turn also checks the 40-per-day safety limit from `turn_log`.
    - Knowledge base size: a user's size is `sum(coalesce(nullif(db_bytes, 0), reserved_bytes))` over their sources
      `WHERE starter_source_id IS NULL`. The `sources` insert policy only checks that some space is left and that the
      user has fewer than 10 pending sources. The real check is in `reserve_source_bytes(source_id, estimate)`, called
@@ -958,7 +960,7 @@ Browser ── POST tutor-turn { chat_id, text?, via, button? } ──► Edge F
   pass as a free button.
 - **Free buttons** (`idk`, `hint`, `end_quiz`) don't use a message. The server accepts them only while a question is
   open (`chats.quiz_open`, or a Learn chat whose last turn asked a question), `hint` only once per question
-  (`chats.hint_used`), and all turns count toward the 40-a-day safety limit.
+  (`chats.hint_used`). The site-wide daily cap is the backstop.
 - `end_quiz` and `start_over` make no model call: `end_quiz` closes the quiz and returns a short fixed reply ("Quiz
   ended. Ask anything, or start another quiz."); `start_over` resets the Learn session.
 
@@ -1043,8 +1045,8 @@ invalid ones become `[]` and never fail the turn. When `mode = quiz_question`, s
 | **Starter copies fill the database** (~2 MB per account, ~15 MB for existing users with *AI Engineering*) | About 200 accounts active in the last 45 days fit (plus premium), less whatever users add. Alert at 80%; if active accounts alone approach it, move to a paid plan. |
 | **One user reads or overwrites another's files** | `storage_path` is set by a trigger, never the browser; Storage policies check the user's folder; `tutor-index` checks the path prefix before minting a URL; two-user security tests gate steps 2 and 5. |
 | **An active user's account is deleted by mistake** | Activity recorded on every app load and turn; re-check right before deleting; at most 50 per run; the run stops above 20 accounts and 20% of free accounts until the owner approves; `never_delete` for test and owner accounts; no deletion until a warning went out at least 6 days earlier. Deletion cannot be undone. |
-| **Free buttons abused for model calls** | Button ids with server-written text; only while a question is open; one Hint per question; 40 turns per user per day. |
-| **Embedding and chat cost** | 100 messages/month and 40 turns/day per user; 25 MB knowledge base per user; existing site-wide daily cap stays. |
+| **Free buttons abused for model calls** | Button ids with server-written text; only while a question is open; one Hint per question; the site-wide daily cap as a backstop. If abuse shows up in `turn_log.button`, add a per-user daily limit then. |
+| **Embedding and chat cost** | 100 messages/month per user; 25 MB knowledge base per user; existing site-wide daily cap stays. |
 | **Migration breaks existing chats or quiz history** | One transaction, rehearsed on a copy; per-user chat and attempt counts must match before and after. |
 | **Per-lesson split changes agent behavior** | Collection alias, citation trim, fixed lesson names; re-run the judged evals. |
 | **Quiz mode stuck open** | **End quiz** always visible while open; a new `start_quiz` replaces the open question. |
@@ -1080,7 +1082,7 @@ guesses, to be reset after the first two weeks of data. A user's **first session
 | **Cost** | Model + embedding cost per weekly active user | `turn_log` tokens, `sources.embed_tokens` | Set after week 1 |
 | **Learn** | Weekly active users who start a Learn session; chapters mastered per learner; median messages and minutes to mastery; sessions resumed after a break | `learn_sessions` (`started_at`, `mastered_at`), `turn_log` | Measure first |
 | **Depth** | Teach-back pass rate in final checks; spaced-review pass rate when a mastered chapter is revisited a week or more later | `learn_sessions.skill_map` checks by `kind` | Measure first; review pass rate ≥ 70% |
-| **Limits** | Users who hit each limit (messages, projects, knowledge base, files, daily turns) | `turn_log.outcome = 'limit'`, `sources.error_code` | Watch: many hits = pricing signal (§10) |
+| **Limits** | Users who hit each limit (messages, projects, knowledge base, files) | `turn_log.outcome = 'limit'`, `sources.error_code` | Watch: many hits = pricing signal (§10) |
 | **Capacity** | Supabase Storage and database used vs Free limits; database used per account | Supabase usage | Alert at 80%; uploads and seeding pause at 95% |
 
 ### 8.2 AI Evals
@@ -1182,7 +1184,7 @@ Each step ships on its own, keeps the app working, and is checked against §8 be
 | **0. Socratic eval prototype** (can start now, in its own session) | Personas, key-idea lists, tutor/learner/checker subagents on the real chapters (§8.2 Process, step 1). | Findings list with proposed prompt and rule changes, reviewed by Yichi. | Coverage, grounding, discrepancies |
 | **1. Chips and quiz mode** (on today's shared projects) | Spike: structured output vs trailing block. `/turn` returns `mode`, `suggestions`, `quiz_section`; button ids; `chats` quiz/suggestion/hint columns; `turn_log`; quiz look and buttons; prompt rules for Hint and I don't know. | Evals unchanged; chips hidden whenever a question is open; tests for every row of the §5.8 table. | Chip clicks, quiz completion, turn latency |
 | **2. Per-user projects** (backend) | Starter tables, `user_id` everywhere, RLS and the RPC allow-list, migration (L7) rehearsed on a copy, `ensure_starter_projects`, `tutor.users` with `touch_activity()`, CAPTCHA and email confirmation, in-app notice to existing users. UI keeps today's picker, showing the user's own projects. | Every existing user has both projects with their chats and quiz history; a new test user gets only Agentic System Design; two-user security tests pass; evals unchanged. | Activation (new users), errors |
-| **3. New shell** | Chats-first sidebar, Chats page, docked chat, Knowledge Base list, rename/delete projects, **Start from …**, hide/restore starter lessons, project starter prompts, Profile usage, and the per-user message and daily-turn limits with their UI. **New project** waits for step 5, since an empty project would have no way to add content. | e2e: new user lands on Chats; restore brings back a hidden lesson with its quiz history; the message limit shows and refuses correctly. | Activation, retention |
+| **3. New shell** | Chats-first sidebar, Chats page, docked chat, Knowledge Base list, rename/delete projects, **Start from …**, hide/restore starter lessons, project starter prompts, Profile usage, and the per-user message limit with its UI. **New project** waits for step 5, since an empty project would have no way to add content. | e2e: new user lands on Chats; restore brings back a hidden lesson with its quiz history; the message limit shows and refuses correctly. | Activation, retention |
 | **4. Learn mode** | Learn page and chapter list, `learn_sessions`, Learn prompt (from the reviewed prototype), Learn tools, server-side level rules, skill map UI. | Socratic evals (§8.2) meet targets on both projects. | Learn starts, chapters mastered, messages to mastery |
 | **5. PDF uploads** | `kb-files` bucket and policies, `tutor-index` with signed URLs, `/index` with the parser subprocess, no-bookmark fallback, both space limits, downloads, **New project**, starter-prompt refresh, uploads and seeding pause at 95% of capacity. | Upload → ready under target; limits refuse with clear messages; Daytona has no Storage key; two-user Storage tests pass. | Indexing success, speed, storage used |
 | **6. Links** | `trafilatura`, Playwright render and agent crawl, SSRF guard and browser proxy, snapshots, Refresh. | Link evals and SSRF tests pass (§8.2). | Indexing success for links, by `parse_mode` |
