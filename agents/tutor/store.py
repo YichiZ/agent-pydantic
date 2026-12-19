@@ -207,6 +207,12 @@ class Store:
     def fail_source(self, source_id: uuid.UUID, lease: str, error: str) -> None:
         self._rpc("fail_source", {"source": source_id, "lease": lease, "error": error}, True)
 
+    def record_snapshot(self, source_id: uuid.UUID, lease: str, size: int, title: str) -> bool:
+        """Whether a link's snapshot fits the user's file storage (and names a new link after its page title); False:
+        the source failed as no_storage."""
+        return self._rpc("record_snapshot", {"source": source_id, "lease": lease, "size": size, "page_title": title},
+                         True)
+
     def set_starter_prompts(self, project_id: uuid.UUID, prompts: list[str]) -> None:
         self._rpc("set_starter_prompts", {"project": project_id, "prompts": prompts}, True)
 

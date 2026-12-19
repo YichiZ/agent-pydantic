@@ -54,6 +54,7 @@ def test_happy_path_pins_the_vetted_ip_and_keeps_the_host_name():
     assert req.headers["host"] == "example.com"
     assert req.extensions["sni_hostname"] == "example.com"
     assert req.headers["user-agent"] == fetch.USER_AGENT
+    assert req.headers["accept-encoding"] == "identity"  # a compressed page can't inflate past 5 MB in memory
 
 
 def test_ipv6_answer_is_pinned_in_brackets():
@@ -204,6 +205,15 @@ def test_redirect_without_location_is_an_http_error():
 @pytest.mark.parametrize("status", [404, 500])
 def test_error_status(status):
     assert reason("https://example.com/", page(status=status)) == "http_error"
+    with pytest.raises(FetchError) as e:
+        run("https://example.com/", page(status=status))
+    assert e.value.status == status
+
+
+def test_vet_is_the_check_the_browser_proxy_shares():
+    assert asyncio.run(fetch.vet("example.com", resolver([PUBLIC]))) == PUBLIC
+    with pytest.raises(FetchError, match="private address"):
+        asyncio.run(fetch.vet("example.com", resolver([PUBLIC, "10.0.0.1"])))
 
 
 @pytest.mark.parametrize("ctype", ["application/pdf", "image/png", "application/json", "text/htmlx", ""])

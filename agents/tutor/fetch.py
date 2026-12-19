@@ -49,9 +49,10 @@ Resolver = Callable[[str], Awaitable[list[str]]]
 class FetchError(Exception):
     """A link that can't be fetched: `reason` is a code from MESSAGES, `message` is what the user sees."""
 
-    def __init__(self, reason: str, message: str | None = None):
+    def __init__(self, reason: str, message: str | None = None, status: int | None = None):
         self.reason = reason
         self.message = message or MESSAGES[reason]
+        self.status = status  # the HTTP status of an http_error
         super().__init__(self.message)
 
 
@@ -92,18 +93,19 @@ async def fetch_page(
 async def _fetch(url: httpx.URL, resolve: Resolver, transport, timeout: float) -> Fetched:
     async with httpx.AsyncClient(
         transport=transport, trust_env=False, follow_redirects=False, timeout=timeout,
-        headers={"User-Agent": USER_AGENT},
+        headers={"User-Agent": USER_AGENT, "Accept-Encoding": "identity"},  # no gzip that inflates past 5 MB
     ) as client:
         for _ in range(MAX_REDIRECTS + 1):
             _check_url(url)
-            request = _pinned(client, url, await _vet(url.host, resolve))
+            request = _pinned(client, url, await vet(url.host, resolve))
             response = await client.send(request, stream=True)
             try:
                 if response.status_code in REDIRECTS:
                     url = url.join(_location(response))
                     continue
                 if not 200 <= response.status_code < 300:
-                    raise FetchError("http_error", f"The site returned an error ({response.status_code}).")
+                    raise FetchError("http_error", f"The site returned an error ({response.status_code}).",
+                                     response.status_code)
                 return await _read(url, response)
             finally:
                 await response.aclose()
@@ -128,8 +130,10 @@ def _check_url(url: httpx.URL) -> None:
         raise FetchError("bad_port")
 
 
-async def _vet(host: str, resolve: Resolver) -> str:
-    """The address to connect to: the literal, or the first DNS answer, once every answer is public."""
+async def vet(host: str, resolve: Resolver | None = None) -> str:
+    """The address to connect to: the literal, or the first DNS answer, once every answer is public. The browser's
+    guarding proxy (guard_proxy.py) runs the same check on every connection a page makes."""
+    resolve = resolve or _resolve
     try:
         ips = [ip_address(host)]
     except ValueError:
@@ -184,8 +188,7 @@ async def _read(url: httpx.URL, response: httpx.Response) -> Fetched:
     length = response.headers.get("content-length", "")
     if length.isdigit() and int(length) > MAX_BYTES:
         raise FetchError("too_big")
-    body = bytearray()
-    # ponytail: the cap is on decoded bytes, checked per chunk; one gzip chunk can still inflate past it in memory.
+    body = bytearray()  # identity encoding was asked for, so a chunk is at most what the server sent
     async for chunk in response.aiter_bytes():
         body += chunk
         if len(body) > MAX_BYTES:
