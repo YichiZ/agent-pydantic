@@ -205,10 +205,9 @@ Assistant's calls:
   unqualified table names resolve to the `tutor` schema and `vector` resolves wherever the extension lives
   (`extensions` on Supabase). `init_db` creates the schema if missing; the `vector` extension is created only if it
   is not installed anywhere.
-- Local Docker Postgres stays for tests (and as the source of the one-time copy). Its container, volume and database
-  names (`book-study`, `book_study`, `book_study_test`) are kept unchanged: the volume holds the only embedded copy
-  of the book.
-- Legacy data: `init_db` sees the old single-book tables in `public` and moves them into `tutor`
-  (`ALTER TABLE … SET SCHEMA`) before the single-book migration runs.
-- Copy to Supabase is a live, one-time step with standard tools (`pg_dump --schema=tutor` from the local container,
-  restored into Supabase), not code. Other agents moving to their schemas is separate work.
+- Local Docker Postgres stays for tests only. Its container, volume and database names (`book-study`,
+  `book_study`, `book_study_test`) are kept unchanged.
+- Start fresh (user's decision): nothing is copied from the local database. The book is re-ingested into Supabase
+  (embeddings are cheap), so the single-book migration from Task 1 is deleted as dead code. This supersedes the
+  "Migration of the existing book" section above and the goal of keeping the existing quiz history.
+- Other agents moving to their schemas is separate work.

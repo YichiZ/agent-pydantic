@@ -347,29 +347,27 @@ test imports, README and evals usage lines. Do not rename the Docker container, 
   (`pytest agents/tutor -q`).
 - [ ] **Step 3: Commit** `refactor: rename book_study to tutor`
 
-### Task 10: Tables in the `tutor` schema
+### Task 10: Tables in the `tutor` schema; drop the single-book migration
 
-**Files:** Modify `agents/tutor/db.py`, `agents/tutor/tests/conftest.py`; Test `agents/tutor/tests/test_db.py`
+**Files:** Modify `agents/tutor/db.py`, `agents/tutor/tests/conftest.py`, `agents/tutor/README.md`; Test
+`agents/tutor/tests/test_db.py`
 
 **Interfaces — Produces:** `SCHEMA_NAME = "tutor"`; `connect(url=None)` connects with
 `options="-c search_path=tutor,extensions,public"`; `init_db` runs `CREATE SCHEMA IF NOT EXISTS tutor`, creates the
 `vector` extension only when `pg_extension` has none (in schema `extensions` if that schema exists, else `public`),
-moves legacy `public.chunks`/`public.attempts` (old single-book tables) into `tutor` when `tutor.chunks` does not
-exist, then runs the existing migration and `SCHEMA`. `reset_schema` drops schema `tutor` cascade and re-inits.
+then runs `SCHEMA`. `reset_schema` drops schema `tutor` cascade and re-inits. Delete the single-book migration
+(`_is_single_book_schema` and its branch in `init_db`) and its tests; keep `MIGRATED_PROJECT` only if evals still use
+it as the default project name (rename it `DEFAULT_EVAL_PROJECT` if so).
 
-- [ ] **Step 1: Write failing tests**
+- [ ] **Step 1: Write failing test**
 
 ```python
 def test_tables_live_in_tutor_schema(conn):
     rows = conn.execute("SELECT table_schema FROM information_schema.tables WHERE table_name = 'chunks'").fetchall()
-    assert ("tutor",) in rows and ("public",) not in rows
-
-def test_legacy_public_tables_moved_and_migrated(conn):
-    # drop schema tutor cascade; create old SCHEMA text (git show d031a46:agents/book_study/db.py) in public with
-    # 2 chunks + 1 attempt; db.init_db(conn); then tutor.chunks has 2 rows with source_id set, public.chunks is gone,
-    # project "AI engineering" exists.
+    assert rows == [("tutor",)]
 ```
-- [ ] **Step 2:** Run → FAIL. **Step 3:** Implement. **Step 4:** full suite PASS.
+- [ ] **Step 2:** Run → FAIL. **Step 3:** Implement, delete the migration and its tests. **Step 4:** full suite PASS.
 - [ ] **Step 5:** README: Supabase setup — `DATABASE_URL` (session pooler or direct, port 5432) in the main
-  checkout's `.env`, tables in schema `tutor`, Docker Postgres only for tests. **Commit** `feat: tutor tables in their
-  own schema`
+  checkout's `.env`, tables in schema `tutor`, Docker Postgres only for tests; fresh start: `project create`, then
+  ingest the book with `--source "AI Engineering"`. Remove any README text about migrating the old database.
+  **Commit** `feat: tutor tables in their own schema`
