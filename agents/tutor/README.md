@@ -250,6 +250,52 @@ A CLI on an older checkout breaks the same way.
    URLs `https://main.<app id>.amplifyapp.com/**` and `http://localhost:5173/**` (local dev). Without them,
    confirmation and reset emails fall back to the default `http://localhost:3000`.
 
+5. **Clean-up job (`tutor-cleanup`, step 7).** Daily: warns free accounts idle 38+ days, deletes those warned 7+
+   days ago and idle since, acts on **Delete my account**, fails uploads stuck in pending for 30+ minutes and removes
+   orphan files in `kb-files`, and alerts at 80% of Supabase Free (database or Storage). `never_delete` and premium
+   accounts are never warned or deleted (a premium account's own deletion request is honoured). The rules are in
+   `supabase/functions/_shared/cleanup.ts`; the queries are `cleanup_accounts`, `cleanup_files`, `fail_stuck_sources`
+   and `capacity_usage` (service_role only). In order:
+   1. `tutor migrate` (adds the functions and `delete_my_account`).
+   2. `never_delete` on test@example.com and the owner's account (confirm which), in the SQL editor:
+      `UPDATE auth.users SET raw_app_meta_data = raw_app_meta_data || '{"never_delete": true}' WHERE email IN ('test@example.com', '<owner>');`
+      (or the Admin API's `updateUserById(id, {app_metadata: {never_delete: true}})`). User state lives in
+      `app_metadata`: `plan`, `never_delete`, `warned_at`, `warn_failed_days`, `warn_undeliverable`; users can't edit it.
+   3. Secrets, from a file as above: `CLEANUP_SECRET` (`openssl rand -hex 32`), `OWNER_EMAIL` (alerts), and for
+      sending, once the Resend domain is verified (SPF, DKIM, DMARC): `RESEND_API_KEY`, `CLEANUP_FROM`
+      (`Tutor <support@lifeopsapp.com>`) and `CLEANUP_SENDING=on`. `APP_URL` overrides the link in the email (default
+      the Amplify origin). Without `CLEANUP_SENDING=on` and both Resend values, a live run sends nothing and deletes
+      no inactive account; it lists who it would warn and delete, and still acts on deletion requests and files.
+   4. `supabase functions deploy tutor-cleanup --project-ref <ref>` (`verify_jwt = false` in `supabase/config.toml`:
+      the function checks the `x-cleanup-secret` header itself). Supabase provides `SUPABASE_SERVICE_ROLE_KEY`.
+   5. Rehearse: on a fresh production copy, or against production as a dry run (the default; it changes nothing):
+      `curl -s -X POST https://<ref>.supabase.co/functions/v1/tutor-cleanup -H "x-cleanup-secret: $CLEANUP_SECRET" -d '{}'`.
+      The JSON report lists `would_warn`, `would_delete` (with each account's passages and file bytes), stuck
+      sources, orphan files and `alerts`. Check that no `never_delete` or premium account is listed and every file
+      path starts with its own user's id.
+   6. Schedule it with `pg_cron` and `pg_net` (Database → Extensions), keeping the secret in Vault:
+      ```sql
+      SELECT vault.create_secret('<CLEANUP_SECRET>', 'tutor_cleanup_secret');
+      SELECT cron.schedule('tutor-cleanup', '0 3 * * *', $$
+        SELECT net.http_post(
+          url := 'https://<ref>.supabase.co/functions/v1/tutor-cleanup',
+          headers := jsonb_build_object('content-type', 'application/json', 'x-cleanup-secret',
+            (SELECT decrypted_secret FROM vault.decrypted_secrets WHERE name = 'tutor_cleanup_secret')),
+          body := '{"mode": "live"}', timeout_milliseconds := 120000)
+      $$);
+      ```
+      Each run's report is in the function's logs (Edge Functions → tutor-cleanup → Logs); lines starting
+      `ALERT` need the owner, and are also emailed to `OWNER_EMAIL` when sending is on.
+   7. **First live warning run, and any run the brake stops** (more than 20 accounts and more than 20% of free
+      accounts due at once): the scheduled run alerts and does nothing for that group. Approve once by hand:
+      `curl … -d '{"mode": "live", "approve_bulk": true}'`. A run sends at most 50 emails and deletes at most 50
+      accounts (Resend's free plan allows 100 emails a day); the rest go on the next days.
+6. **Auth emails through Resend (custom SMTP).** Supabase's built-in sender has a low hourly limit that would block
+   sign-ups. Authentication → Emails → SMTP Settings: enable custom SMTP, host `smtp.resend.com`, port `465`, user
+   `resend`, password a Resend API key (a separate sending-only key is best), sender `support@lifeopsapp.com`, name
+   `Tutor`. Then raise Authentication → Rate Limits → emails per hour to what you expect. Send yourself a password
+   reset to check it.
+
 **Checking a deploy.**
 
 - CORS: a preflight must echo only the Amplify origin.

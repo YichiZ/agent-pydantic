@@ -16,7 +16,10 @@ from agents.tutor.tests.conftest import project, source_id, user
 
 
 def new_chat(conn, uid: uuid.UUID) -> uuid.UUID:
-    pid = conn.execute("SELECT project_id FROM sources WHERE id = %s", (source_id(conn),)).fetchone()[0]
+    """A chat in the user's own project "Test" (a@test's holds source "Book"): claim_chat serves no other (§4.3)."""
+    source_id(conn)
+    row = conn.execute("SELECT id FROM projects WHERE user_id = %s AND name = 'Test'", (uid,)).fetchone()
+    pid = row[0] if row else db.create_project(conn, "Test", uid)
     return conn.execute("INSERT INTO chats (user_id, project_id, title) VALUES (%s, %s, 'T') RETURNING id",
                         (uid, pid)).fetchone()[0]
 

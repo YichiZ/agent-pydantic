@@ -157,7 +157,8 @@ def test_my_usage_is_the_callers(two, conn):
 
 @pytest.mark.parametrize("fn,args", [("hide_source", {"source": str(uuid.uuid4())}),
                                      ("restore_starter_sources", {"project": str(uuid.uuid4())}),
-                                     ("start_from_template", {"slug": ASD}), ("my_usage", {})])
+                                     ("start_from_template", {"slug": ASD}), ("my_usage", {}),
+                                     ("delete_my_account", {})])
 def test_anon_cannot_run_the_browser_functions(two, fn, args):
     anon = httpx.post(f"{two['cb'].base_url}/rpc/{fn}", json=args, headers={"Content-Profile": "tutor"})
     assert refused(anon)
@@ -180,3 +181,15 @@ def test_ensure_starter_projects_seeds_the_caller_only(two, conn):
     assert refused(cb.post("/rpc/ensure_starter_projects", json={"uid": str(two["a"])}))  # takes no user argument
     anon = httpx.post(f"{cb.base_url}/rpc/ensure_starter_projects", json={}, headers={"Content-Profile": "tutor"})
     assert refused(anon)
+
+
+def test_delete_my_account_asks_for_the_callers_deletion_only(two, conn):
+    ca, cb = two["ca"], two["cb"]
+    assert refused(cb.post("/rpc/delete_my_account", json={"uid": str(two["a"])}))  # takes no user argument
+    assert cb.post("/rpc/delete_my_account", json={}).status_code in (200, 204)
+    assert conn.execute("SELECT user_id FROM activity_log WHERE kind = 'delete_request'").fetchall() == [(two["b"],)]
+    # only a request: the clean-up job deletes; b's rows stay until then, a's are untouched
+    for uid in (two["a"], two["b"]):
+        assert conn.execute("SELECT count(*) FROM projects WHERE user_id = %s", (uid,)).fetchone() == (1,)
+    assert ca.get("/chats").json()[0]["title"] == "secret"
+    assert refused(cb.get("/activity_log"))
