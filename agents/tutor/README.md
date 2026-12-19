@@ -169,6 +169,13 @@ comparing times):
 | | answer, cite | 3 | 3/3 | 8.0 s / 10.7 s | | |
 | | answer, not_covered | 2 | 2/2 | 7.3 s / 8.3 s | | |
 | | answer, quiz | 1 | 0/1 | 2.9 s / 2.9 s | | |
+| 2026-12-18 | retrieval, all (Supabase) | 20 | hit@1 0.70, hit@6 0.95, MRR 0.79 | 0.37 s / 0.59 s | $0.000006 (303 tokens) | r06 (paraphrase) |
+| | retrieval, term | 7 | hit@1 1.00, hit@6 1.00, MRR 1.00 | 0.47 s / 1.06 s | | |
+| | retrieval, paraphrase | 8 | hit@1 0.38, hit@6 0.88, MRR 0.57 | 0.33 s / 0.59 s | | |
+| | retrieval, scoped | 3 | hit@1 0.67, hit@6 1.00, MRR 0.75 | 0.27 s / 0.29 s | | |
+| | retrieval, cross | 2 | hit@1 1.00, hit@6 1.00, MRR 1.00 | 0.34 s / 0.35 s | | |
+
+The answer evals were not re-run on Supabase.
 
 a06 fails because the model passes the scope as "chapter 6", which `start_quiz` matches to no section.
 
