@@ -507,3 +507,9 @@ def test_no_function_returns_an_unbounded_set(conn):
     sets = {r[0] for r in conn.execute("SELECT proname FROM pg_proc WHERE pronamespace = 'tutor'::regnamespace "
                                        "AND proretset")}
     assert sets <= {"search_candidates", "section_ref"}
+
+
+def test_tutor_agent_can_use_the_vector_type(conn):
+    """PostgREST casts search_candidates' `vec` as tutor_agent; on Supabase the type lives in `extensions`."""
+    assert conn.execute("SELECT has_schema_privilege('tutor_agent', t.typnamespace, 'USAGE') FROM pg_type t "
+                        "WHERE t.typname = 'vector'").fetchone()[0]

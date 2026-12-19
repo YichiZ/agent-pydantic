@@ -164,6 +164,12 @@ DO $$ BEGIN
   IF EXISTS (SELECT FROM pg_roles WHERE rolname = 'authenticator') THEN GRANT tutor_agent TO authenticator; END IF;
 END $$;
 GRANT USAGE ON SCHEMA tutor TO tutor_agent;
+-- search_candidates takes a `vector`, and PostgREST casts arguments as the caller: tutor_agent needs USAGE on the
+-- type's schema (Supabase: `extensions`, which PUBLIC can't use; plain Postgres: `public`).
+DO $$ BEGIN
+  EXECUTE format('GRANT USAGE ON SCHEMA %I TO tutor_agent',
+    (SELECT n.nspname FROM pg_type t JOIN pg_namespace n ON n.oid = t.typnamespace WHERE t.typname = 'vector'));
+END $$;
 -- Every function in the schema, so one made by hand (say in the SQL editor) loses it at the next migrate.
 -- ponytail: until then it has PUBLIC's EXECUTE. Postgres can't revoke that default for one schema (per-schema
 -- default privileges only add), only database-wide for the creating role, which would reach other agents' functions.
