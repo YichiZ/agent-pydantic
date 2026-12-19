@@ -49,8 +49,8 @@ class Node:
     path: str
     section_path: str
     chapter: str
-    page_start: int
-    page_end: int
+    page_start: int | None  # None: web page
+    page_end: int | None
     text: str
     url: str | None = None
     section_key: str = ""  # empty: use section_path
@@ -225,16 +225,22 @@ def read_pdf(path: Path) -> tuple[list[str], list[OutlineEntry]]:
 async def ingest(conn: psycopg.Connection, source_id: int, path: Path, embed: EmbedFn = embed_documents,
                  batch: int = 100) -> int:
     """Replace one source's chunks; other sources and all attempts are kept. Returns the chunk count."""
-    if path.suffix.lower() != ".pdf":  # folders (web captures) arrive in Task 3
-        raise ValueError("not a PDF")
+    if path.is_dir():
+        from agents.book_study import web  # lazy: web imports Node from here
+
+        nodes = web.read_nodes(path)
+    elif path.suffix.lower() == ".pdf":
+        nodes = build_nodes(*read_pdf(path))
+    else:
+        raise ValueError("not a PDF or a folder of captured pages")
     rows = [
         (node.section_key or node.section_path, node.url, node.path, node.section_path, node.chapter,
          node.page_start, node.page_end, text)
-        for node in build_nodes(*read_pdf(path))
+        for node in nodes
         for text in chunk_text(node.text)
     ]
     if not rows:  # e.g. a scanned PDF: keep the current chunks rather than wipe them
-        raise ValueError("no text extracted from PDF")
+        raise ValueError(f"no text extracted from {path}")
     texts = [row[-1] for row in rows]
     vectors = [v for i in range(0, len(texts), batch) for v in await embed(texts[i:i + batch])]
     if len(vectors) != len(rows):
