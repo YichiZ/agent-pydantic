@@ -16,6 +16,8 @@ def test_in_scope():
     assert in_scope("https://ex.test/learn/widgets/a/", o, P, set()) == "https://ex.test/learn/widgets/a"
     assert in_scope("https://ex.test/learn/widgets/vote", o, P, {"vote"}) is None
     assert in_scope("https://ex.test/learn/other/a", o, P, set()) is None
+    assert in_scope("https://ex.test/learn/widgetsX/a", o, "/learn/widgets", set()) is None
+    assert in_scope("https://ex.test/learn/widgets/a", o, "/learn/widgets", set()) == "https://ex.test/learn/widgets/a"
     assert in_scope("https://evil.test/learn/widgets/a", o, P, set()) is None
 
 
@@ -28,11 +30,25 @@ def test_url_slug():
 def test_is_signin_url():
     assert is_signin_url("https://ex.test/login?next=/x")
     assert is_signin_url("https://ex.test/auth/callback")
-    assert not is_signin_url("https://ex.test/learn/x")
+    assert is_signin_url("https://ex.test/oauth/authorize?client=x")
+    assert not is_signin_url("https://ex.test/learn/x") and not is_signin_url("https://ex.test/authors/x")
 
 
 def _page(body: str, title: str = "") -> str:
     return f"<html><head><title>{title}</title></head><body>{body}</body></html>"
+
+
+class _Handler(http.server.SimpleHTTPRequestHandler):
+    def do_GET(self):
+        if self.path == "/learn/widgets/r.html":  # an SSO-style hop out of the prefix
+            self.send_response(302)
+            self.send_header("Location", "/elsewhere/")
+            self.end_headers()
+            return
+        super().do_GET()
+
+    def log_message(self, *args):
+        pass
 
 
 @pytest.fixture
@@ -44,14 +60,22 @@ def site(tmp_path):
         '<a href="gone.html">gone</a></main>', 'A: "intro"'))
     (widgets / "b.html").write_text(_page(
         "<nav>menu</nav><main><h1>B</h1><h2>Gears</h2><p>gear words</p><pre>x = 1</pre>"
-        "<ul><li>one</li></ul><table><tr><td>k</td><td>v</td></tr></table></main>", "B"))
+        "<ul><li>one</li></ul><table><tr><td>k</td><td>v</td></tr></table></main>", "B | Widgets"))
+    (widgets / "c.html").write_text(_page(
+        "<header>site chrome</header><article><header><h1>C head</h1></header><p>c words</p>"
+        '<a href="b.html">b</a> <a href="b/">b dir</a></article>', "C | Widgets"))
+    (widgets / "b").mkdir()
+    (widgets / "b" / "index.html").write_text(_page("<main><p>dir b</p></main>"))
+    (tmp_path / "site" / "elsewhere").mkdir()
+    (tmp_path / "site" / "elsewhere" / "index.html").write_text(_page("<main><p>elsewhere</p></main>"))
     (widgets / "login.html").write_text(_page("<main><p>sign in</p></main>"))
     (tmp_path / "site" / "other.html").write_text(_page("<main><p>other</p></main>"))
-    handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(tmp_path / "site"))
+    handler = functools.partial(_Handler, directory=str(tmp_path / "site"))
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     yield f"http://127.0.0.1:{server.server_address[1]}"
     server.shutdown()
+    server.server_close()
 
 
 @pytest.mark.browser
@@ -67,6 +91,7 @@ def test_capture_local_site(site, tmp_path, monkeypatch):
     b = next(p for p in result.saved if p.name.startswith("b")).read_text()
     assert "## Gears" in b and "gear words" in b and "```" in b and "x = 1" in b
     assert "- one" in b and "| k | v |" in b and "menu" not in b
+    assert "title: B\n" in b  # the h1, not the "B | Widgets" tab title
     nodes = web.read_nodes(out)
     assert {n.url for n in nodes} == {f"{site}/learn/widgets/a.html", f"{site}/learn/widgets/b.html"}
     assert any(n.path == 'A: "intro"' for n in nodes)  # colon and quotes survive the YAML front matter
@@ -87,3 +112,24 @@ def test_capture_waits_for_login_then_skips_sign_in_page(site, tmp_path, monkeyp
                      tmp_path / "profile", wait_for_login=lambda: calls.append(1))
     assert calls == [1]
     assert result.saved == [] and result.skipped == [(f"{site}/learn/widgets/login.html", "sign-in")]
+
+
+@pytest.mark.browser
+def test_capture_skips_redirect_out_of_scope(site, tmp_path, monkeypatch):
+    monkeypatch.setenv("BOOK_STUDY_HEADLESS", "1")
+    out = tmp_path / "out"
+    result = capture(f"{site}/learn/widgets/r.html", out, None, set(), True, 50, tmp_path / "profile")
+    assert result.saved == [] and result.skipped == [(f"{site}/learn/widgets/r.html", "redirected")]
+    assert list(out.glob("*.md")) == []
+
+
+@pytest.mark.browser
+def test_capture_keeps_article_header_and_skips_duplicate_slug(site, tmp_path, monkeypatch):
+    monkeypatch.setenv("BOOK_STUDY_HEADLESS", "1")
+    monkeypatch.setattr("agents.book_study.capture.PAUSE_S", 0)
+    result = capture(f"{site}/learn/widgets/c.html", tmp_path / "out", None, set(), False, 50, tmp_path / "profile")
+    assert [p.name for p in result.saved] == ["c.md", "b.md"]
+    assert result.skipped == [(f"{site}/learn/widgets/b", "duplicate slug")]
+    c = result.saved[0].read_text()
+    assert "title: C head\n" in c and "c words" in c and "site chrome" not in c
+    assert "dir b" not in result.saved[1].read_text()

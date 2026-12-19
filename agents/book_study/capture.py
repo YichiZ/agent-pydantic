@@ -18,11 +18,12 @@ import yaml
 from playwright.sync_api import Page, sync_playwright
 
 PAUSE_S = 1.0  # between pages, to stay polite
-_SIGNIN = re.compile(r"login|signin|sign-in|(^|/)auth($|/|[-_.])")
+_SIGNIN = re.compile(r"login|signin|sign-in|(^|/)(auth|oauth|authorize)($|/|[-_.])")
 
 EXTRACT_JS = r"""() => {
-  const DROP = "nav, header, footer, aside, script, style, button, noscript, svg";
   const root = document.querySelector("main") || document.querySelector("article") || document.body;
+  // header/footer inside main or article often hold the lesson's own h1; on body they are site chrome
+  const DROP = "nav, aside, script, style, button, noscript, svg" + (root === document.body ? ", header, footer" : "");
   const out = [];
   const squash = s => s.replace(/\s+/g, " ").trim();
   const inline = el => {
@@ -72,9 +73,9 @@ EXTRACT_JS = r"""() => {
     flush();
   };
   block(root);
-  const h1 = document.querySelector("h1");
+  const h1 = root.querySelector("h1");
   return {
-    title: squash(document.title || "") || (h1 ? squash(h1.textContent) : ""),
+    title: (h1 ? squash(h1.textContent) : "") || squash(document.title || ""),
     markdown: out.join("\n").replace(/\n{3,}/g, "\n\n").trim(),
   };
 }"""
@@ -85,7 +86,7 @@ _LINKS_JS = "() => [...document.querySelectorAll('a[href]')].map(a => a.href)"
 @dataclass(frozen=True)
 class CaptureResult:
     saved: list[Path]  # written files, in crawl order
-    skipped: list[tuple[str, str]]  # (url, reason): "sign-in", "HTTP <status>" or "empty"
+    skipped: list[tuple[str, str]]  # (url, reason): "sign-in", "redirected", "HTTP <status>", "empty", "duplicate slug"
 
 
 def _normalize(url: str) -> str:
@@ -95,6 +96,7 @@ def _normalize(url: str) -> str:
 
 def in_scope(url: str, origin: str, prefix: str, exclude: set[str]) -> str | None:
     parts = urlsplit(url)
+    prefix = prefix.rstrip("/") + "/"
     if f"{parts.scheme}://{parts.netloc}" != origin.rstrip("/"):
         return None
     if not (parts.path + "/").startswith(prefix) and parts.path != prefix.rstrip("/"):
@@ -163,6 +165,9 @@ def capture(start_url: str, out_dir: Path, prefix: str | None, exclude: set[str]
                 if is_signin_url(page.url):
                     skipped.append((url, "sign-in"))
                     continue
+                if in_scope(page.url, origin, prefix, exclude) is None:
+                    skipped.append((url, "redirected"))
+                    continue
                 if status != 200:
                     skipped.append((url, f"HTTP {status}"))
                     continue
@@ -171,6 +176,9 @@ def capture(start_url: str, out_dir: Path, prefix: str | None, exclude: set[str]
                     skipped.append((url, "empty"))
                     continue
                 path = out_dir / f"{url_slug(url, prefix)}.md"
+                if path in saved:
+                    skipped.append((url, "duplicate slug"))
+                    continue
                 _write(path, data["title"] or path.stem, url, data["markdown"])
                 saved.append(path)
                 if single:
