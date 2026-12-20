@@ -7,6 +7,10 @@ export function writePref(key: string, value: string) {
   try { localStorage.setItem(key, value) } catch { /* storage blocked */ }
 }
 
+export function removePref(key: string) {
+  try { localStorage.removeItem(key) } catch { /* storage blocked */ }
+}
+
 export function readJson<T extends object>(key: string, fallback: T): T {
   try {
     const v = JSON.parse(readPref(key) ?? '')
@@ -19,5 +23,6 @@ export const PREFS = {
   sidebar: 'tutor.sidebar',  // 'rail' | 'full'
   dock: 'tutor.dock',  // {width, minimized}
   dockStartMinimized: 'tutor.dock.startMinimized',  // '1' | '0'
+  lastChat: 'tutor.lastChat',  // + .{userId}.{projectId}: the active thread's id
   limitsNotice: 'tutor.notice.limits-v1',  // '1' once dismissed
 } as const

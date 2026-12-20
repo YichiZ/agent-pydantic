@@ -157,7 +157,7 @@ export function ChatPane({
   const latestReply = shown.at(-1)?.role === 'assistant' ? shown.at(-1)!.ord : null
   const turnState = (chatId && turnStates[chatId]) || {}
   const quizOpen = turnState.mode === 'quiz_question'
-  const quizOrd = quizOpen ? quizQuestionOrd(shown) : null
+  const quizOrd = quizOpen ? quizQuestionOrd(shown, turnState.questionOrd) : null
   // Out of messages: the input goes, starters and chips hide; quiz buttons are free, so they stay (§3.5).
   const used = limitHit ?? (allowance && left(allowance) === 0 && allowance.resets_on
     ? { limit: 'messages', used: allowance.used, max: allowance.max, resets_on: allowance.resets_on } : null)

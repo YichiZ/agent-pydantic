@@ -139,7 +139,7 @@ function Workspace({ sb, userId, email, project, switcher, usage, usageError, re
   const route = matchApp(usePath()) ?? CHATS
   const onChats = route.page === 'chats'
   const onLearn = route.page === 'learn'  // no docked chat on Learn (§3.7.1)
-  const chat = useChatState(sb, project.id)
+  const chat = useChatState(sb, project.id, userId, !onChats)
   const { select, refresh } = chat
   const dock = useDockPrefs()
   const wide = useMedia('(min-width: 1024px)')

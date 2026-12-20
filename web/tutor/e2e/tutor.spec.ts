@@ -118,6 +118,22 @@ test('chips lead into a quiz; Hint and End quiz work; chips come back with the n
   ])
 })
 
+test('a typed follow-up mid-quiz leaves the quiz look on the question', async ({ page }) => {
+  await fakeSupabase(page, { quiz: true })
+  await logIn(page)
+  await ask(page, 'Quiz me on caching')
+  await expect(page.getByText(QUIZ_QUESTION)).toBeVisible()
+  await ask(page, 'What does write-through mean?')
+  await expect(page.getByText('Put a queue in front of the agents')).toBeVisible()
+  const label = page.getByTitle(QUIZ_SECTION)
+  await expect(label).toHaveCount(1)
+  const turn = (text: string) => page.locator('[data-slot="message-content"]').filter({ hasText: text })
+  await expect(turn(QUIZ_QUESTION).getByTitle(QUIZ_SECTION)).toBeVisible()
+  await page.reload()
+  await sidebar(page).getByRole('button', { name: 'Quiz me on caching', exact: true }).click()
+  await expect(turn(QUIZ_QUESTION).getByTitle(QUIZ_SECTION)).toBeVisible()
+})
+
 test('the quiz survives a reload', async ({ page }) => {
   await fakeSupabase(page, { quiz: true })
   await logIn(page)

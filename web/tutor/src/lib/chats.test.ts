@@ -129,8 +129,9 @@ describe('ensureStarterProjects', () => {
 
 describe('parseTurnState', () => {
   it('reads a full turn state into camelCase', () => {
-    expect(parseTurnState({ mode: 'quiz_question', suggestions: [], quiz_section: 'Caching › Writes', hint_used: true }))
-      .toEqual({ mode: 'quiz_question', suggestions: [], quizSection: 'Caching › Writes', hintUsed: true })
+    expect(parseTurnState({ mode: 'quiz_question', suggestions: [], quiz_section: 'Caching › Writes', hint_used: true,
+      question_ord: 4 }))
+      .toEqual({ mode: 'quiz_question', suggestions: [], quizSection: 'Caching › Writes', hintUsed: true, questionOrd: 4 })
   })
 
   it.each([null, undefined, 'answer', 3, [], { mode: 7 }])('%j → {} (old chats, unknown shapes)', (raw) => {
@@ -138,7 +139,7 @@ describe('parseTurnState', () => {
   })
 
   it('drops fields of the wrong type and keeps the rest', () => {
-    expect(parseTurnState({ mode: 'learn', suggestions: ['a', 2, 'b'], quiz_section: 5, hint_used: 'yes' }))
+    expect(parseTurnState({ mode: 'learn', suggestions: ['a', 2, 'b'], quiz_section: 5, hint_used: 'yes', question_ord: '4' }))
       .toEqual({ suggestions: ['a', 'b'] })
   })
 })
@@ -166,6 +167,12 @@ describe('quizQuestionOrd', () => {
     const { quizQuestionOrd, HINT_TEXT } = await import('./chats')
     const rows = [m(0, 'user', 'Quiz me'), m(1, 'assistant', 'Q?'), m(2, 'user', HINT_TEXT), m(3, 'assistant', 'Hint: …')]
     expect(quizQuestionOrd(rows)).toBe(1)
+  })
+  it('is the stored question ord, so a typed follow-up mid-quiz leaves the quiz look on the question', async () => {
+    const { quizQuestionOrd } = await import('./chats')
+    const rows = [m(1, 'user', 'Quiz me'), m(2, 'assistant', 'Q?'), m(3, 'user', 'What is a gear?'), m(4, 'assistant', 'Gears mesh.')]
+    expect(quizQuestionOrd(rows, 2)).toBe(2)
+    expect(quizQuestionOrd(rows)).toBe(4)  // an old chat, stored before question_ord: the latest reply as before
   })
   it('is null without a reply', async () => {
     const { quizQuestionOrd } = await import('./chats')

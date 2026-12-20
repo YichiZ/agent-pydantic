@@ -481,8 +481,9 @@ ALTER TABLE tutor.chats
   -- Chips and quiz state for the latest reply (L5, L9)
   ADD COLUMN turn_state jsonb NOT NULL DEFAULT '{}',
     -- { "for_len": 14, "mode": "answer|quiz_question|quiz_grade|learn", "suggestions": [...],
-    --   "quiz_section": "Agents and Harnesses › Tool errors", "hint_used": false }
-    -- A quiz question is open when mode = 'quiz_question'.
+    --   "quiz_section": "Agents and Harnesses › Tool errors", "hint_used": false, "question_ord": 12 }
+    -- A quiz question is open when mode = 'quiz_question'; question_ord is its chat_messages row, which the
+    -- browser marks (absent on older chats: the latest reply, skipping Hint turns).
   -- Learn mode (L13): a Learn session is a chat of kind 'learn' on one source's chapter
   ADD COLUMN kind text NOT NULL DEFAULT 'chat' CHECK (kind IN ('chat', 'learn')),
   ADD COLUMN learn_source_id uuid REFERENCES tutor.sources ON DELETE CASCADE,
@@ -876,7 +877,7 @@ reach the server's secrets.
 
 ### 5.6 Project Starter Prompts
 - Generated from the project's catalog (source names and chapters, not passage text) in one small structured call: exactly 2 prompts, ≤ 80 characters, different from the 3 general starters.
-- **When:** after an `/index` batch finishes with nothing left pending in the project. **Not** on delete: the next indexing run refreshes the prompts (if two runs race, the last write wins). Deleting a source never wakes Daytona.
+- **When:** after an `/index` batch finishes with nothing left pending in the project. **Not** on delete: deleting one of the user's own indexed sources clears the project's prompts (a trigger, `sources_deleted`), so the empty chat shows only the 3 general starters (a starter project goes back to its template's prompts) until the next indexing run refreshes them (if two runs race, the last write wins). Deleting a source never wakes Daytona.
 - **Validation:** strings only, trimmed, deduplicated; if fewer than 2 survive or the call fails, keep the old prompts.
 - **Write:** `set_starter_prompts(project, prompts)`, granted to `tutor_agent` only.
 - Starter projects ship with owner-reviewed prompts.
@@ -918,7 +919,7 @@ raise `ModelRetry`), and the server reads those flags after the run:
 
 | Tools that succeeded this turn (last quiz tool wins) | Question open after | `turn_state.mode` | Chips |
 |---|---|---|---|
-| `start_quiz` | Yes (new question: `hint_used = false`) | `quiz_question` | None (quiz buttons instead) |
+| `start_quiz` | Yes (new question: `hint_used = false`, `question_ord` = this reply's row) | `quiz_question` | None (quiz buttons instead) |
 | `record_grade` | No | `quiz_grade` | Yes |
 | Neither, quiz open (follow-up question or Hint) | Yes | `quiz_question` | None |
 | Neither, no quiz open | No | `answer` | Yes |

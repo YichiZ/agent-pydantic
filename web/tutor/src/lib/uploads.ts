@@ -183,7 +183,7 @@ export function filePath(s: Source, uid: string): string | null {
   return s.kind === 'web' ? `${uid}/${s.id}.md` : s.origin
 }
 
-async function userId(sb: SupabaseClient): Promise<string> {
+export async function userId(sb: SupabaseClient): Promise<string> {
   const { data } = await sb.auth.getSession()
   const id = data.session?.user.id
   if (!id) throw new Error('You are signed out. Sign in again.')

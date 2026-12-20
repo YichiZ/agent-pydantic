@@ -57,7 +57,7 @@ CREATE TABLE IF NOT EXISTS chats (id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   history jsonb NOT NULL DEFAULT '[]', created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now(),
   busy_until timestamptz,  -- a turn is answering until then (claim_chat); NULL or past: free
-  turn_state jsonb NOT NULL DEFAULT '{}',  -- {mode, suggestions, quiz_section, hint_used}, saved with each turn
+  turn_state jsonb NOT NULL DEFAULT '{}',  -- {mode, suggestions, quiz_section, hint_used, question_ord}, saved each turn
   kind text NOT NULL DEFAULT 'chat' CHECK (kind IN ('chat', 'learn')),  -- Learn sessions (step 4) are chats too
   learn_source_id uuid REFERENCES sources ON DELETE CASCADE, learn jsonb,
   CONSTRAINT chats_learn CHECK ((kind = 'learn') = (learn_source_id IS NOT NULL)));
@@ -184,6 +184,21 @@ END $$;
 DROP TRIGGER IF EXISTS sources_from_browser ON sources;
 CREATE TRIGGER sources_from_browser BEFORE INSERT OR UPDATE OF name ON sources
   FOR EACH ROW WHEN (current_user = 'authenticated') EXECUTE FUNCTION source_from_browser();
+-- Deleting one of the user's own indexed sources (on every path) drops the project prompts made from it (§5.6), so
+-- they can't ask about it: a user project falls back to the 3 general starters until its next index writes new ones,
+-- a starter project to its template's prompts. Prompts need a model call, which a delete never makes.
+CREATE OR REPLACE FUNCTION source_deleted() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = tutor, extensions, public, pg_temp AS $$
+BEGIN
+  UPDATE projects p SET starter_prompts = coalesce((SELECT t.starter_prompts FROM projects t
+                                                    WHERE t.id = p.template_id), '[]')
+  WHERE p.id = OLD.project_id AND p.user_id IS NOT NULL;
+  RETURN NULL;
+END $$;
+DROP TRIGGER IF EXISTS sources_deleted ON sources;
+CREATE TRIGGER sources_deleted AFTER DELETE ON sources FOR EACH ROW
+  WHEN (OLD.template_source_id IS NULL AND (OLD.status = 'ready' OR OLD.meta ? 'indexed_at'))
+  EXECUTE FUNCTION source_deleted();
 """
 
 # Browser access (role `authenticated`, via PostgREST). The agent connects as the owner and bypasses RLS.

@@ -485,8 +485,24 @@ def test_start_quiz_opens_a_question_without_suggestions(client, conn):
         r = turn(client, uid, chat, "Quiz me on A")
     assert r.json() == {"reply": "Why do widgets spin?", "chat_id": str(chat), "mode": "quiz_question",
                         "suggestions": [], "quiz_section": "A › A1"}
-    assert state(conn, chat) == OPEN
+    assert state(conn, chat) == {**OPEN, "question_ord": 2}
     assert chat_rows(conn, chat)[-1] == ("assistant", "Why do widgets spin?")
+
+
+def test_the_open_question_is_marked_by_its_row_through_follow_ups_and_hints(client, conn):
+    add(conn, "A › A1", "Invented filler about widgets.", 3)
+    chat = new_chat(conn, uid := user(conn))
+    with study_agent().override(model=tools_then([], "Widgets spin." + BLOCK)):
+        turn(client, uid, chat, "What are widgets?")
+    with study_agent().override(model=tools_then([("start_quiz", {"scope": "A"})], "Why do widgets spin?")):
+        turn(client, uid, chat, "Quiz me on A")
+    with study_agent().override(model=tools_then([], "Gears mesh.")):
+        turn(client, uid, chat, "What is a gear?")
+    with study_agent().override(model=tools_then([], "Think about friction.")):
+        turn(client, uid, chat, via="button", button="hint")
+    ord_ = state(conn, chat)["question_ord"]
+    assert conn.execute("SELECT text FROM chat_messages WHERE chat_id = %s AND ord = %s",
+                        (chat, ord_)).fetchone() == ("Why do widgets spin?",)  # the row the browser marks
 
 
 def test_start_quiz_with_no_matching_section_is_an_answer(client, conn):

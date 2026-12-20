@@ -453,6 +453,36 @@ def test_set_starter_prompts_only_on_user_projects(conn):
                                          (tpl["agentic-system-design"],)).fetchone()[0]
 
 
+def test_deleting_an_indexed_source_drops_the_prompts_made_from_it(conn):
+    templates(conn)
+    ensure(conn, uid := user(conn))
+
+    def prompts(p):
+        return conn.execute("SELECT starter_prompts FROM projects WHERE id = %s", (p,)).fetchone()[0]
+    pid = project(conn)
+    stores.local(conn).set_starter_prompts(pid, ["One?", "Two?"])
+    never_indexed, indexed = add_pdf(conn, uid, pid)[0], add_pdf(conn, uid, pid, "b.pdf")[0]
+    conn.execute("UPDATE sources SET status = 'ready' WHERE id = %s", (indexed,))
+    for sid, left in ((never_indexed, ["One?", "Two?"]), (indexed, [])):  # the browser's delete, as the user
+        with conn.transaction():
+            as_user(conn, uid)
+            assert conn.execute("DELETE FROM sources WHERE id = %s", (sid,)).rowcount == 1
+        assert prompts(pid) == left
+    # A starter project goes back to its template's prompts.
+    (sp, tpl), = conn.execute("SELECT id, template_id FROM projects WHERE user_id = %s AND template_id IS NOT NULL "
+                              "LIMIT 1", (uid,)).fetchall()
+    own = add_pdf(conn, uid, sp)[0]
+    conn.execute("UPDATE sources SET status = 'ready' WHERE id = %s", (own,))
+    stores.local(conn).set_starter_prompts(sp, ["Mine?", "Too?"])
+    with conn.transaction():
+        as_user(conn, uid)
+        conn.execute("DELETE FROM sources WHERE id = %s", (own,))
+    assert prompts(sp) == prompts(tpl) != []
+    with conn.transaction():
+        as_user(conn, uid)
+        conn.execute("DELETE FROM projects WHERE id = %s", (pid,))  # a cascade of sources is fine
+
+
 # --- parsing (§5.2) ---
 
 
