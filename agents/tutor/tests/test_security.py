@@ -156,7 +156,30 @@ def test_my_usage_is_the_callers(two, conn):
     assert refused(two["cb"].post("/rpc/my_usage", json={"uid": str(two["a"])}))
 
 
+def test_learn_sessions_only_on_own_sources_and_listed_only_to_the_owner(two, conn):
+    ca, cb = two["ca"], two["cb"]
+    for c in (ca, cb):
+        assert c.post("/rpc/ensure_starter_projects", json={}).status_code in (200, 204)
+    a_lesson, a_project = conn.execute(
+        "SELECT s.id, s.project_id FROM sources s JOIN projects p ON p.id = s.project_id "
+        "WHERE p.user_id = %s AND s.kind = 'web' ORDER BY s.name LIMIT 1", (two["a"],)).fetchone()
+    assert refused(cb.post("/rpc/start_learn_session", json={"source": str(a_lesson), "chapter": None,
+                                                              "goal_level": 4}))
+    assert cb.post("/rpc/learn_chapters", json={"project": str(a_project)}).json() == []
+    chat = ca.post("/rpc/start_learn_session", json={"source": str(a_lesson), "chapter": None, "goal_level": 4}).json()
+    rows = ca.post("/rpc/learn_chapters", json={"project": str(a_project)}).json()
+    assert [r["session"]["chat_id"] for r in rows if r["session"]] == [chat]
+    # b can't read, rename, delete or take over a's Learn chat; a can't write its levels from the browser
+    assert cb.get("/chats", params={"id": f"eq.{chat}"}).json() == []
+    assert cb.delete("/chats", params={"id": f"eq.{chat}"}).json() == []
+    assert refused(ca.patch("/chats", params={"id": f"eq.{chat}"}, json={"learn": {"phase": "mastered"}}))
+    assert refused(ca.post("/rpc/start_learn_session", json={"source": str(a_lesson), "uid": str(two["b"])}))
+    assert conn.execute("SELECT learn->>'phase' FROM chats WHERE id = %s", (chat,)).fetchone() == ("diagnostic",)
+
+
 @pytest.mark.parametrize("fn,args", [("hide_source", {"source": str(uuid.uuid4())}),
+                                     ("start_learn_session", {"source": str(uuid.uuid4())}),
+                                     ("learn_chapters", {"project": str(uuid.uuid4())}),
                                      ("restore_starter_sources", {"project": str(uuid.uuid4())}),
                                      ("start_from_template", {"slug": ASD}), ("my_usage", {}),
                                      ("delete_my_account", {})])

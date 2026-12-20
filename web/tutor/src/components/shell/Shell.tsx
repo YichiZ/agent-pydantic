@@ -18,6 +18,7 @@ import { chatPath, matchApp, navigate, PATHS, usePath, type AppRoute } from '@/l
 import { cn } from '@/lib/utils'
 import { Threads, ThreadsDrawer } from '@/pages/Chats'
 import { KnowledgeBase } from '@/pages/KnowledgeBase'
+import { Learn } from '@/pages/Learn'
 import { Plan } from '@/pages/Plan'
 import { Profile } from '@/pages/Profile'
 import { Settings } from '@/pages/Settings'
@@ -137,6 +138,7 @@ const BAR_ICON = cn('grid size-9 shrink-0 place-items-center rounded-lg text-gra
 function Workspace({ sb, userId, email, project, switcher, usage, usageError, refreshUsage, onSignOut, signOutError }: WorkspaceProps) {
   const route = matchApp(usePath()) ?? CHATS
   const onChats = route.page === 'chats'
+  const onLearn = route.page === 'learn'  // no docked chat on Learn (§3.7.1)
   const chat = useChatState(sb, project.id)
   const { select, refresh } = chat
   const dock = useDockPrefs()
@@ -164,7 +166,10 @@ function Workspace({ sb, userId, email, project, switcher, usage, usageError, re
   const covered = sheet && !wide ? true : undefined  // the sheet is modal: the rest is inert behind it
 
   let page: React.ReactNode = null
-  if (route.page === 'kb') page = <KnowledgeBase sb={sb} project={project} usage={usage} refreshUsage={refreshUsage} email={email} />
+  if (route.page === 'learn') {
+    page = <Learn sb={sb} project={project} userId={userId} email={email} usage={usage} chatId={route.chatId}
+      onTurnDone={refreshUsage} />
+  } else if (route.page === 'kb') page = <KnowledgeBase sb={sb} project={project} usage={usage} refreshUsage={refreshUsage} email={email} />
   else if (route.page === 'plan') page = <Plan />
   else if (route.page === 'settings') page = <Settings dock={dock} sb={sb} email={email} onSignOut={onSignOut} />
   else if (route.page === 'profile') {
@@ -184,7 +189,7 @@ function Workspace({ sb, userId, email, project, switcher, usage, usageError, re
             onClick={() => setMenu(true)}><Menu /></button>
           <p className="min-w-0 flex-1 truncate px-1 text-sm font-medium text-ink">
             {onChats ? (chat.active?.title ?? 'New chat') : project.name}</p>
-          {onChats ? <>
+          {onLearn ? null : onChats ? <>
             <button type="button" className={BAR_ICON} aria-label="Threads" aria-expanded={threads}
               onClick={() => setThreads(true)}><PanelLeft /></button>
             <button type="button" className={BAR_ICON} aria-label="New chat" onClick={() => open(null)}><SquarePen /></button>
@@ -198,6 +203,8 @@ function Workspace({ sb, userId, email, project, switcher, usage, usageError, re
           {onChats
             ? <><h1 className="sr-only">Chats</h1><Threads key="threads" sb={sb} chat={chat} onOpen={open} /></>
             : <main key="page" inert={covered} className="min-w-0 flex-1 overflow-y-auto bg-white">{page}</main>}
+          {/* Kept mounted (hidden) on Learn, so the thread and its draft are still there afterwards. */}
+          <div className={onLearn ? 'hidden' : 'contents'}>
           <ChatColumn key="chat" sb={sb} chat={chat} docked={!onChats} sheetOpen={sheet} onCloseSheet={() => setSheet(false)}
             dock={dock} onOpen={open} onExpand={() => { setSheet(false); navigate(chatPath(chat.chatId)) }}>
             <ChatPane sb={sb} projectId={project.id} userId={userId} chatId={chat.chatId} projectName={project.name}
@@ -206,10 +213,11 @@ function Workspace({ sb, userId, email, project, switcher, usage, usageError, re
               onTurnDone={() => { void refresh(); refreshUsage() }}
               onReply={() => { if (pillShown.current) setUnread(true) }} />
           </ChatColumn>
+          </div>
         </div>
       </div>
       {sheet && !wide && <div aria-hidden="true" className="fixed inset-0 z-30 bg-ink/15" onClick={() => setSheet(false)} />}
-      {!onChats && dock.minimized && (
+      {!onChats && !onLearn && dock.minimized && (
         <ChatPill title={chat.active?.title ?? 'New chat'} unread={unread}
           onOpen={() => { setUnread(false); dock.setMinimized(false) }} />
       )}

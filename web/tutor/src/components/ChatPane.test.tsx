@@ -241,7 +241,7 @@ describe('ChatPane new chat', () => {
 
 const user = (ord: number, text: string): Message => ({ ord, role: 'user', text })
 const result = (over: Partial<SendResult> = {}): SendResult =>
-  ({ chatId: 'A', reply: 'r', mode: 'answer', suggestions: [], quizSection: null, ...over })
+  ({ chatId: 'A', reply: 'r', mode: 'answer', suggestions: [], quizSection: null, learn: null, ...over })
 const chips = () => screen.queryByRole('group', { name: 'Suggested follow-ups' })
 const quiz = () => screen.queryByRole('group', { name: 'Quiz actions' })
 const CHIPS: TurnState = { mode: 'answer', suggestions: ['Go deeper', 'Quiz me on this', 'Compare with caching', 'Fourth'] }

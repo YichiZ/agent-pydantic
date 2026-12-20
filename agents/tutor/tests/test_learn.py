@@ -1,0 +1,412 @@
+"""Learn mode's level rules (learn.py): pure functions over the session's saved state, one test per rule of design doc
+§3.7.3 and socratic-prototype-findings.md §6."""
+
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
+from agents.tutor import learn
+
+NAMES = ["Tokens", "Sampling", "Attention", "Caching"]
+OUTLINE = ["LLM › Tokens", "LLM › Sampling", "LLM › Attention", "LLM › Caching"]
+NOW = datetime(2026, 12, 19, 12, tzinfo=timezone.utc)
+
+
+def session(goal: int = 4, names=NAMES) -> dict:
+    s = learn.initial("Ch", goal)
+    s, msg = learn.set_subskills(s, [{"name": n, "sections": [OUTLINE[i % 4]]} for i, n in enumerate(names)],
+                                 OUTLINE, 3000)
+    assert msg.startswith("Saved"), msg
+    return s
+
+
+def turn(s: dict, button: str | None = None) -> dict:
+    return learn.start_turn(s, button, NOW)
+
+
+def check(s, names, result="correct", kind="practice", difficulty=None, new_turn=True) -> tuple[dict, str]:
+    if new_turn:
+        s = turn(s)
+    return learn.record_check(s, names if isinstance(names, list) else [names], result, kind, difficulty)
+
+
+def ok(s, *args, **kw) -> dict:
+    s, msg = check(s, *args, **kw)
+    assert msg.startswith("Recorded"), msg
+    return s
+
+
+def level(s, name) -> int:
+    return learn.levels(s)[name][0]
+
+
+def placed(s, name) -> bool:
+    return learn.levels(s)[name][1]
+
+
+def diagnosed(s=None, grants=(("Tokens", 2), ("Sampling", 1), ("Attention", 3))) -> dict:
+    s = s or session()
+    for name, d in grants:
+        s = ok(s, name, kind="diagnostic", difficulty=d)
+    s, msg = learn.set_phase(s, "learning")
+    assert msg.startswith("Phase"), msg
+    return s
+
+
+def test_initial_state_matches_the_sql_starter():
+    assert learn.initial(None, 4) == {
+        "chapter": None, "goal_level": 4, "phase": "diagnostic", "turn": 0, "subskills": [], "checks": [],
+        "events": [], "question_open": False, "hint_used": False, "mastered_at": None, "review": False,
+        "final_from": None, "last_turn_at": None}
+
+
+# --- set_subskills ---
+
+def test_set_subskills_once_with_4_to_8_for_a_short_chapter_and_up_to_10_for_a_long_one():
+    s = learn.initial("Ch", 4)
+    many = [{"name": f"S{i}", "sections": [OUTLINE[0]]} for i in range(10)]
+    _, msg = learn.set_subskills(s, many[:3], OUTLINE, 3000)
+    assert "4" in msg and not msg.startswith("Saved")
+    _, msg = learn.set_subskills(s, many[:9], OUTLINE, 3000)
+    assert "8" in msg and not msg.startswith("Saved")
+    s2, msg = learn.set_subskills(s, many, OUTLINE, 12000)
+    assert msg.startswith("Saved") and [x["name"] for x in s2["subskills"]] == [f"S{i}" for i in range(10)]
+    _, msg = learn.set_subskills(s2, many[:4], OUTLINE, 12000)
+    assert "already" in msg
+    assert s["subskills"] == []  # the input is never changed
+
+
+def test_set_subskills_refuses_unknown_sections_and_duplicate_names():
+    s = learn.initial("Ch", 4)
+    four = [{"name": f"S{i}", "sections": [OUTLINE[i]]} for i in range(4)]
+    _, msg = learn.set_subskills(s, [*four[:3], {"name": "X", "sections": ["Elsewhere › Y"]}], OUTLINE, 3000)
+    assert "Elsewhere › Y" in msg and not msg.startswith("Saved")
+    _, msg = learn.set_subskills(s, [*four[:3], {"name": "s0", "sections": [OUTLINE[0]]}], OUTLINE, 3000)
+    assert "twice" in msg
+
+
+# --- record_check validation ---
+
+def test_record_check_needs_known_subskills_one_or_two_of_them():
+    s = session()
+    _, msg = check(s, "Map", kind="diagnostic", difficulty=1)
+    assert "Map" in msg and not msg.startswith("Recorded")
+    _, msg = check(s, ["Tokens", "Sampling", "Attention"], kind="diagnostic", difficulty=1)
+    assert "1 or 2" in msg
+    _, msg = check(s, [], kind="diagnostic", difficulty=1)
+    assert "1 or 2" in msg
+
+
+def test_record_check_before_subskills_is_refused():
+    _, msg = check(learn.initial("Ch", 4), "Tokens", kind="diagnostic", difficulty=1)
+    assert "set_subskills" in msg
+
+
+def test_diagnostic_checks_need_a_difficulty_and_only_happen_in_the_diagnostic():
+    s = session()
+    _, msg = check(s, "Tokens", kind="diagnostic")
+    assert "difficulty" in msg
+    _, msg = check(s, "Tokens", kind="practice")
+    assert "diagnostic" in msg and not msg.startswith("Recorded")
+    s = diagnosed()
+    _, msg = check(s, "Tokens", kind="diagnostic", difficulty=1)
+    assert not msg.startswith("Recorded")
+
+
+# --- levels ---
+
+def test_the_diagnostic_places_at_the_difficulty_of_a_correct_answer_and_never_above_3():
+    s = session()
+    s = ok(s, "Tokens", kind="diagnostic", difficulty=3)
+    s = ok(s, "Sampling", "wrong", kind="diagnostic", difficulty=1)
+    s = ok(s, "Attention", "partial", kind="diagnostic", difficulty=2)
+    _, msg = check(s, "Caching", kind="diagnostic", difficulty=4)
+    assert "difficulty" in msg
+    assert [level(s, n) for n in NAMES] == [3, 0, 0, 0]
+
+
+def test_subskills_without_a_check_are_not_placed():
+    s = diagnosed()
+    assert placed(s, "Tokens") and not placed(s, "Caching") and level(s, "Caching") == 0
+    s = ok(s, "Caching", "wrong")
+    assert placed(s, "Caching")
+
+
+def test_each_qualifying_check_raises_by_one_up_to_3():
+    s = diagnosed()  # Sampling 1
+    s = ok(s, "Sampling")
+    assert level(s, "Sampling") == 2
+    s = ok(s, "Tokens")  # between, so nothing below is the scaffolding case
+    s = ok(s, "Sampling")
+    s = ok(s, "Tokens")
+    s = ok(s, "Sampling")
+    assert level(s, "Sampling") == 3
+
+
+def test_partial_and_wrong_answers_do_not_count():
+    s = diagnosed()
+    s = ok(s, "Sampling", "partial")
+    s = ok(s, "Sampling", "wrong")
+    assert level(s, "Sampling") == 1
+
+
+def test_a_correct_answer_within_3_turns_of_a_wrong_one_on_it_does_not_qualify():
+    s = diagnosed()
+    s = ok(s, "Sampling", "wrong")
+    s = ok(s, "Sampling")  # the narrowed follow-up: scaffolded
+    assert level(s, "Sampling") == 1
+    s = ok(s, "Tokens")
+    s = ok(s, "Tokens")
+    s = ok(s, "Sampling")  # 4 turns after the wrong one
+    assert level(s, "Sampling") == 2
+
+
+def test_a_correct_answer_after_a_hint_or_just_tell_me_does_not_qualify():
+    for button in ("hint", "just_tell_me"):
+        s = diagnosed()
+        s = turn(s, button)
+        s = ok(s, "Sampling")
+        assert level(s, "Sampling") == 1, button
+        s = ok(s, "Sampling")  # the next fresh question counts
+        assert level(s, "Sampling") == 2, button
+
+
+def test_4_needs_two_qualifying_checks_at_3_spaced_3_turns_apart_with_another_subskill_between():
+    s = diagnosed()  # Attention 3
+    s = ok(s, "Attention")
+    s = ok(s, "Attention")  # immediate re-ask: no
+    assert level(s, "Attention") == 3
+    s = ok(s, "Tokens")
+    s = ok(s, "Tokens")
+    s = ok(s, "Attention")  # 3 turns after the second, a check on Tokens between
+    assert level(s, "Attention") == 4
+
+
+def test_spacing_without_another_subskill_between_does_not_count():
+    s = diagnosed()
+    s = ok(s, "Attention")
+    s = turn(turn(s))  # two learner turns with no check (say, questions back to the tutor)
+    s = ok(s, "Attention")
+    assert level(s, "Attention") == 3
+
+
+def test_5_also_needs_an_edge_case_and_an_explanation_in_own_words():
+    s = diagnosed(session(goal=5))
+    for kind in ("practice", "practice"):  # 3 -> 4
+        s = ok(s, "Attention", kind=kind)
+        s = ok(s, "Tokens")
+        s = ok(s, "Tokens")
+    assert level(s, "Attention") == 4
+    s = ok(s, "Attention")
+    s = ok(s, "Tokens")
+    s = ok(s, "Tokens")
+    s = ok(s, "Attention")  # two spaced practice checks at 4: not enough
+    assert level(s, "Attention") == 4
+    s = ok(s, "Tokens")
+    s = ok(s, "Tokens")
+    s = ok(s, "Attention", kind="edge")
+    assert level(s, "Attention") == 4
+    s = ok(s, "Tokens")
+    s = ok(s, "Tokens")
+    s = ok(s, "Attention", kind="teach_back")
+    assert level(s, "Attention") == 5
+
+
+def test_a_failed_review_lowers_the_level_by_one():
+    s = diagnosed()
+    s = ok(s, "Tokens", "wrong", kind="review")
+    assert level(s, "Tokens") == 1
+    s = ok(s, "Sampling", "wrong", kind="review")
+    s = ok(s, "Sampling", "wrong", kind="review")
+    assert level(s, "Sampling") == 0
+
+
+def test_one_answer_counts_for_both_subskills_it_names():
+    s = diagnosed()
+    s = ok(s, ["Tokens", "Sampling"])
+    assert (level(s, "Tokens"), level(s, "Sampling")) == (3, 2)
+
+
+def test_levels_never_come_from_the_model():
+    s = diagnosed()
+    s = {**s, "subskills": [{**x, "level": 5} for x in s["subskills"]]}  # a stale or forged saved level
+    assert level(s, "Tokens") == 2
+
+
+# --- phases ---
+
+def test_learning_needs_3_diagnostic_checks():
+    s = session()
+    s = ok(s, "Tokens", kind="diagnostic", difficulty=1)
+    s = ok(s, "Sampling", kind="diagnostic", difficulty=1)
+    _, msg = learn.set_phase(s, "learning")
+    assert "3" in msg and not msg.startswith("Phase")
+    s = ok(s, "Attention", kind="diagnostic", difficulty=1)
+    s, msg = learn.set_phase(s, "learning")
+    assert s["phase"] == "learning"
+    _, msg = learn.set_phase(s, "diagnostic")
+    assert not msg.startswith("Phase")
+
+
+def at_goal(goal=4) -> dict:
+    """Every subskill raised to 4 through spaced qualifying checks."""
+    s = diagnosed(session(goal), tuple((n, 3) for n in NAMES))
+    for _ in range(2):
+        for n in NAMES:
+            s = ok(s, n)
+    assert all(level(s, n) == 4 for n in NAMES)
+    return s
+
+
+def test_final_needs_every_subskill_at_the_goal_and_the_refusal_names_the_ones_below():
+    s = diagnosed()
+    _, msg = learn.set_phase(s, "final")
+    assert not msg.startswith("Phase") and "Caching" in msg and "Tokens" in msg
+    s, msg = learn.set_phase(at_goal(), "final")
+    assert s["phase"] == "final", msg
+
+
+def final_passed(s) -> dict:
+    for n in NAMES:
+        s = ok(s, n, kind="review")
+    return ok(s, [], kind="teach_back")
+
+
+def test_mastered_needs_a_correct_check_per_subskill_after_final_and_a_teach_back_among_the_last_2():
+    s, _ = learn.set_phase(at_goal(), "final")
+    _, msg = learn.set_phase(s, "mastered")
+    assert not msg.startswith("Phase")
+    s2 = final_passed(s)
+    s3, msg = learn.set_phase(s2, "mastered")
+    assert s3["phase"] == "mastered" and s3["mastered_at"]
+    # a teach-back that isn't among the last 2 checks doesn't do
+    s4 = ok(ok(s2, "Tokens"), "Sampling")
+    _, msg = learn.set_phase(s4, "mastered")
+    assert "teach" in msg
+    # a partial answer in the final check isn't a pass
+    s5 = s
+    for n in NAMES:
+        s5 = ok(s5, n, "partial" if n == "Tokens" else "correct")
+    s5 = ok(s5, [], kind="teach_back")
+    assert "Tokens" in learn.set_phase(s5, "mastered")[1]
+
+
+def test_a_failed_review_in_the_final_check_goes_back_to_learning():
+    s, _ = learn.set_phase(at_goal(), "final")
+    s, msg = check(s, "Tokens", "wrong", kind="review")
+    assert s["phase"] == "learning" and "Tokens" in msg
+
+
+def test_a_failed_teach_back_does_not_master():
+    s, _ = learn.set_phase(at_goal(), "final")
+    for n in NAMES:
+        s = ok(s, n, kind="review")
+    s = ok(s, [], "wrong", kind="teach_back")
+    assert not learn.set_phase(s, "mastered")[1].startswith("Phase")
+
+
+# --- turns and buttons ---
+
+def mastered() -> dict:
+    s, _ = learn.set_phase(final_passed(learn.set_phase(at_goal(), "final")[0]), "mastered")
+    return s
+
+
+def test_after_mastered_plain_turns_and_buttons_are_refused_until_review():
+    s = mastered()
+    assert learn.refusal(s, None) == learn.MASTERED
+    assert learn.refusal(s, "harder") == learn.MASTERED
+    assert learn.refusal(s, "review") is None and learn.refusal(s, "start_over") is None
+    s = turn(s, "review")
+    assert s["review"] and learn.refusal(s, None) is None
+    s = ok(s, "Tokens", kind="review")
+    s, msg = learn.set_phase(s, "mastered")
+    assert not s["review"] and learn.refusal(s, None) == learn.MASTERED, msg
+
+
+def test_review_of_an_unmastered_chapter_is_refused():
+    assert learn.refusal(diagnosed(), "review") == learn.NOT_MASTERED
+
+
+def test_a_failed_review_after_mastery_reopens_learning():
+    s = turn(mastered(), "review")
+    s, _ = check(s, "Tokens", "wrong", kind="review")
+    assert s["phase"] == "learning" and not s["review"] and learn.refusal(s, None) is None
+
+
+def test_idk_and_hint_only_while_a_question_is_open_and_hint_once():
+    s = diagnosed()
+    assert learn.refusal(s, "idk") == learn.NO_QUESTION
+    s = learn.end_turn(s, "Why does sampling vary?", None)
+    assert learn.refusal(s, "idk") is None and learn.refusal(s, "hint") is None
+    s = learn.end_turn(turn(s, "hint"), "Think about the sampler. What picks the token?", "hint")
+    assert s["question_open"] and learn.refusal(s, "hint") == learn.HINT_USED
+    s = learn.end_turn(turn(s), "Right. Next: what does the KV cache store?", None)
+    assert learn.refusal(s, "hint") is None  # a new question
+    s = learn.end_turn(turn(s), "Mastered. Your weakest area was caching.", None)
+    assert learn.refusal(s, "idk") == learn.NO_QUESTION
+    assert learn.refusal(s, "end_quiz") == learn.QUIZ_ONLY
+
+
+def test_question_open_reads_the_reply_end():
+    assert learn.asks_question("What is a token?**")
+    assert learn.asks_question('He asks "why?"')
+    assert not learn.asks_question("Tokens are pieces of text. Why? Because.")
+
+
+def test_start_turn_counts_turns_and_logs_help():
+    s = turn(turn(diagnosed(), "hint"), "just_tell_me")
+    assert [e["kind"] for e in s["events"]] == ["hint", "just_tell_me"]
+    assert s["last_turn_at"] == NOW.isoformat()
+
+
+def test_restart_keeps_chapter_and_goal_only():
+    assert learn.restart(diagnosed(session(goal=5))) == learn.initial("Ch", 5)
+
+
+def test_view_is_what_the_browser_draws():
+    s = learn.end_turn(diagnosed(), "What is a token?", None)
+    v = learn.view(s, has_messages=True)
+    assert v["phase"] == "learning" and v["goal_level"] == 4 and v["diagnostic_checks"] == 3
+    assert v["subskills"][0] == {"name": "Tokens", "level": 2, "placed": True}
+    assert v["subskills"][3] == {"name": "Caching", "level": 0, "placed": False}
+    assert v["next_action"] == "answer" and v["question_open"] and not v["hint_used"]
+    assert learn.view(learn.initial(None, 4), has_messages=False)["next_action"] == "start"
+    assert learn.view(mastered(), has_messages=True)["next_action"] == "review"
+
+
+def test_saved_subskills_carry_the_computed_levels():
+    s = diagnosed()
+    assert [(x["name"], x["level"], x["placed"]) for x in s["subskills"]][:2] == [("Tokens", 2, True),
+                                                                                ("Sampling", 1, True)]
+
+
+def test_resume_note_after_a_day_names_the_subskills_at_4_or_more():
+    s = {**at_goal(), "last_turn_at": (NOW - timedelta(days=2)).isoformat()}
+    note = learn.resume_note(s, NOW)
+    assert note and all(n in note for n in NAMES)
+    assert learn.resume_note({**s, "last_turn_at": (NOW - timedelta(hours=3)).isoformat()}, NOW) is None
+    assert learn.resume_note({**diagnosed(), "last_turn_at": (NOW - timedelta(days=2)).isoformat()}, NOW) is None
+
+
+@pytest.mark.parametrize("phase", ["mastered", "final", "learning"])
+def test_unknown_phase_moves_are_refused_with_a_reason(phase):
+    _, msg = learn.set_phase(session(), phase)
+    assert msg and not msg.startswith("Phase")
+
+
+def test_after_a_failed_teach_back_the_final_answers_already_given_still_count():
+    s, _ = learn.set_phase(at_goal(), "final")
+    for n in NAMES:
+        s = ok(s, n, kind="review")
+    s = ok(s, [], "partial", kind="teach_back")
+    s, _ = learn.set_phase(s, "learning")
+    s, msg = learn.set_phase(s, "final")
+    s = ok(s, [], kind="teach_back")
+    assert learn.set_phase(s, "mastered")[0]["phase"] == "mastered", msg
+
+
+def test_a_counted_answer_at_3_says_when_the_level_can_rise():
+    s = diagnosed()  # Attention 3
+    _, msg = check(s, "Attention")
+    assert "at least 3 turns later" in msg

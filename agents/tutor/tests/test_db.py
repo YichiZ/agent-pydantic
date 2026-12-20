@@ -190,9 +190,11 @@ def test_search_matches_the_python_fusion_it_started_as(conn):
 
 
 FUNCTIONS = ("catalog", "search_candidates", "mastery", "quiz_material", "section_ref", "record_attempt", "claim_chat",
-             "release_chat", "append_history", "begin_turn", "finish_turn")
+             "release_chat", "append_history", "begin_turn", "finish_turn",
+             "learn_context", "save_learn_turn", "restart_learn")  # the last three: Learn (step 4)
 BROWSER_FUNCTIONS = ("delete_my_account", "ensure_starter_projects", "hide_source", "my_usage",
-                     "restore_starter_sources", "start_from_template")  # take the user from the JWT
+                     "restore_starter_sources", "start_from_template",
+                     "learn_chapters", "start_learn_session")  # take the user from the JWT; the last two: Learn
 INTERNAL_FUNCTIONS = ("allowance", "allowed_templates", "capacity_paused", "copy_template", "limit_value",
                       "touch_activity", "use_allowance",  # called only by the functions above
                       "capacity_usage", "cleanup_accounts", "cleanup_files", "fail_stuck_sources")  # tutor-cleanup
@@ -517,12 +519,14 @@ def test_migrate_drops_functions_made_by_hand(conn):
 
 
 def test_no_parameter_shares_a_name_with_a_column(conn):
-    # in a SQL function a column silently wins over a parameter of the same name; record_attempt qualifies its three
+    # in a SQL function a column silently wins over a parameter of the same name; record_attempt qualifies its three,
+    # start_learn_session (plpgsql) copies `chapter` into a variable first
     shared = conn.execute(
         "SELECT p.proname, a FROM pg_proc p, unnest(p.proargnames[1:p.pronargs]) a "  # inputs only, not RETURNS TABLE
         "WHERE p.pronamespace = 'tutor'::regnamespace AND a IN "
         "(SELECT column_name FROM information_schema.columns WHERE table_schema = 'tutor') ORDER BY 1, 2").fetchall()
-    assert shared == [("record_attempt", "feedback"), ("record_attempt", "question"), ("record_attempt", "score")]
+    assert shared == [("record_attempt", "feedback"), ("record_attempt", "question"), ("record_attempt", "score"),
+                      ("start_learn_session", "chapter")]
 
 
 def test_functions_pin_pg_temp_last(conn):

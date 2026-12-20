@@ -44,6 +44,13 @@ type Props = {
   email?: string
   /** A reply arrived (not a failure): the minimized docked chat shows a dot. */
   onReply?: () => void
+  /** Learn (§3.7): the buttons under the latest reply, in place of chips and quiz buttons. */
+  actions?: (send: (out: Outgoing) => void) => ReactNode
+  /** Learn: shown in place of the input when set (the mastered note). */
+  instead?: (send: (out: Outgoing) => void) => ReactNode
+  /** Learn: above the input (the one-line skill map on phones). */
+  aboveInput?: ReactNode
+  placeholder?: string
 }
 
 // Markdown without raw HTML (react-markdown escapes it by default) and without images, which would fetch a URL the
@@ -101,6 +108,7 @@ const without = <T,>(rec: Record<string, T>, key: string) =>
 
 export function ChatPane({
   sb, projectId, userId, chatId, onChatCreated, onTurnDone, projectName, projectPrompts, allowance, email = '', onReply,
+  actions, instead, aboveInput, placeholder,
 }: Props) {
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const [drafts, setDrafts] = useState<Record<string, string>>({})
@@ -224,6 +232,8 @@ export function ChatPane({
     setPendings((p) => without(p, sentKey))
   }
 
+  const sendOut = (out: Outgoing) => void sendTurn(out)
+
   function onKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
     if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault()
@@ -251,7 +261,8 @@ export function ChatPane({
               ))}
               {latestReply !== null && !sending && (
                 <MessageScrollerItem messageId="turn-actions">
-                  <TurnActions state={used && !quizOpen ? {} : turnState} onSend={(out) => void sendTurn(out)} />
+                  {actions ? actions(sendOut)
+                    : <TurnActions state={used && !quizOpen ? {} : turnState} onSend={sendOut} />}
                 </MessageScrollerItem>
               )}
               {failedText !== undefined && (
@@ -274,12 +285,13 @@ export function ChatPane({
         </MessageScroller>
       </MessageScrollerProvider>
 
-      {used ? <LimitReached hit={used} email={email} quiz={quizOpen} /> : <form onSubmit={send} className="mx-auto w-full max-w-3xl p-4 pt-0">
+      {aboveInput}
+      {instead?.(sendOut) || (used ? <LimitReached hit={used} email={email} quiz={quizOpen} /> : <form onSubmit={send} className="mx-auto w-full max-w-3xl p-4 pt-0">
         {/* Never disabled while sending (that would drop focus): only the submit is blocked. */}
         <div className={cn('flex items-end gap-2 rounded-2xl border border-input bg-white py-1.5 pr-1.5 pl-2',
           'shadow-[0_1px_2px_rgb(24_34_43/0.05),0_6px_20px_-12px_rgb(24_34_43/0.18)] transition-[border-color,box-shadow]',
           'focus-within:border-pine/50 focus-within:ring-3 focus-within:ring-pine/12')}>
-          <InputGroupTextarea ref={box} aria-label="Message" placeholder={quizOpen ? 'Type your answer…' : 'Ask the tutor…'} value={text} rows={1}
+          <InputGroupTextarea ref={box} aria-label="Message" placeholder={placeholder ?? (quizOpen ? 'Type your answer…' : 'Ask the tutor…')} value={text} rows={1}
             onChange={(e) => setDraft(key, e.target.value)} onKeyDown={onKeyDown}
             className="min-h-9 max-h-48 py-1.5 text-[15px] leading-6 md:text-[15px]" />
           <Button type="submit" size="icon-sm" aria-label="Send" className="mb-px rounded-full"
@@ -292,7 +304,7 @@ export function ChatPane({
         {tooLong && <p role="alert" className="mt-2 text-sm text-destructive">
           Messages are limited to {TEXT_MAX} characters (this one has {text.length}).</p>}
         {!tooLong && error && <p role="alert" className="mt-2 text-sm text-destructive">{error}</p>}
-      </form>}
+      </form>)}
     </div>
   )
 }

@@ -51,7 +51,7 @@ export const HINT_REPLY = 'Hint: think about how many places a single write has 
 export const END_QUIZ_REPLY = 'Quiz ended. Ask anything, or start another quiz.'
 
 type TurnState = { mode?: string; suggestions?: string[]; quiz_section?: string | null; hint_used?: boolean }
-type Chat = { id: string; project_id: string; title: string; updated_at: string; turn_state: TurnState }
+type Chat = { id: string; project_id: string; title: string; updated_at: string; turn_state: TurnState; kind?: string }
 type Project = typeof PROJECT | typeof STARTER_PROJECT
 type Msg = { chat_id: string; ord: number; role: 'user' | 'assistant'; text: string }
 type FnReply = { status: number; json: unknown }
@@ -73,6 +73,8 @@ export type Options = {
   /** Step 7: `delete_my_account` fails with this message. */
   deleteAccountError?: string
   uploads?: UploadOptions
+  /** Learn sessions that already exist (see the Learn block). */
+  learnSessions?: LearnPreset[]
 }
 
 const BUTTON_TEXT: Record<string, string> = { idk: "I don't know.", hint: 'Give me a hint.', end_quiz: 'End quiz.' }
@@ -361,6 +363,7 @@ export async function fakeSupabase(page: Page, opts: Options = {}) {
     bodies: [] as Record<string, unknown>[], messagesUsed: opts.messagesUsed ?? 0,
     deleteRequests: 0,  // step 7
   }
+  const learn = fakeLearn({ chats, messages, sources, now, store, presets: opts.learnSessions ?? [] })
   const usage = () => ({
     plan: 'free', messages: { used: store.messagesUsed, max: 100, resets_on: '2027-01-01' },
     projects: { used: uploads.st.projectsUsed, max: 2, resets_on: '2027-01-01' },
@@ -381,6 +384,8 @@ export async function fakeSupabase(page: Page, opts: Options = {}) {
     if (await links.route(url, method, reqBody, send, !!req.headers().accept?.includes('vnd.pgrst.object'))) return  // step 6
     if (await uploads.route(route, url, method, send)) return
     const body = req.postData() ? req.postDataJSON() : {}
+    const learned = learn(method, url, body)
+    if (learned) return send(learned.status, learned.json)
 
     switch (`${method} ${url.pathname}`) {
       case 'POST /auth/v1/token':
@@ -446,6 +451,7 @@ export async function fakeSupabase(page: Page, opts: Options = {}) {
           return chat ? send(200, { turn_state: chat.turn_state }) : send(406, { message: 'no rows' })
         }
         return send(200, chats.filter((c) => c.project_id === eq(url, 'project_id'))
+          .filter((c) => !eq(url, 'kind') || (c.kind ?? 'chat') === eq(url, 'kind'))
           .toSorted((a, b) => b.updated_at.localeCompare(a.updated_at)))
       case 'POST /rest/v1/chats': {
         const chat = { id: `chat-${chats.length + 1}`, project_id: body.project_id, title: body.title, updated_at: now(), turn_state: {} }
@@ -497,6 +503,201 @@ export async function fakeSupabase(page: Page, opts: Options = {}) {
   })
   return store
 }
+
+// --- Learn (step 4) ---
+// Learn sessions (learn-api contract): `learn_chapters`, `start_learn_session`, a Learn chat's row with `learn`, and
+// its turns. Learn chats live in the same chats/messages store as plain chats, with kind 'learn'.
+type LearnPhase = 'diagnostic' | 'learning' | 'final' | 'mastered'
+/** A session that exists before the test starts, on a lesson of PROJECT. */
+export type LearnPreset = { lesson: string; phase: LearnPhase; levels: number[]; goal?: 4 | 5; messages?: [Msg['role'], string][] }
+type LearnState = {
+  chapter: string | null; goal_level: 4 | 5; phase: LearnPhase; turn: number
+  subskills: { name: string; sections: string[]; level: number; placed: boolean }[]
+  checks: { subskills: string[]; result: string; kind: string }[]; events: unknown[]
+  question_open: boolean; hint_used: boolean; mastered_at: string | null; review: boolean
+}
+type LearnChat = Chat & { kind: 'learn'; learn: LearnState; learn_source_id: string }
+
+export const LEARN_SUBSKILLS = ['Tokens and context', 'Sampling', 'Prompting', 'Context limits']
+export const LEARN_DIAGNOSTIC = [
+  'What is a token, roughly, and why does it matter for cost?',
+  'You set temperature to 0 and still get two different answers to the same prompt. What could explain that?',
+  'Why might adding more examples to a prompt make the answer worse?',
+]
+export const LEARN_QUESTION = 'A long chat starts forgetting its first instructions. What is happening, and what would you change?'
+export const LEARN_HINT = 'Hint: count what is in the window by the fortieth turn.'
+export const LEARN_TOLD = 'The window is full, so the oldest turns are cut. Now: how would you keep the instructions in?'
+export const LEARN_PDF = { name: 'My notes.pdf', chapters: ['1. Caching', '2. Queues'] }
+const LEARN_BUTTON_TEXT: Record<string, string> = {
+  idk: "I don't know.", hint: 'Give me a hint.', just_tell_me: 'Just tell me.', harder: 'Make it harder.',
+  easier: 'Make it easier.', review: 'Review this chapter.',
+}
+const COUNTED = ['just_tell_me', 'harder', 'easier', 'review']
+const DIAGNOSTIC_LEVELS = [2, 1, 3]
+
+function learnState(chapter: string | null, goal: 4 | 5): LearnState {
+  return {
+    chapter, goal_level: goal, phase: 'diagnostic', turn: 0,
+    subskills: LEARN_SUBSKILLS.map((name) => ({ name, sections: [name], level: 0, placed: false })),
+    checks: [], events: [], question_open: false, hint_used: false, mastered_at: null, review: false,
+  }
+}
+
+function learnView(s: LearnState, hasMessages: boolean) {
+  const next = !hasMessages ? 'start' : s.phase === 'mastered' && !s.review ? 'review' : s.question_open ? 'answer' : null
+  return {
+    phase: s.phase, goal_level: s.goal_level, subskills: s.subskills.map(({ name, level, placed }) => ({ name, level, placed })),
+    diagnostic_checks: s.checks.filter((c) => c.kind === 'diagnostic').length,
+    question_open: s.question_open, hint_used: s.hint_used, next_action: next,
+  }
+}
+
+/** One Learn turn on `s` (mutated): the reply, or a 409 line. */
+function learnTurn(s: LearnState, body: { text?: string; button?: string }): string | { reply: string } {
+  const b = body.button
+  if (b === 'start_over') {
+    Object.assign(s, learnState(s.chapter, s.goal_level))
+    return { reply: '' }
+  }
+  if (b === 'review') {
+    if (s.phase !== 'mastered') return 'that button is only for Learn sessions'
+    Object.assign(s, { review: true, question_open: true, hint_used: false })
+    return { reply: LEARN_QUESTION }
+  }
+  if (s.phase === 'mastered' && !s.review) return 'this chapter is mastered; press Review to practise it again'
+  if ((b === 'idk' || b === 'hint') && !s.question_open) return 'no Learn question is open'
+  s.turn++
+  if (b === 'hint') {
+    if (s.hint_used) return 'hint already used for this question'
+    s.hint_used = true
+    return { reply: LEARN_HINT }
+  }
+  s.hint_used = false
+  s.question_open = true
+  if (b === 'just_tell_me') return { reply: LEARN_TOLD }
+  if (b === 'harder' || b === 'easier') return { reply: `${b === 'harder' ? 'Harder' : 'Easier'}: ${LEARN_QUESTION}` }
+  const diag = s.checks.filter((c) => c.kind === 'diagnostic').length
+  if (s.phase === 'diagnostic') {
+    if (s.turn === 1) return { reply: LEARN_DIAGNOSTIC[0] }  // "Let's begin."
+    const skill = s.subskills[diag]
+    Object.assign(skill, { placed: true, level: b === 'idk' ? 0 : DIAGNOSTIC_LEVELS[diag] })
+    s.checks.push({ subskills: [skill.name], result: b === 'idk' ? 'fail' : 'pass', kind: 'diagnostic' })
+    if (diag + 1 < LEARN_DIAGNOSTIC.length) return { reply: LEARN_DIAGNOSTIC[diag + 1] }
+    s.phase = 'learning'
+    s.subskills.forEach((x) => { x.placed = true })
+    return { reply: `Here is your starting map. Let's begin with the weakest part. ${LEARN_QUESTION}` }
+  }
+  // Learning: a typed answer raises the first subskill below the goal; all at the goal → mastered.
+  const low = s.subskills.find((x) => x.level < s.goal_level)
+  if (low && b !== 'idk') {
+    low.level++
+    s.checks.push({ subskills: [low.name], result: 'pass', kind: 'learn' })
+  }
+  if (s.subskills.every((x) => x.level >= s.goal_level)) {
+    Object.assign(s, { phase: 'mastered', question_open: false, mastered_at: 'now', review: false })
+    return { reply: 'Mastered. Your weakest area was Sampling; review it next week.' }
+  }
+  return { reply: LEARN_QUESTION }
+}
+
+type LearnCtx = {
+  chats: Chat[]; messages: Msg[]; sources: Source[]; now: () => string
+  store: { messagesUsed: number; bodies: Record<string, unknown>[] }; presets: LearnPreset[]
+}
+
+/** The Learn routes; null for anything else (the main switch answers it). */
+function fakeLearn({ chats, messages, sources, now, store, presets }: LearnCtx) {
+  const learnChats = () => chats.filter((c): c is LearnChat => c.kind === 'learn')
+  const has = (id: string) => messages.some((m) => m.chat_id === id)
+  const pdfId = (projectId: string) => `${projectId}-pdf-notes`
+
+  function create(projectId: string, sourceId: string, title: string, chapter: string | null, goal: 4 | 5): LearnChat {
+    const chat: LearnChat = {
+      id: `learn-${chats.length + 1}`, project_id: projectId, title, updated_at: now(), turn_state: {}, kind: 'learn',
+      learn: learnState(chapter, goal), learn_source_id: sourceId,
+    }
+    chats.push(chat)
+    return chat
+  }
+  for (const p of presets) {
+    const i = LESSONS.indexOf(p.lesson)
+    const chat = create(PROJECT.id, `${PROJECT.id}-src-${i + 1}`, p.lesson, null, p.goal ?? 4)
+    chat.learn.subskills.forEach((x, j) => Object.assign(x, { level: p.levels[j] ?? 0, placed: true }))
+    Object.assign(chat.learn, {
+      phase: p.phase, question_open: p.phase !== 'mastered', mastered_at: p.phase === 'mastered' ? now() : null,
+      checks: LEARN_DIAGNOSTIC.map((_, j) => ({ subskills: [LEARN_SUBSKILLS[j]], result: 'pass', kind: 'diagnostic' })),
+    })
+    p.messages?.forEach(([role, text], ord) => messages.push({ chat_id: chat.id, ord, role, text }))
+  }
+
+  function session(sourceId: string, chapter: string | null) {
+    const c = learnChats().find((x) => x.learn_source_id === sourceId && x.learn.chapter === chapter)
+    if (!c) return null
+    const { phase, goal_level, subskills } = learnView(c.learn, true)
+    return { chat_id: c.id, phase, goal_level, subskills, updated_at: c.updated_at }
+  }
+
+  function chapters(projectId: string) {
+    const lessons = sources.filter((x) => x.project_id === projectId && !x.hidden_at && x.status === 'ready')
+      .toSorted((a, b) => a.meta.sort_order - b.meta.sort_order)
+      .map((x) => ({
+        source_id: x.id, source: x.name, kind: x.kind, collection: x.meta.collection, sort_order: x.meta.sort_order,
+        chapter: null, words: 1800, session: session(x.id, null),
+      }))
+    const pdf = LEARN_PDF.chapters.map((chapter) => ({
+      source_id: pdfId(projectId), source: LEARN_PDF.name, kind: 'pdf', collection: null, sort_order: null, chapter,
+      words: 4200, session: session(pdfId(projectId), chapter),
+    }))
+    return [...lessons, ...pdf]
+  }
+
+  return (method: string, url: URL, body: Record<string, any>): FnReply | null => {
+    const route = `${method} ${url.pathname}`
+    if (route === 'POST /rest/v1/rpc/learn_chapters') return { status: 200, json: chapters(body.project) }
+    if (route === 'POST /rest/v1/rpc/start_learn_session') {
+      const have = session(body.source, body.chapter ?? null)
+      if (have) return { status: 200, json: have.chat_id }
+      const src = sources.find((x) => x.id === body.source)
+      const projectId = src?.project_id ?? String(body.source).replace(/-pdf-notes$/, '')
+      if (!src && body.source !== pdfId(projectId)) return { status: 403, json: { message: 'not allowed' } }
+      return { status: 200, json: create(projectId, body.source, body.chapter ?? src!.name, body.chapter ?? null, body.goal_level).id }
+    }
+    if (route === 'GET /rest/v1/chats' && url.searchParams.get('select')?.includes('learn')) {
+      const c = chats.find((x) => x.id === eq(url, 'id')) as LearnChat | undefined
+      if (!c) return { status: 406, json: { message: 'no rows' } }
+      return { status: 200, json: {
+        id: c.id, title: c.title, kind: c.kind ?? 'chat', learn: c.learn ?? null, turn_state: c.turn_state,
+        learn_source_id: c.learn_source_id ?? null,
+      } }
+    }
+    if (route !== 'POST /functions/v1/tutor-turn') return null
+    const chat = learnChats().find((c) => c.id === body.chat_id)
+    if (!chat) {
+      return body.button && !['idk', 'hint', 'end_quiz'].includes(body.button)
+        ? { status: 409, json: { error: 'that button is only for Learn sessions' } } : null
+    }
+    const counted = !body.button || COUNTED.includes(body.button)
+    if (counted && store.messagesUsed >= 100) {
+      return { status: 429, json: { error: 'limit', limit: 'messages', used: store.messagesUsed, max: 100, resets_on: '2027-01-01' } }
+    }
+    store.bodies.push(body)
+    const out = learnTurn(chat.learn, body)
+    if (typeof out === 'string') return { status: 409, json: { error: out } }
+    if (body.button === 'start_over') {
+      for (let j = messages.length - 1; j >= 0; j--) if (messages[j].chat_id === chat.id) messages.splice(j, 1)
+    } else {
+      const ord = messages.filter((m) => m.chat_id === chat.id).length
+      messages.push({ chat_id: chat.id, ord, role: 'user', text: body.button ? LEARN_BUTTON_TEXT[body.button] : body.text },
+        { chat_id: chat.id, ord: ord + 1, role: 'assistant', text: out.reply })
+    }
+    chat.updated_at = now()
+    if (counted) store.messagesUsed++
+    return { status: 200, json: {
+      reply: out.reply, chat_id: chat.id, mode: 'learn', suggestions: [], quiz_section: null, learn: learnView(chat.learn, has(chat.id)),
+    } }
+  }
+}
+// --- end Learn ---
 
 /** Signs in through the real login form and waits for the dashboard. */
 export async function logIn(page: Page) {

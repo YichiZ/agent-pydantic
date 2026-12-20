@@ -39,9 +39,10 @@ export async function listProjects(sb: SupabaseClient): Promise<Project[]> {
   return must(await tutor(sb).from('projects').select('id, name, template_id, starter_prompts, created_at').order('name', { ascending: true }))
 }
 
+/** The Chats thread list: plain chats only (Learn sessions are listed on Learn). */
 export async function listChats(sb: SupabaseClient, projectId: string): Promise<Chat[]> {
   return must(await tutor(sb).from('chats').select('id, title, updated_at')
-    .eq('project_id', projectId).order('updated_at', { ascending: false }))
+    .eq('project_id', projectId).eq('kind', 'chat').order('updated_at', { ascending: false }))
 }
 
 export async function createChat(sb: SupabaseClient, projectId: string, userId: string, title: string): Promise<Chat> {
