@@ -5,7 +5,7 @@ import { cn } from '@/lib/utils'
 import { Container } from './ui'
 import { FOCUS } from './styles'
 
-const ANCHORS = [['#how-it-works', 'How it works'], ['#why-quizzes', 'Why quizzes'], ['#faq', 'FAQ']] as const
+const ANCHORS = [['#how-it-works', 'How it works'], ['#learn', 'Learn'], ['#free-plan', 'Free plan'], ['#faq', 'FAQ']] as const
 
 /** Thin sticky bar with a hairline, and a skip link for keyboard users. */
 export function Header() {

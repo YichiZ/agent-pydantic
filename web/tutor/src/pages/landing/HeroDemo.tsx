@@ -1,4 +1,4 @@
-import { ChevronDown, Plus, ArrowUp } from 'lucide-react'
+import { ChevronDown, CornerDownRight, Plus, ArrowUp } from 'lucide-react'
 import { Cite } from './ui'
 import { delay } from './styles'
 
@@ -16,7 +16,10 @@ const T = {
   answer: ANSWER_AT,
   cite: ANSWER_AT + wordsA.length * STEP + 80,
   sweep: ANSWER_AT + (wordsA.length + wordsB.length) * STEP + 250,
+  chips: ANSWER_AT + (wordsA.length + wordsB.length) * STEP + 500,
 }
+
+const FOLLOW_UPS = ['Quiz me on write policies', 'When is write-back worth the risk?']
 
 function Words({ words, start }: { words: string[]; start: number }) {
   return words.map((w, i) => (
@@ -31,7 +34,7 @@ function ChatCard() {
     <div className="relative z-10 overflow-hidden rounded-[14px] border border-border bg-card text-[13.5px] leading-[1.55] text-ink shadow-[0_1px_1px_rgb(24_34_43/0.04),0_4px_10px_-2px_rgb(24_34_43/0.06),0_24px_48px_-16px_rgb(24_34_43/0.16)]">
       <div className="flex items-center justify-between border-b border-border px-3.5 py-2.5">
         <span className="inline-flex items-center gap-1.5 rounded-md border border-border px-2 py-1 font-medium">
-          Interview Handbook <ChevronDown className="size-3.5 text-graphite" />
+          System design prep <ChevronDown className="size-3.5 text-graphite" />
         </span>
         <span className="inline-flex items-center gap-1 text-[12.5px] text-graphite">
           <Plus className="size-3.5" /> New chat
@@ -45,11 +48,11 @@ function ChatCard() {
             </li>
           ))}
         </ul>
-        <div className="flex min-w-0 flex-1 flex-col gap-3 p-4 pb-12">
+        <div className="flex min-w-0 flex-1 flex-col gap-3 p-4 pb-10">
           <p className="ld-in ml-auto max-w-[85%] rounded-[12px] rounded-br-[4px] bg-secondary px-3 py-2" style={delay(T.question)}>
             When would I pick write-through over write-back caching?
           </p>
-          <div className="relative min-h-[158px]">
+          <div className="relative">
             <span className="ld-typing absolute top-1 left-0 inline-flex gap-1" style={delay(T.typing)}>
               <span className="size-1.5 rounded-full bg-graphite" />
               <span className="size-1.5 rounded-full bg-graphite" />
@@ -57,12 +60,19 @@ function ChatCard() {
             </span>
             <p className="max-w-[60ch]">
               <Words words={wordsA} start={T.answer} />
-              <Cite className="ld-in" style={delay(T.cite)} path="Interview Handbook › Caching › Write policies, p. 112">Interview Handbook, p. 112</Cite>{' '}
+              <Cite className="ld-in" style={delay(T.cite)} path="Interview Handbook › Caching › Write policies, p. 112">Write policies, p. 112</Cite>{' '}
               <Words words={wordsB} start={T.answer + wordsA.length * STEP} />
             </p>
           </div>
+          <div className="flex flex-wrap gap-1.5">
+            {FOLLOW_UPS.map((f, i) => (
+              <span key={f} className="ld-in inline-flex items-center gap-1.5 rounded-full border border-border bg-white px-2.5 py-1 text-[12.5px]" style={delay(T.chips + i * 120)}>
+                <CornerDownRight className="size-3 shrink-0 text-pine/70" />{f}
+              </span>
+            ))}
+          </div>
           <div className="flex items-center justify-between rounded-[10px] border border-input px-3 py-2 text-graphite">
-            <span className="truncate">Ask about Interview Handbook</span>
+            <span className="truncate">Ask about System design prep</span>
             <span className="grid size-6 shrink-0 place-items-center rounded-md bg-secondary"><ArrowUp className="size-3.5" /></span>
           </div>
         </div>
@@ -95,7 +105,7 @@ export function HeroDemo() {
   return (
     <div
       role="img"
-      aria-label="Tutor answering “When would I pick write-through over write-back caching?” with a citation to Interview Handbook, Caching, Write policies, page 112, and the cited sentence highlighted on that page."
+      aria-label="Tutor answering “When would I pick write-through over write-back caching?” in the project System design prep, with a citation to Interview Handbook, Caching, Write policies, page 112, two suggested follow-up questions, and the cited sentence highlighted on that page."
       className="relative"
     >
       <ChatCard />

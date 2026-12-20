@@ -2,6 +2,7 @@ import { Brand } from '@/components/brand'
 import { Link } from '@/components/link'
 import { PATHS } from '@/lib/route'
 import { cn } from '@/lib/utils'
+import { supportAddress } from '@/components/SupportLink'
 import { Container, Heading } from './ui'
 import { FOCUS } from './styles'
 
@@ -25,7 +26,7 @@ function Bar({ value, label, tone }: { value: number; label: string; tone: 'pine
 
 export function Evidence() {
   return (
-    <section id="why-quizzes" aria-labelledby="why-heading" className="scroll-mt-20 border-y border-border bg-card py-24 md:py-32">
+    <section id="why-quizzes" aria-labelledby="why-heading" className="scroll-mt-20 border-t border-border py-24 md:py-32">
       <Container className="grid gap-14 md:grid-cols-12 md:gap-12">
         <div className="md:col-span-5">
           <Heading id="why-heading">Rereading feels like learning. Recalling is what sticks.</Heading>
@@ -57,42 +58,55 @@ export function Evidence() {
   )
 }
 
-const WONT = [
-  ['It won’t answer from outside the sources without telling you.', 'If the project’s sources don’t cover a question, it says so first, and labels anything it adds from elsewhere. When two sources disagree, you see both, each cited.'],
-  ['It won’t show your chats or grades to other users.', 'Each person’s chats and quiz grades are their own. Other users can’t see them.'],
-  ['It won’t hand you trivia.', 'Questions ask you to explain, compare, say why or say when. The kind of thing an interviewer follows up on.'],
+const LIMITS = [
+  ['100 messages a month', 'Across Chats and Learn. The I don’t know, Hint and End quiz buttons don’t count.'],
+  ['2 new projects a month', 'Re-adding the Agentic System Design starter doesn’t count.'],
+  ['25 MB knowledge base', 'The indexed text of the PDFs and links you add. The starter course doesn’t count.'],
+  ['25 MB of files', 'Your uploaded PDFs and saved copies of your links.'],
 ] as const
 
-export function WontDo() {
+export function FreePlan() {
   return (
-    <section aria-labelledby="wont-heading" className="py-10 md:py-12">
+    <section id="free-plan" aria-labelledby="plan-heading" className="scroll-mt-20 border-t border-border py-24 md:py-32">
       <Container className="grid gap-10 md:grid-cols-12 md:gap-12">
-        <Heading id="wont-heading" className="md:col-span-4">What it won’t do</Heading>
-        <ul className="md:col-span-7 md:col-start-6">
-          {WONT.map(([lead, body]) => (
-            <li key={lead} className="border-t border-border py-7 first:border-t-0 first:pt-1 md:first:pt-2">
-              <p className="font-serif text-[22px] leading-[1.3] font-[450] tracking-[-0.01em] text-ink">{lead}</p>
-              <p className="mt-2 max-w-[58ch] text-[17px] leading-[1.6] text-graphite">{body}</p>
-            </li>
-          ))}
-        </ul>
+        <div className="md:col-span-4">
+          <Heading id="plan-heading">Free to use</Heading>
+          <p className="mt-6 max-w-[40ch] text-[17px] leading-[1.6] text-graphite">
+            The free plan has four limits. Monthly counts reset on the 1st (UTC), and Profile shows how much you have left.
+          </p>
+        </div>
+        <div className="md:col-span-7 md:col-start-6">
+          <dl className="grid lg:grid-cols-2">
+            {LIMITS.map(([limit, note]) => (
+              <div key={limit} className="border-t border-border py-6 lg:pr-8">
+                <dt className="font-serif text-[22px] leading-[1.3] font-[450] tracking-[-0.01em] text-ink">{limit}</dt>
+                <dd className="mt-2 max-w-[40ch] text-[16px] leading-[1.6] text-graphite">{note}</dd>
+              </div>
+            ))}
+          </dl>
+          <p className="mt-4 border-t border-border pt-6 text-[16px] leading-[1.6] text-graphite">
+            An account with no activity for 45 days is deleted, with everything in it. You get an email a week before.
+            You can also delete your account yourself, any time, in Settings.
+          </p>
+        </div>
       </Container>
     </section>
   )
 }
 
 const FAQ = [
-  ['What sources can a project have?', 'The owner adds PDF books and saved web courses to a project; every section and page can be cited.'],
-  ['How are quizzes graded?', 'Each answer gets 0 (missed), 1 (partial) or 2 (got it), with a note on what you got right and what you missed, cited to the section to reread. The grade is saved, so later quizzes lean toward what you keep missing.'],
-  ['Can I quiz just one chapter?', 'Yes. Say “quiz me on chapter 4”, name a source, or name a topic. “Quiz me” on its own draws from the whole project.'],
-  ['Who sees my chats?', 'Your chats and grades are hidden from other users. You can keep several chats per project and come back to any of them.'],
+  ['What can I add to a project?', 'PDFs and web links. Each one is split into sections and indexed in the background, so you can keep chatting while it runs. Every section and page can be cited.'],
+  ['Does a new account start empty?', 'No. Your first project is the Agentic System Design course from Hello Interview, with prompts to get you started. Each lesson links to its page on the course site.'],
+  ['How are quizzes graded?', 'Each answer gets 0 (missed), 1 (partial) or 2 (got it), with a note on what you got right and what you missed, cited to the section to reread. Later quizzes lean toward what you keep missing.'],
+  ['How is Learn different from a quiz?', 'A quiz asks you questions on a chapter, a source or the whole project. Learn takes one chapter and teaches it by asking, tracks each part on a skill map, and ends with a teach-back. It’s in beta.'],
   ['What happens when the sources don’t cover my question?', 'It tells you before anything else. If it adds what it knows from outside the sources, that part is labeled, so you never mistake it for something the book says.'],
+  ['Who can see my projects?', 'Only you. Your projects, files, chats and grades aren’t shared with other users.'],
   ['Is it a replacement for reading?', 'No. Every answer points back to a page, and every missed question tells you where to look. It’s there to send you back to the book with a reason.'],
 ] as const
 
 export function Faq() {
   return (
-    <section id="faq" aria-labelledby="faq-heading" className="scroll-mt-20 pt-10 pb-24 md:pt-12 md:pb-32">
+    <section id="faq" aria-labelledby="faq-heading" className="scroll-mt-20 border-t border-border pt-24 pb-24 md:pt-32 md:pb-32">
       <Container className="grid gap-10 md:grid-cols-12 md:gap-12">
         <Heading id="faq-heading" className="md:col-span-4">Questions</Heading>
         <div className="md:col-span-7 md:col-start-6">
@@ -151,6 +165,7 @@ export function Footer() {
           <span>© {YEAR} Tutor</span>
         </div>
         <nav aria-label="Account" className="flex gap-5">
+          {supportAddress() && <a href={`mailto:${supportAddress()}`} className={cn('rounded-sm hover:text-ink', FOCUS)}>Contact the founder</a>}
           <Link to={PATHS.login} className={cn('rounded-sm hover:text-ink', FOCUS)}>Log in</Link>
           <Link to={PATHS.signup} className={cn('rounded-sm hover:text-ink', FOCUS)}>Sign up</Link>
         </nav>

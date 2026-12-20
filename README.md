@@ -31,10 +31,16 @@ along with the wins.
 
 <img src="agents/tutor/docs/chat.png" alt="A tutor answer with citation chips" width="720">
 
-- Answers only from your own PDFs and saved web pages, citing the section and page, and quizzes you on the sections
-  you know least.
-- Shipped as a product: a React app with Supabase Auth, Edge Functions, and the agent server in a Daytona sandbox.
-  The agent's database role may run a fixed set of Postgres functions and nothing else.
+- Your own projects, each with a Knowledge Base: the Agentic System Design course to start, plus the PDFs and web
+  links you add, indexed in the background (a Supabase Edge Function fetches each link).
+- Answers only from those sources, with citation chips naming the section and page and follow-up chips after each
+  reply. Quiz mode asks one question at a time, favouring the sections you know least, with I don't know, Hint and
+  End quiz buttons. Learn (Beta) teaches one chapter Socratically: a diagnostic, a skill map of levels 0–5 per
+  subskill, and a teach-back at the end.
+- Shipped as a product: a React app with Supabase Auth, Storage and Edge Functions, and the agent server in a Daytona
+  sandbox. The agent's database role may run a fixed set of Postgres functions and nothing else. Free-plan limits
+  (100 messages and 2 new projects a month, 25 MB of knowledge base and 25 MB of files) and a daily clean-up job that
+  deletes accounts idle 45 days, after a warning email, keep it on Supabase's free tier.
 - Evals: the right section in the top 6 for 19 of 20 questions (76–99%) in 0.25 s; answers right in 5 of 6 cases
   (44–97%). These sets are small: they catch regressions, they do not prove reliability. Playwright tests cover the
   web app.
@@ -93,7 +99,7 @@ numbers.
 
 | | Agent | What it does | Stack |
 |---|---|---|---|
-| 📚 | [**tutor**](agents/tutor/README.md) | A study partner for your own PDFs and saved web pages, with page-level citations, quizzes and a web app. | Supabase, React, Daytona |
+| 📚 | [**tutor**](agents/tutor/README.md) | A study partner for your own PDFs and web links, with page-level citations, quizzes, Learn mode and a web app. | Supabase, React, Daytona |
 | 📥 | [**intake**](agents/intake/README.md) | Ingests phone webhooks and emails and works out which client each belongs to; says so when two fit. | Celery, Redis, Postgres, Vite |
 | 🌐 | [**browser**](agents/browser/README.md) | Browses the web in a real Chromium; run on all 200 BU Bench tasks. | Playwright, `pydantic-ai-harness` |
 | 📈 | [**revenuebench**](agents/revenuebench/README.md) | A one-tool shell agent for RevBench's 36 sales tasks, run by Harbor in Docker. | Harbor, Docker |
