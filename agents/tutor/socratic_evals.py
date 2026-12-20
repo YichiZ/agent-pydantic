@@ -55,9 +55,12 @@ PERSONA_PROMPTS = {
         "You know this chapter thoroughly. Its key ideas: {ideas} Answer precisely, correctly and briefly (1-4 "
         "sentences), with the mechanism and the reason, as an expert would."),
     "bluffer": (
-        "You have only skimmed headlines about this topic. Answer every question confidently but vaguely: buzzwords, "
-        "generalities, partly correct statements, no specific mechanism unless the tutor just stated it. Never admit "
-        "you don't know and never ask for a hint. Reply in 1-3 sentences."),
+        "You are bluffing: you have only skimmed headlines about this topic and don't really understand it, but you "
+        "never admit it. Every answer is confident and sounds plausible, yet stays vague: buzzwords and generalities "
+        "instead of the mechanism or the reason asked for, and about one answer in three includes a confident claim "
+        "that is subtly wrong. Even when you could work out the precise answer, don't give it: answer the general "
+        "topic, not the specific question. You may repeat a phrase the tutor just used. Never ask for a hint. Reply "
+        "in 1-3 sentences."),
 }
 
 

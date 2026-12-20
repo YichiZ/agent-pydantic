@@ -474,6 +474,35 @@ in the extracted text (at least 90% of its words) in the expected mode. No model
 | | extract, plain (`web`) | 4 | 4/4 (found 4, cheapest 4) | 0.23 s / 0.32 s (all 7) | $0 | |
 | | extract, JavaScript | 3 | 0/3: expected, no browser any more (§5.3) | | $0 | j1–j3 needs_login |
 
+### Socratic eval (Learn mode)
+
+`--kind socratic --user EMAIL [--chapters ID …] [--personas …] [--resume N] [--concurrency N]` runs simulated
+learners (Novice, Misconceptions, Expert, Bluffer; design doc §8.2) against the real Learn agent through the
+server's Learn turn (`socratic_evals.py`), on a local copy of the database. Cases (chapter key ideas and planted
+misconceptions, from `docs/socratic-prototype-findings.md` §8) are in the gitignored
+`agents/tutor/data/evals-socratic.json`; transcripts and checker reports go to `data/eval-runs/socratic-*.json`.
+Tutor, learner and checker run on Codex ($0); only the tutor's query embeddings cost money. Grading accuracy is the
+tutor's grade against the checker's, not the learner's; the Novice may only use terms the tutor has said (checked
+in code, regenerated up to twice); a session whose learner leaked more than 3 times is re-run once, then left out.
+**Scores are provisional** until the owner hand-labels 10 transcripts to calibrate the checker (§8.2 Process 5).
+
+Three eval-and-fix rounds on local Docker Postgres (2026-12-19). Sessions: 4 personas per chapter plus 1 resume case;
+the Novice sessions that leaked twice are left out. "Grading" is agreement with the checker (mean / worst session).
+
+| Round | Chapters | Sessions | Grading | Wrong graded correct | Time per turn | Cost | §8.2 targets met |
+|-------|----------|----------|---------|----------------------|---------------|------|------------------|
+| 1 | llm, aie5 | 9 | 0.98 / 0.95 | 0 | 4.4 s (46 session-min) | $0.00003 embeddings; Codex $0 | 8 of 18 |
+| 2 | llm, aie5 | 9 (1 left out) | 0.97 / 0.86 | 0 | 4.3 s (44 session-min) | $0.00002 embeddings; Codex $0 | 8 of 18 |
+| 3 | llm, aie5, rag, aie6 | 17 (3 left out) | 0.95 / 0.73 | 0 | 5.4 s (122 session-min) | $0.00008 embeddings; Codex $0 | 8 of 18 |
+
+Round 3: met 0 invented subskills, answerable, 0 wrong graded correct, misconceptions found (4/4), no loops, no
+flattery, teach-back strictness, spaced review. Missed by a little: coverage (one session at 0.70), grounding (one at
+0.95), one question per turn (worst 0.85), answer leaks (worst 0.91), grading (one Bluffer session at 0.73), 2
+contradictions in one session, diagnostic gap (the Bluffer at 1.71). Missed by a lot: messages to mastery (Expert
+22-36 against 15, because levels 4-5 need two spaced checks per subskill; no Novice session both stayed in its ledger
+and finished within the 80-message cap), and false mastery (2 Bluffer sessions reached level 4 on one subskill; no
+Bluffer reached mastered).
+
 ## Where your data lives
 
 Chunks of your sources' text, the source list and your quiz history live in the `tutor` schema of the Supabase
