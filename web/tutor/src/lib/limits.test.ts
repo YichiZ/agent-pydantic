@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  filesLeft, kbLeft, limitMessage, mb, messagesLeft, parseLimit, parseUsage, projectsLeft, resetDate, size,
+  filesLeft, kbLeft, left, limitMessage, mb, messagesLeft, parseLimit, parseUsage, projectsLeft, resetDate, size,
 } from './limits'
 
 const MAX = 26_214_400
@@ -11,6 +11,11 @@ describe('left wording', () => {
     expect(projectsLeft({ used: 0, max: 2 })).toBe('2 of 2 new projects left this month')
     expect(kbLeft({ used: 0, max: MAX })).toBe('25 of 25 MB left')
     expect(filesLeft({ used: 0, max: MAX })).toBe('Files: 25 of 25 MB left')
+  })
+
+  it('says unlimited, never "of null" or NaN', () => {
+    expect(projectsLeft({ used: 7, max: null })).toBe('Unlimited new projects')
+    expect(left({ used: 7, max: null })).toBe(Infinity)
   })
 
   it('never goes below zero', () => {
@@ -70,6 +75,17 @@ describe('parseUsage', () => {
       kb_bytes: { used: 0, max: MAX }, file_bytes: { used: 0, max: MAX }, templates: ['agentic-system-design'],
     }
     expect(parseUsage(raw)).toEqual(raw)
+  })
+
+  it('reads a premium reply: unlimited projects only', () => {
+    const raw = {
+      plan: 'premium', messages: { used: 13, max: 100, resets_on: '2027-01-01' },
+      projects: { used: 5, max: null, resets_on: '2027-01-01' },
+      kb_bytes: { used: 0, max: MAX }, file_bytes: { used: 0, max: MAX }, templates: [],
+    }
+    expect(parseUsage(raw)).toEqual(raw)
+    expect(() => parseUsage({ ...raw, messages: { used: 0, max: null } })).toThrow(/usage/)
+    expect(() => parseUsage({ ...raw, projects: { used: 0 } })).toThrow(/usage/)
   })
 
   it('refuses a malformed reply', () => {

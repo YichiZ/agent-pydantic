@@ -228,6 +228,34 @@ def test_limit_value(conn):
         100, 2, 25 * MiB, 25 * MiB)
 
 
+def premium(conn, uid: uuid.UUID, plan="premium") -> None:
+    conn.execute("UPDATE auth.users SET raw_app_meta_data = jsonb_build_object('plan', %s::text) WHERE id = %s",
+                 (plan, uid))
+
+
+@pytest.mark.parametrize("plan, expected", [("premium", "premium"), ("free", "free"), ("Premium", "free"),
+                                            ("gold", "free"), (None, "free")])
+def test_user_plan_is_premium_only_when_app_metadata_says_exactly_premium(conn, plan, expected):
+    uid = user(conn)
+    if plan is not None:
+        premium(conn, uid, plan)
+    assert conn.execute("SELECT tutor.user_plan(%s)", (uid,)).fetchone()[0] == expected
+
+
+def test_limit_value_premium_has_unlimited_projects_only(conn):
+    assert conn.execute("SELECT tutor.limit_value('premium', 'messages'), tutor.limit_value('premium', 'projects'), "
+                        "tutor.limit_value('premium', 'kb_bytes'), tutor.limit_value('premium', 'file_bytes')"
+                        ).fetchone() == (100, None, 25 * MiB, 25 * MiB)
+
+
+def test_my_usage_premium(conn):
+    premium(conn, uid := user(conn))
+    usage = call(conn, uid, "SELECT tutor.my_usage()")
+    assert usage["plan"] == "premium"
+    assert usage["projects"] == {"used": 0, "max": None, "resets_on": resets_on()}
+    assert usage["messages"]["max"] == 100
+
+
 BEGIN_COUNTED = "SELECT tutor.begin_turn(%s, NULL, '{}', counts => true)"
 
 
