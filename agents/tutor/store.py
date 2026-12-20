@@ -49,7 +49,7 @@ class Chat:
     project_id: uuid.UUID
     title: str
     history: list[ModelMessage]
-    turn_state: dict[str, Any]  # {mode, suggestions, quiz_section, hint_used}; {} before the first turn
+    turn_state: dict[str, Any]  # {mode, suggestions, quiz_section, hint_used, question_ord}; {} at first
     kind: Literal["chat", "learn"] = "chat"  # a Learn session (step 4) is a chat of kind 'learn'
 
 

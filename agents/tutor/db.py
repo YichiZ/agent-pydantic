@@ -57,7 +57,7 @@ CREATE TABLE IF NOT EXISTS chats (id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   history jsonb NOT NULL DEFAULT '[]', created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now(),
   busy_until timestamptz,  -- a turn is answering until then (claim_chat); NULL or past: free
-  turn_state jsonb NOT NULL DEFAULT '{}',  -- {mode, suggestions, quiz_section, hint_used}, saved with each turn
+  turn_state jsonb NOT NULL DEFAULT '{}',  -- {mode, suggestions, quiz_section, hint_used, question_ord}, saved each turn
   kind text NOT NULL DEFAULT 'chat' CHECK (kind IN ('chat', 'learn')),  -- Learn sessions (step 4) are chats too
   learn_source_id uuid REFERENCES sources ON DELETE CASCADE, learn jsonb,
   CONSTRAINT chats_learn CHECK ((kind = 'learn') = (learn_source_id IS NOT NULL)));

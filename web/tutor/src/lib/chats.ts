@@ -69,7 +69,11 @@ export async function listMessages(sb: SupabaseClient, chatId: string): Promise<
 
 export type TurnMode = 'answer' | 'quiz_question' | 'quiz_grade'
 /** `chats.turn_state`: what the latest reply offers (chips, or an open quiz question). `{}` on old chats. */
-export type TurnState = { mode?: TurnMode; suggestions?: string[]; quizSection?: string | null; hintUsed?: boolean }
+export type TurnState = {
+  mode?: TurnMode; suggestions?: string[]; quizSection?: string | null; hintUsed?: boolean
+  /** The open quiz question's chat_messages ord; missing on chats saved before it was stored. */
+  questionOrd?: number
+}
 
 const MODES: readonly unknown[] = ['answer', 'quiz_question', 'quiz_grade']
 
@@ -82,6 +86,7 @@ export function parseTurnState(raw: unknown): TurnState {
   if (Array.isArray(r.suggestions)) out.suggestions = r.suggestions.filter((s): s is string => typeof s === 'string')
   if (typeof r.quiz_section === 'string' || r.quiz_section === null) out.quizSection = r.quiz_section
   if (typeof r.hint_used === 'boolean') out.hintUsed = r.hint_used
+  if (typeof r.question_ord === 'number') out.questionOrd = r.question_ord
   return out
 }
 
@@ -93,10 +98,10 @@ export async function getTurnState(sb: SupabaseClient, chatId: string): Promise<
 /** What the server writes for the Hint button (TurnActions shows it while the turn is in flight). */
 export const HINT_TEXT = 'Give me a hint.'
 
-/** The open quiz question's message: the latest reply, skipping back over Hint turns (a hint keeps the question
- * open, so the quiz look stays on the question). ponytail: a typed follow-up mid-quiz still moves it; a stored
- * question ord on turn_state would fix that. */
-export function quizQuestionOrd(rows: Message[]): number | null {
+/** The open quiz question's message: the one the server stored (`question_ord`), so follow-ups and hints never take
+ * the quiz look. Old chats without it: the latest reply, skipping back over Hint turns. */
+export function quizQuestionOrd(rows: Message[], stored?: number): number | null {
+  if (stored !== undefined) return stored
   let i = rows.length - 1
   while (i >= 2 && rows[i].role === 'assistant' && rows[i - 1].role === 'user' && rows[i - 1].text === HINT_TEXT) i -= 2
   return rows[i]?.role === 'assistant' ? rows[i].ord : null

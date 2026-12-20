@@ -24,7 +24,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, model_validator
 from pydantic_ai.exceptions import ModelAPIError, UserError
-from pydantic_ai.messages import ModelRequest, ModelResponse, TextPart, UserPromptPart
+from pydantic_ai.messages import ModelMessage, ModelRequest, ModelResponse, TextPart, UserPromptPart
 
 from agents.tutor import db, indexing, learn, store as stores
 from agents.tutor.agent import Deps, split_suggestions, study_agent, without_suggestions
@@ -205,10 +205,20 @@ def button_refusal(button: str | None, state: dict[str, Any]) -> str | None:
     return None
 
 
-def next_state(prev: dict[str, Any], deps: Deps, button: str | None, suggestions: list[str]) -> dict[str, Any]:
-    """The chat's turn_state after a model turn, from the quiz tools that succeeded (§5.8), never the reply text."""
+def shown_rows(messages: list[ModelMessage]) -> int:
+    """How many rows the chat_messages view makes of these messages: text user prompts and text replies."""
+    return sum(isinstance(p, TextPart) or (isinstance(p, UserPromptPart) and isinstance(p.content, str))
+               for m in messages for p in m.parts)
+
+
+def next_state(prev: dict[str, Any], deps: Deps, button: str | None, suggestions: list[str],
+               rows: int) -> dict[str, Any]:
+    """The chat's turn_state after a model turn, from the quiz tools that succeeded (§5.8), never the reply text.
+    `rows`: the chat's chat_messages rows after this turn; a new question's is the last (`question_ord`), so the
+    browser marks it, not a later follow-up or hint, while it stays open."""
     if deps.quiz == "started":
-        return {"mode": "quiz_question", "suggestions": [], "quiz_section": deps.quiz_section, "hint_used": False}
+        return {"mode": "quiz_question", "suggestions": [], "quiz_section": deps.quiz_section, "hint_used": False,
+                "question_ord": rows}
     if deps.quiz == "graded":
         return {"mode": "quiz_grade", "suggestions": suggestions, "quiz_section": None, "hint_used": False}
     if prev.get("mode") == "quiz_question":  # a follow-up or Hint: the question stays open, without chips
@@ -299,7 +309,7 @@ async def _answer(store: stores.Store, body: TurnIn,
         meta = {"input_tokens": result.usage.input_tokens, "output_tokens": result.usage.output_tokens}
         # The suggestions block is cut from the saved reply; while a question is open its suggestions are dropped.
         messages, suggestions = without_suggestions(result.new_messages())
-        state = next_state(chat.turn_state, deps, body.button, suggestions)
+        state = next_state(chat.turn_state, deps, body.button, suggestions, shown_rows(chat.history + messages))
         meta = {**meta, "mode": state["mode"]}
         # all_messages() is trimmed, so append. The length check is a second guard behind the claim: a turn whose
         # claim lapsed can't save over a newer one.

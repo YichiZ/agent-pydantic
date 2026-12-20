@@ -50,7 +50,7 @@ export const QUIZ_QUESTION = 'What does a write-through cache cost you on every 
 export const HINT_REPLY = 'Hint: think about how many places a single write has to reach before it returns.'
 export const END_QUIZ_REPLY = 'Quiz ended. Ask anything, or start another quiz.'
 
-type TurnState = { mode?: string; suggestions?: string[]; quiz_section?: string | null; hint_used?: boolean }
+type TurnState = { mode?: string; suggestions?: string[]; quiz_section?: string | null; hint_used?: boolean; question_ord?: number }
 type Chat = { id: string; project_id: string; title: string; updated_at: string; turn_state: TurnState; kind?: string }
 type Project = typeof PROJECT | typeof STARTER_PROJECT
 type Msg = { chat_id: string; ord: number; role: 'user' | 'assistant'; text: string }
@@ -79,8 +79,9 @@ export type Options = {
 
 const BUTTON_TEXT: Record<string, string> = { idk: "I don't know.", hint: 'Give me a hint.', end_quiz: 'End quiz.' }
 
-/** The fake turn: the reply and the chat's next turn state, or a 409 line for a refused quiz button. */
-function fakeTurn(opts: Options, state: TurnState, body: { text?: string; button?: string }): { reply: string; state: TurnState } | string {
+/** The fake turn: the reply and the chat's next turn state, or a 409 line for a refused quiz button. `replyOrd`: the
+ * reply's message ord, stored as a new question's `question_ord` as the server does. */
+function fakeTurn(opts: Options, state: TurnState, body: { text?: string; button?: string }, replyOrd: number): { reply: string; state: TurnState } | string {
   const open = state.mode === 'quiz_question'
   if (body.button) {
     if (!open) return 'no quiz question is open'
@@ -92,7 +93,7 @@ function fakeTurn(opts: Options, state: TurnState, body: { text?: string; button
     return { reply: GRADED_REPLY, state: { mode: 'quiz_grade', suggestions: ['Next question', 'Explain what I missed'] } }
   }
   if (opts.quiz && /quiz me/i.test(body.text ?? '')) {
-    return { reply: QUIZ_QUESTION, state: { mode: 'quiz_question', suggestions: [], quiz_section: QUIZ_SECTION, hint_used: false } }
+    return { reply: QUIZ_QUESTION, state: { mode: 'quiz_question', suggestions: [], quiz_section: QUIZ_SECTION, hint_used: false, question_ord: replyOrd } }
   }
   if (open) return { reply: opts.reply ?? CITED_REPLY, state }  // a follow-up mid-quiz keeps the question open
   return { reply: opts.reply ?? CITED_REPLY, state: { mode: 'answer', suggestions: SUGGESTIONS, quiz_section: null } }
@@ -488,9 +489,9 @@ export async function fakeSupabase(page: Page, opts: Options = {}) {
         }
         store.bodies.push(body)
         const chat = chats.find((c) => c.id === body.chat_id)
-        const out = fakeTurn(opts, chat?.turn_state ?? {}, body)
-        if (typeof out === 'string') return send(409, { error: out })
         const ord = messages.filter((m) => m.chat_id === body.chat_id).length
+        const out = fakeTurn(opts, chat?.turn_state ?? {}, body, ord + 1)
+        if (typeof out === 'string') return send(409, { error: out })
         messages.push({ chat_id: body.chat_id, ord, role: 'user', text: body.button ? BUTTON_TEXT[body.button] : body.text },
           { chat_id: body.chat_id, ord: ord + 1, role: 'assistant', text: out.reply })
         if (chat) Object.assign(chat, { updated_at: now(), turn_state: out.state })

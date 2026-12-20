@@ -389,6 +389,15 @@ describe('ChatPane quiz look after a hint', () => {
     expect(turnOf(question).contains(label)).toBe(true)
     expect(turnOf(hint).contains(label)).toBe(false)
   })
+
+  it('stays on the stored question after a typed follow-up', async () => {
+    await openChat([user(1, 'Quiz me'), msg(2, 'What does write-through cost?'), user(3, 'What is a write?'), msg(4, 'A write stores data.')],
+      { ...QUIZ, questionOrd: 2 })
+    const label = screen.getByText('Quiz')
+    const turnOf = (el: HTMLElement) => el.closest('[data-slot="message-content"]') ?? el.parentElement!.parentElement!
+    expect(turnOf(screen.getByText('What does write-through cost?')).contains(label)).toBe(true)
+    expect(turnOf(screen.getByText('A write stores data.')).contains(label)).toBe(false)
+  })
 })
 
 describe('ChatPane project starters', () => {
