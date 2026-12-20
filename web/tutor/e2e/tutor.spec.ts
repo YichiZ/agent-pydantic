@@ -26,6 +26,16 @@ test('landing: Log in and Sign up sit top right; Sign up opens /signup', async (
   await expect(page.getByRole('heading', { name: 'Create your account' })).toBeVisible()
 })
 
+test('landing: the header anchors reach Learn and the free plan', async ({ page }) => {
+  await fakeSupabase(page)
+  await page.goto('/')
+  const nav = page.getByRole('navigation', { name: 'Sections' })
+  await nav.getByRole('link', { name: 'Learn' }).click()
+  await expect(page.getByRole('heading', { name: 'Learn a chapter until you can teach it.' })).toBeInViewport()
+  await nav.getByRole('link', { name: 'Free plan' }).click()
+  await expect(page.getByRole('heading', { name: 'Free to use' })).toBeInViewport()
+})
+
 test('signed out, /app redirects to /login', async ({ page }) => {
   await fakeSupabase(page)
   await page.goto('/app')

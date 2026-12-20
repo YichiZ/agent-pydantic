@@ -22,9 +22,21 @@ describe('Landing', () => {
 
   it('swaps the how-it-works preview when a step is picked', () => {
     render(<Landing />)
-    const grade = screen.getByRole('tab', { name: /See what you missed/ })
-    fireEvent.click(grade)
-    expect(grade.getAttribute('aria-selected')).toBe('true')
-    expect(screen.getByRole('tabpanel', { name: /See what you missed/ }).textContent).toContain('Partial')
+    expect(screen.getByRole('tabpanel', { name: /Make a project/ }).textContent).toContain('Agentic System Design')
+    const quiz = screen.getByRole('tab', { name: /Get quizzed/ })
+    fireEvent.click(quiz)
+    expect(quiz.getAttribute('aria-selected')).toBe('true')
+    const panel = screen.getByRole('tabpanel', { name: /Get quizzed/ }).textContent
+    expect(panel).toContain('End quiz')
+    expect(panel).toContain('Partial 1/2')
+  })
+
+  it('shows Learn with a skill map, and the free plan limits', () => {
+    render(<Landing />)
+    expect(screen.getByRole('region', { name: 'Skill map' })).toBeTruthy()
+    for (const limit of ['100 messages a month', '2 new projects a month', '25 MB knowledge base', '25 MB of files']) {
+      expect(screen.getByText(limit)).toBeTruthy()
+    }
+    expect(screen.getByText(/45 days/)).toBeTruthy()
   })
 })
