@@ -165,35 +165,41 @@ The tenant-resolution agent, its Celery and Redis pipeline, its evals and its we
 
 Module layout, exact fields, the name-match threshold, the Markdown template, which model runs extraction.
 
-## Later iterations: one group of failure modes at a time
+## Later iterations: PDFs, then one group of failure modes at a time
 
-Each iteration starts by adding the failing cases to the eval, shows the failure, then fixes it. Order is a proposal.
+PDFs come first (user, 2026-12-20). After that, each iteration starts by adding the failing cases to the eval, shows
+the failure, then fixes it. Order is a proposal.
 
-1. **See it: read-only viewer.** Job list, the pages with cited quotes highlighted, the summary, the step timeline.
+1. **PDFs in.** A `pdf_to_event()` front step: store the PDF in Supabase Storage keyed by its hash; text per page
+   from the PDF's text layer (`pypdf`), or, for scanned pages and faxes, page image (PyMuPDF) through Tesseract OCR;
+   build the same JSON event with a link to the stored file and submit it. Nothing after submit changes. OCR text,
+   not the model, is what quotes are checked against. Test data: the generated referrals drawn as PDFs, some degraded
+   with fax noise (Augraphy). New dependencies: PyMuPDF, `pytesseract`.
+2. **See it: read-only viewer.** Job list, the pages with cited quotes highlighted, the summary, the step timeline.
    Vite and React in `web/intake/` over read-only FastAPI endpoints, like `web/tutor/`.
-2. **Trust what was read.** Quote must be on its page; value parsed from the quote by code; quote label must fit the
+3. **Trust what was read.** Quote must be on its page; value parsed from the quote by code; quote label must fit the
    field; patient fields from one patient block (subscriber and family members are traps); code scans for urgent
    terms so injected text can't downgrade urgency; CPT and ICD-10 only from tables or as written, with contrast and
    laterality checked; NPI check digit; ICD-10 and a signed, dated order required for `ready`.
-3. **Never the wrong patient.** Scored record linkage (Fellegi-Sunter, consider Splink); look-alike patients in the
+4. **Never the wrong patient.** Scored record linkage (Fellegi-Sunter, consider Splink); look-alike patients in the
    seed; transposed and swapped DOBs never auto-match; never match on member ID alone (dependents share it); clean
    new patients become "register new patient", near misses go to review; versioned thresholds.
-4. **Real payer rules.** Line of business and benefit manager (eviCore, Carelon) in the rules; rules versioned by
+5. **Real payer rules.** Line of business and benefit manager (eviCore, Carelon) in the rules; rules versioned by
    date with a January change; who owns the prior auth (on file, office getting it, we submit) as a `next_action`;
    red flags go to review; secondary insurance, workers' comp, auto and self-pay held; more than one referral in an
    event held; deceased patients held.
-5. **Durable under failure.** Same event twice returns the same job (event hash for changed duplicates); safe start
+6. **Durable under failure.** Same event twice returns the same job (event hash for changed duplicates); safe start
    policies; steps that already succeeded aren't re-run or re-paid; guarded status transitions; reconciler on a
    Temporal Schedule; connection pool; no PHI in Temporal history or Logfire, with a test; crash drills (`kill -9`
    mid-step, terminated workflow, start failure); replay test.
-6. **Measure it properly.** Event generator with a manifest answer key and injected defects; generator wording kept
+7. **Measure it properly.** Event generator with a manifest answer key and injected defects; generator wording kept
    apart from the alias tables, held-out templates; 20 to 30 hand-written referrals; tune and test splits;
    never-events graded against the manifest with N and the upper bound; cost-weighted error; risk-coverage curve;
    pass^3; buyer numbers (coordinator minutes, share cleared, time to next action).
 
 ## Next steps beyond that
 
-- PDFs and OCR (fax webhook, email poll, fax-noise generator).
+- Fax webhook and email poll feeding `pdf_to_event()`.
 - Long waits: coordinator decisions and missing documents as Temporal updates, with a `waiting` status.
 - Actions in the viewer; grounded chat over the jobs.
 - Hosted link: Temporal Cloud, hosted worker, Supabase Auth, Amplify, a daily cost cap.
@@ -222,7 +228,7 @@ Each iteration starts by adding the failing cases to the eval, shows the failure
 | Data store | Supabase, schema `healthcare_intake` | User, 2026-12-20 |
 | Jobs table | Tracks each Temporal process; statuses pending, in_progress, completed, failed, cancelled; every step's output recorded; the final Markdown kept | User, 2026-12-20 |
 | Seed data | Synthea sample CSVs | User, 2026-12-20 |
-| Build order | Iteration 1 as simple as possible; failure modes in later iterations | User, 2026-12-20 |
+| Build order | Iteration 1 as simple as possible; PDFs next; failure modes in later iterations | User, 2026-12-20 |
 | Specialty | Outpatient imaging (MRI, CT) | Proposed, not objected to |
 | Markdown rendered by code, not the model | | Design call |
 | Viewer moved from iteration 1 to the first later iteration | | Design call, to keep iteration 1 minimal |
