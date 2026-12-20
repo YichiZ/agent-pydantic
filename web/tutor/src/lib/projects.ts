@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { oneLine } from './chats'
 import type { Source } from './kb'
+import { filePath, userId } from './uploads'
 import { limitMessage, parseLimit, parseUsage, type Usage } from './limits'
 
 export const NAME_MAX = 80
@@ -67,8 +68,10 @@ export async function renameProject(sb: SupabaseClient, id: string, name: string
 /** Deletes the project (its chats, sources and passages go with it), then the files of its own PDFs in Storage
  * (§3.1 Flow C). A file left behind is only logged: the daily clean-up removes it. */
 export async function deleteProject(sb: SupabaseClient, id: string): Promise<void> {
-  const files = (must(await tutor(sb).from('sources').select('origin').eq('project_id', id).eq('kind', 'pdf')
-    .is('template_source_id', null)) as { origin: string | null }[] | null ?? []).flatMap((s) => (s.origin ? [s.origin] : []))
+  const own = must(await tutor(sb).from('sources').select('id, kind, origin').eq('project_id', id)
+    .is('template_source_id', null)) as Source[] | null ?? []
+  const uid = own.length ? await userId(sb) : ''
+  const files = own.flatMap((s) => filePath(s, uid) ?? [])
   must(await tutor(sb).from('projects').delete().eq('id', id))
   if (!files.length) return
   const { error } = await sb.storage.from('kb-files').remove(files)

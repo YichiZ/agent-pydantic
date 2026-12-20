@@ -37,7 +37,7 @@ describe('projects', () => {
     expect(calls).toEqual([['create_project', { project_name: 'Physics' }]])
   })
 
-  it("deletes a project, then its own PDFs' files", async () => {
+  it("deletes a project, then its own PDFs' files and links' snapshots", async () => {
     const log: string[] = []
     const query = (rows: unknown) => {
       const q = { select: () => q, eq: () => q, is: () => q, delete: () => { log.push('delete project'); return q },
@@ -45,10 +45,13 @@ describe('projects', () => {
       return q
     }
     const sb = {
-      schema: () => ({ from: (t: string) => query(t === 'sources' ? [{ origin: 'u/s1.pdf' }, { origin: null }] : null) }),
+      schema: () => ({ from: (t: string) => query(t === 'sources'
+        ? [{ id: 's1', kind: 'pdf', origin: 'u/s1.pdf' }, { id: 's2', kind: 'pdf', origin: null }, { id: 's3', kind: 'web', origin: 'https://x.dev' }]
+        : null) }),
+      auth: { getSession: async () => ({ data: { session: { user: { id: 'u' } } } }) },
       storage: { from: () => ({ remove: async (paths: string[]) => { log.push(`remove ${paths.join(',')}`); return { error: null } } }) },
     }
     await deleteProject(sb as unknown as SupabaseClient, 'p1')
-    expect(log).toEqual(['delete project', 'remove u/s1.pdf'])
+    expect(log).toEqual(['delete project', 'remove u/s1.pdf,u/s3.md'])
   })
 })
