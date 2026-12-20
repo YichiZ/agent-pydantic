@@ -184,6 +184,21 @@ END $$;
 DROP TRIGGER IF EXISTS sources_from_browser ON sources;
 CREATE TRIGGER sources_from_browser BEFORE INSERT OR UPDATE OF name ON sources
   FOR EACH ROW WHEN (current_user = 'authenticated') EXECUTE FUNCTION source_from_browser();
+-- Deleting one of the user's own indexed sources (on every path) drops the project prompts made from it (§5.6), so
+-- they can't ask about it: a user project falls back to the 3 general starters until its next index writes new ones,
+-- a starter project to its template's prompts. Prompts need a model call, which a delete never makes.
+CREATE OR REPLACE FUNCTION source_deleted() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = tutor, extensions, public, pg_temp AS $$
+BEGIN
+  UPDATE projects p SET starter_prompts = coalesce((SELECT t.starter_prompts FROM projects t
+                                                    WHERE t.id = p.template_id), '[]')
+  WHERE p.id = OLD.project_id AND p.user_id IS NOT NULL;
+  RETURN NULL;
+END $$;
+DROP TRIGGER IF EXISTS sources_deleted ON sources;
+CREATE TRIGGER sources_deleted AFTER DELETE ON sources FOR EACH ROW
+  WHEN (OLD.template_source_id IS NULL AND (OLD.status = 'ready' OR OLD.meta ? 'indexed_at'))
+  EXECUTE FUNCTION source_deleted();
 """
 
 # Browser access (role `authenticated`, via PostgREST). The agent connects as the owner and bypasses RLS.

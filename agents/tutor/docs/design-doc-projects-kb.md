@@ -876,7 +876,7 @@ reach the server's secrets.
 
 ### 5.6 Project Starter Prompts
 - Generated from the project's catalog (source names and chapters, not passage text) in one small structured call: exactly 2 prompts, ≤ 80 characters, different from the 3 general starters.
-- **When:** after an `/index` batch finishes with nothing left pending in the project. **Not** on delete: the next indexing run refreshes the prompts (if two runs race, the last write wins). Deleting a source never wakes Daytona.
+- **When:** after an `/index` batch finishes with nothing left pending in the project. **Not** on delete: deleting one of the user's own indexed sources clears the project's prompts (a trigger, `sources_deleted`), so the empty chat shows only the 3 general starters (a starter project goes back to its template's prompts) until the next indexing run refreshes them (if two runs race, the last write wins). Deleting a source never wakes Daytona.
 - **Validation:** strings only, trimmed, deduplicated; if fewer than 2 survive or the call fails, keep the old prompts.
 - **Write:** `set_starter_prompts(project, prompts)`, granted to `tutor_agent` only.
 - Starter projects ship with owner-reviewed prompts.
