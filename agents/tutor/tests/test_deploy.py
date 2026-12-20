@@ -27,9 +27,8 @@ def test_image_runs_server_as_entrypoint_at_pinned_commit():
 
     dockerfile = build_image("abc123").dockerfile()
     assert "git fetch --depth 1 origin abc123" in dockerfile
-    # step 6: headless Chromium and its system libraries, for links trafilatura can't read (§5.3)
-    assert "uv run --no-sync playwright install --with-deps --only-shell chromium" in dockerfile
-    assert "ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright" in dockerfile
+    # no browser in the sandbox: the tutor-index Edge Function fetches links (§5.3)
+    assert "playwright" not in dockerfile.lower()
     assert (
         dockerfile.rstrip()
         .splitlines()[-1]

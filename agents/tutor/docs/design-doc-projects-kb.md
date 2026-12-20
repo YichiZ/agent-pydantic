@@ -52,7 +52,7 @@ button turns, Learn level rules that fit the message limit, and a hardened clean
 | **L9** | **Quiz mode.** | While a quiz question is open: the question has a quiz look, the input reads "Type your answer…", and the buttons **I don't know**, **Hint**, **End quiz** replace the follow-up chips. |
 | **L10** | **Free-plan limits: four for users.** | 100 messages a month (Chats and Learn; the free buttons don't count) and 2 new projects a month, both resetting on the 1st (UTC); 25 MB **knowledge base size** per user (the database size of the passages from the user's own PDFs and links) and 25 MB **file storage** per user (their uploaded PDFs and link snapshots in Supabase Storage). Starter content counts toward neither. No separate limits on links, sources or passages. **Profile** shows all four. Uploads pause for everyone at 95% of Supabase Free storage or database. Full table in §4.5.1. |
 | **L11** | **Recoverable starter content.** | Deleting a starter lesson hides it (quiz history kept); **Restore starter lessons** brings it back. A deleted starter project can be re-added from **New project → Start from …** (*Agentic System Design* for everyone; *AI Engineering* for users who had it at migration). |
-| **L12** | **No Storage keys on Daytona.** | The `tutor-index` Edge Function mints short-lived signed URLs for the user's own files; Daytona fetches and uploads through them. Links: `trafilatura` first, then a Playwright render and an agent crawl for pages that need them (§5.3); no Jina. |
+| **L12** | **No Storage keys on Daytona.** | The `tutor-index` Edge Function mints short-lived signed URLs for the user's own files; Daytona fetches and uploads through them. Links: `tutor-index` fetches the page (Daytona never goes to the open web) and the sandbox runs `trafilatura` on it (§5.3); no Jina. |
 | **L13** | **Learn mode (Socratic mastery).** | A **Learn** page lists the project's chapters (a Hello Interview lesson, a PDF chapter, a link) with a mastery bar each. Picking one starts or resumes a learning session: diagnostic questions, a skill map of 4–10 subskills at levels 0–5, one question at a time until every subskill reaches the chosen goal (4/5 by default), then a final check with a teach-back. Based on the `socratic-tutor` skill. |
 | **L14** | **Stale accounts are deleted after 45 days.** | Every app load and activity is recorded in `activity_log`. After 45 days without activity, and at least 6 days after a warning email, a free account is **deleted** (account, projects, chats, files, passages) to save space. **Premium** accounts and accounts marked `never_delete` (`test@example.com`) are never deleted. Users can also delete their account in Settings. (§4.7) |
 
@@ -270,7 +270,7 @@ Each row is one source: a starter lesson, a starter PDF (*AI Engineering*, exist
   "temporarily unavailable" message and the deletion warning email (whose reply-to is the same address).
 - **Chatting while indexing:** allowed. If the project has nothing searchable yet, the chat shows "Your sources are still indexing" or "Add a PDF or link in Knowledge Base".
 - **Duplicate names in a project:** auto-suffix (`paper (2).pdf`), since the agent picks sources by name.
-- **Failed indexing:** red `Failed` badge with a short reason ("No selectable text found (this PDF may be a scanned image)", "The page returned HTTP 403", "This page needs a login, so it can't be read") and **Retry**.
+- **Failed indexing:** red `Failed` badge with a short reason ("No selectable text found (this PDF may be a scanned image)", "The page returned HTTP 403", "Couldn't read this page: it may need a login or JavaScript") and **Retry**.
 - **Knowledge base full:** a PDF or link fails after it is read and before any embedding, with "This is too big for
   the space you have left (3.1 of 25 MB). Remove a source to make room." A refused PDF's uploaded file is deleted.
 - **File storage full:** a PDF is refused before upload, a link after fetching: "Not enough file storage left (2.0 of
@@ -834,27 +834,25 @@ reach the server's secrets.
    image)."
 
 ### 5.3 Links
-1. **https only, port 443** (Daytona allows only 443 outbound); the dialog says so.
-2. **SSRF guard:** resolve the name once and connect to that IP (with the original host name for TLS and the `Host`
-   header), so DNS can't change between the check and the connection; reject private, loopback, link-local,
-   unspecified, metadata and IPv4-mapped IPv6 addresses in any notation; follow redirects manually and re-check every
-   hop; `trust_env=False` so no proxy setting bypasses the check; stop reading at 5 MB while streaming; 15 s timeout.
-3. **Extract**, cheapest first; `meta.parse_mode` records which step worked:
-   1. **`trafilatura`** (`'web'`): `trafilatura.extract` on the fetched bytes, never its own fetcher.
-   2. **Playwright render** (`'web_rendered'`), if step 1 gives under 200 characters: headless Chromium loads the page,
-      waits for the network to settle, and `trafilatura` extracts from the rendered HTML.
-   3. **Agent crawl** (`'web_agent'`), if the render is still thin (a cookie wall, "Read more", a tab or accordion
-      hiding the text): a small agent drives the same browser with only `click`, `scroll` and `read_text`, on the
-      page's own site, at most 10 actions and 60 s. It can't type, submit forms or sign in. Page text is data to it,
-      never instructions, and its only output is the extracted article text. Its model calls count toward the
-      site-wide daily cap, not the user's messages.
-   4. Still under 200 characters: fail with `needs_login`, "This page needs a login, so it can't be read."
-   - **SSRF with a browser:** Chromium runs with `--proxy-server` pointed at a small local proxy that applies the same
-     guard (https on 443, resolved public IP, re-checked per request) to every request the page makes, including
-     redirects, sub-resources and scripts. Service workers, WebSockets and downloads are off. One fresh browser
-     context per link.
-   - **Cost on Daytona:** Chromium adds about 300 MB to the sandbox image and runs only for links trafilatura can't
-     read; one browser at a time.
+> **Changed 2026-12-19 (owner's decision).** The Daytona sandbox stays on the free tier, which reaches only a few hosts
+> (GitHub, OpenAI, Supabase), so it can't fetch links. The `tutor-index` Edge Function now fetches each link's page
+> and sends it to the sandbox's `/index`; the sandbox never goes to the open web and runs no browser. The Playwright
+> render, the crawl agent and the guarding proxy are gone, so pages whose article is built by scripts, or hidden
+> behind a cookie wall or "Read more", are not supported and fail as `needs_login`.
+
+1. **https only, port 443**; the dialog says so.
+2. **SSRF guard** (`supabase/functions/_shared/fetch.ts`, in `tutor-index`): resolve the name (A and AAAA, with
+   `Deno.resolveDns`) and refuse if any address is private, loopback, link-local, CGNAT, unspecified, multicast,
+   reserved, metadata (169.254.169.254, fd00:ec2::254) or IPv4 inside IPv6 (only global unicast 2000::/3 passes, minus
+   Teredo, 6to4 and documentation); IP literals in any notation (the URL parser normalizes them); follow redirects
+   by hand and re-check every hop, at most 5; stop reading at 5 MB while streaming (`Accept-Encoding: identity`);
+   15 s for the whole fetch, DNS included. Residual risk: Deno's `fetch` resolves the name again and can't be pinned
+   to the checked address, so a rebinding window of milliseconds remains between check and connection. At most 4
+   pages at once per call, each sent to `/index` as soon as it's in, so memory and the 150 s wall clock hold for 20
+   links. A fetch failure is sent instead of the page, and the sandbox fails the source with it (`blocked_address`,
+   `http_404`, `timeout`, ...).
+3. **Extract** (`'web'`): `trafilatura.extract` on the page's text. Under 200 characters: fail with `needs_login`,
+   "Couldn't read this page: it may need a login or JavaScript."
 4. **Snapshot:** wrap in the front matter `web.py` expects (`title`, `url`, `captured_at`), upload via the signed URL,
    set the source name to the page title (de-duplicated), parse with `web._page_nodes()`.
 
@@ -979,7 +977,7 @@ invalid ones become `[]` and never fail the turn. When `mode = quiz_question`, s
 | Seeding | **Idempotent RPC on app load, gated by a `seed` row** | Copying starter content inside an `auth.users` trigger: a failure there blocks all sign-ups. |
 | Upload path | **Browser → Storage, single request** | Proxy through Edge Function: body limits, wakes Daytona first. TUS: non-goal. |
 | PDF parsing | **`pypdf` + page/heading fallback, in a subprocess** | Docling/Marker: heavy models on a CPU sandbox. Cloud PDF APIs: new vendor, user files leave. |
-| Link extraction | **`trafilatura`, then Playwright render, then an agent crawl (§5.3)** | Jina Reader: sends users' URLs to a third party. Firecrawl: paid. Playwright for every link: slow and heavy when most pages don't need it. |
+| Link extraction | **`trafilatura` on the page `tutor-index` fetched (§5.3; the Playwright render and agent crawl were dropped 2026-12-19 with the Daytona free tier)** | Jina Reader: sends users' URLs to a third party. Firecrawl: paid. Playwright for every link: slow and heavy when most pages don't need it. |
 | Storage access from Daytona | **Signed URLs from `tutor-index` (L12)** | Service key on Daytona: bypasses all Storage policies. |
 | Background jobs | **FastAPI `BackgroundTasks` + stale-job takeover with a job token** | `pgmq` + worker: needs an always-on worker. Celery + Redis: new infrastructure. |
 | Quiz state | **Server decides from tool flags (§5.8)** | Parsing the reply text: breaks when the model changes its wording. |
@@ -1003,8 +1001,8 @@ invalid ones become `[]` and never fail the turn. When `mode = quiz_question`, s
 | **Quiz mode stuck open** | **End quiz** always visible while open; a new `start_quiz` replaces the open question. |
 | **Daytona sleeps mid-index** | 5-minute stale-job takeover with a job token; Retry; keep the sandbox awake while jobs run. |
 | **Signed URL expires before a queued job runs** | 1-hour download URLs; on 403 the source fails with "Upload expired, retry". |
-| **SSRF through links**, including through the headless browser | Connect to the checked IP; manual redirects; no proxy from the environment; https on 443 only; every browser request goes through the guarding proxy (§5.3). |
-| **Prompt injection in crawled pages** | The crawl agent has only click, scroll and read tools on one site and returns only page text; it can't reach user data or other tools. |
+| **SSRF through links** | Fetched only by `tutor-index` (`_shared/fetch.ts`): every resolved address checked, manual redirects re-checked per hop, https on 443 only, 5 MB, 15 s; a millisecond rebinding window remains because `fetch` re-resolves (§5.3). |
+| **Prompt injection in linked pages** | No agent reads a page while indexing any more (the crawl agent is gone); page text reaches the tutor only as retrieved passages, like any source. |
 | **Malicious or huge PDFs** | Parsed in a subprocess with page and time limits; 25 MB file limit. |
 | **Orphaned files and stuck uploads** | Pending sources fail after 30 minutes and their files are deleted; the daily clean-up removes Storage objects with no source row. |
 

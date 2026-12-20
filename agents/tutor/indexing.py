@@ -2,10 +2,11 @@
 202.
 
 Per source: claim it (the lease), then either download the PDF through the signed URL the tutor-index Edge Function
-minted and parse it in a subprocess, or read the link (links.py: SSRF-guarded fetch, extraction, snapshot, whose
-size is checked against file storage); chunk, reserve knowledge base space before any embedding, embed and stage in
-batches, upload a link's snapshot through its signed upload URL, then commit (the version swap). Any failure fails the source with a reason the Knowledge Base shows. When a batch
-leaves nothing pending in a project, its two starter prompts are refreshed from the catalog (§5.6).
+minted and parse it in a subprocess, or read the link's page, which the Edge Function fetched and sent (links.py:
+extraction, snapshot, whose size is checked against file storage); chunk, reserve knowledge base space before any
+embedding, embed and stage in batches, upload a link's snapshot through its signed upload URL, then commit (the
+version swap). Any failure fails the source with a reason the Knowledge Base shows. When a batch leaves nothing
+pending in a project, its two starter prompts are refreshed from the catalog (§5.6).
 """
 
 import asyncio
@@ -22,7 +23,7 @@ from uuid import UUID
 
 import httpx
 from fastapi.concurrency import run_in_threadpool
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 from pydantic_ai import Agent
 
 from agents.tutor import ingest, links, store as stores
@@ -30,6 +31,7 @@ from agents.tutor.db import CHAT_MODEL
 from agents.tutor.ingest import Node, OutlineEntry
 
 MAX_FILE_BYTES = 25 * 1024 * 1024  # the bucket's file size limit
+PAGE_MAX_CHARS = 5 * 1024 * 1024  # the Edge Function's 5 MB page cap; decoding never yields more characters than bytes
 PARSE_TIMEOUT_S = 60
 DOWNLOAD_TIMEOUT_S = 60
 UPLOAD_TIMEOUT_S = 60
@@ -43,7 +45,6 @@ PARSE_SCRIPT = Path(__file__).with_name("pdf_parse.py")
 HEADING = re.compile(r"^\s{0,3}#{1,3}\s+(\S.*?)\s*#*\s*$")
 
 Embed = Callable[[list[str]], Awaitable[list[list[float]]]]
-ReadLink = Callable[..., Awaitable[tuple[links.Extracted, str]]]
 log = logging.getLogger(__name__)
 
 
@@ -54,12 +55,28 @@ class IndexSource(BaseModel):
     byte_size: int = Field(ge=0, le=MAX_FILE_BYTES)  # the object's real size in Storage
 
 
+class LinkPage(BaseModel):
+    """The link's page as the Edge Function fetched it (_shared/fetch.ts): 5 MB at most, decoded."""
+    url: str = Field(pattern=r"^https://", max_length=8192)  # after redirects
+    content_type: Literal["text/html", "text/plain", "application/xhtml+xml"]
+    text: str = Field(max_length=PAGE_MAX_CHARS)
+
+
 class LinkSource(BaseModel):
-    """A user's link (step 6): its URL, and a signed upload URL for the snapshot at {uid}/{id}.md."""
+    """A user's link (step 6): its URL, a signed upload URL for the snapshot at {uid}/{id}.md, and either the page or
+    why the Edge Function couldn't fetch it (a meta.error code: blocked_address, http_404, timeout, ...)."""
     id: UUID
     kind: Literal["web"]
     origin: str = Field(pattern=r"^https://", max_length=2048)
     put_url: str = Field(pattern=r"^https?://")
+    page: LinkPage | None = None
+    error: str | None = Field(None, pattern=r"^[a-z0-9_]{1,40}$")
+
+    @model_validator(mode="after")
+    def page_or_error(self) -> "LinkSource":
+        if (self.page is None) == (self.error is None):
+            raise ValueError("send either page or error")
+        return self
 
 
 class IndexIn(BaseModel):
@@ -175,22 +192,13 @@ async def pdf_job(source: IndexSource, fetch: Callable[[str], Awaitable[bytes]])
         return pdf_nodes(*await parse_pdf(path))
 
 
-def crawl_allowed(store: stores.Store, user_id: UUID, source_id: UUID) -> links.CrawlAllowed:
-    """Logs the crawl agent's run as a site-wide turn (never the user's messages, §5.3); False past the daily cap."""
-    async def allowed() -> bool:
-        turn = await run_in_threadpool(store.begin_turn, user_id, None, {"via": "link_crawl",
-                                                                         "source_id": str(source_id)})
-        turn_id, today = turn  # counts=False: never the limit body
-        ok = today <= links.DAILY_LIMIT
-        await run_in_threadpool(store.finish_turn, turn_id, "ok" if ok else "limit", {})
-        return ok
-    return allowed
-
-
-async def link_job(store: stores.Store, user_id: UUID, source: LinkSource, lease: str, read: ReadLink
-                   ) -> tuple[str, list[Node], bytes]:
-    """(parse_mode, nodes, snapshot bytes) once the snapshot fits file storage, else Failed (no_storage)."""
-    extracted, md = await read(source.origin, crawl_allowed=crawl_allowed(store, user_id, source.id))
+async def link_job(store: stores.Store, source: LinkSource, lease: str) -> tuple[str, list[Node], bytes]:
+    """(parse_mode, nodes, snapshot bytes) once the snapshot fits file storage, else Failed (the fetch's reason,
+    needs_login, no_storage)."""
+    if source.page is None:
+        raise Failed(source.error or "failed")
+    page = source.page
+    extracted, md = await run_in_threadpool(links.read_page, page.url, page.content_type, page.text)
     data = md.encode()
     if not await run_in_threadpool(store.record_snapshot, source.id, lease, len(data), extracted.title):
         raise Failed("no_storage")  # already failed by record_snapshot
@@ -198,7 +206,7 @@ async def link_job(store: stores.Store, user_id: UUID, source: LinkSource, lease
 
 
 async def index_one(store: stores.Store, user_id: UUID, source: IndexSource | LinkSource, embed: Embed,
-                    fetch: Callable[[str], Awaitable[bytes]] = download, read: ReadLink | None = None,
+                    fetch: Callable[[str], Awaitable[bytes]] = download,
                     put: Callable[[str, bytes], Awaitable[None]] | None = None) -> dict[str, Any] | None:
     """Indexes one source; the commit's {"project_id", "busy"}, or None if it wasn't claimed or failed."""
     real_size = source.byte_size if isinstance(source, IndexSource) else None
@@ -211,7 +219,7 @@ async def index_one(store: stores.Store, user_id: UUID, source: IndexSource | Li
         if isinstance(source, IndexSource):
             mode, nodes = await pdf_job(source, fetch)
         else:
-            mode, nodes, snapshot = await link_job(store, user_id, source, lease, read or links.read_link)
+            mode, nodes, snapshot = await link_job(store, source, lease)
         rows = ingest.chunk_rows(nodes)
         if not rows:
             raise Failed("no_text")

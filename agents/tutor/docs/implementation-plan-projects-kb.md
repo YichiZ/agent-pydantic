@@ -208,6 +208,12 @@ SSRF guard (`agents/tutor/fetch.py`, built on `claude/step6-ssrf-guard`; also se
 compressed page can't expand past the 5 MB cap in memory), then `trafilatura` → Playwright render → crawl agent,
 guarding proxy for the browser, snapshot upload, Refresh. Link and SSRF evals (§8.2).
 
+**Changed after merge (2026-12-19, owner's decision):** the Daytona free tier can't reach the open web, and the owner
+keeps the free tier, so the `tutor-index` Edge Function fetches each link (`_shared/fetch.ts`, the SSRF guard ported to
+Deno) and sends the page to `/index`, for adds and Refresh alike. `fetch.py`, `link_browser.py`, `guard_proxy.py`
+and Chromium in the Daytona image are deleted; pages that need JavaScript, a cookie wall click or "Read more" fail as
+`needs_login`. The link evals run the Deno fetch (`fetch_cli.ts`).
+
 ## Step 7 — Hardening (target 2027-01-26)
 
 `tutor-cleanup` (cron secret, warning email via Resend, 45-day deletion with the safety caps, orphan files and stuck

@@ -17,6 +17,8 @@ export type GetUser = (token: string) => Promise<string | null>;
 export interface Deps {
   env: Env;
   fetch: Fetch;
+  /** DNS for the link fetch (fetch.ts): every address a name resolves to. */
+  resolve: (host: string) => Promise<string[]>;
   sleep: Sleep;
   now: Now;
   getUser: GetUser;

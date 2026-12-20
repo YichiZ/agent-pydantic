@@ -74,15 +74,12 @@ def build_image(sha: str):
 
     return (
         Image.debian_slim("3.13")
-        .env({"PLAYWRIGHT_BROWSERS_PATH": "/ms-playwright"})  # the same at build and run, whatever user runs it
         .run_commands(
             "apt-get update && apt-get install -y --no-install-recommends git && rm -rf /var/lib/apt/lists/*",
             "pip install uv",
             f"git init /app && cd /app && git remote add origin {REPO} && git fetch --depth 1 origin {sha} "
             "&& git checkout FETCH_HEAD",
             "cd /app && uv sync --frozen --no-dev",
-            # Step 6: headless Chromium (about 300 MB with its libraries) for links trafilatura can't read (§5.3).
-            "cd /app && uv run --no-sync playwright install --with-deps --only-shell chromium",
         )
         .workdir("/app")
         .entrypoint(serve_entrypoint())

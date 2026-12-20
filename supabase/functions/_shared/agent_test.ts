@@ -251,6 +251,7 @@ function deps(over: Partial<Deps> = {}): Deps {
     sleep: c.sleep,
     now: c.now,
     getUser: (token) => Promise.resolve(token === "good" ? "u1" : null),
+    resolve: () => Promise.resolve([]),
     ...over,
   };
 }
