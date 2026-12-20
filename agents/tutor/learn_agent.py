@@ -5,7 +5,7 @@ the state with the turn. Search is locked to the session's chapter."""
 import asyncio
 import uuid
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from functools import cache
 from typing import Literal
 
@@ -208,4 +208,4 @@ def learn_agent() -> Agent[LearnDeps, str]:
 
 
 def now_utc() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)

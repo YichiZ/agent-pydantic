@@ -7,20 +7,26 @@ import time
 import uuid
 
 import httpx
-
 import psycopg
 import pytest
 from fastapi.testclient import TestClient
 from pydantic_ai import models
 from pydantic_ai.exceptions import ModelHTTPError
-from pydantic_ai.messages import (ModelRequest, ModelResponse, RetryPromptPart, TextPart, ToolCallPart, ToolReturnPart,
-                                  UserPromptPart)
+from pydantic_ai.messages import (
+    ModelRequest,
+    ModelResponse,
+    RetryPromptPart,
+    TextPart,
+    ToolCallPart,
+    ToolReturnPart,
+    UserPromptPart,
+)
 from pydantic_ai.models.function import FunctionModel
 
 from agents.tutor import db
 from agents.tutor import store as stores
-from agents.tutor.agent_token import agent_token
 from agents.tutor.agent import study_agent
+from agents.tutor.agent_token import agent_token
 from agents.tutor.server import app
 from agents.tutor.tests.conftest import JWT_SECRET, REST_URL, TEST_URL, source_id, user
 from agents.tutor.tests.test_agent import add

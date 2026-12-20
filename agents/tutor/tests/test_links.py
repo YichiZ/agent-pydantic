@@ -9,7 +9,8 @@ import uuid
 import psycopg
 import pytest
 
-from agents.tutor import indexing, links, store as stores
+from agents.tutor import indexing, links
+from agents.tutor import store as stores
 from agents.tutor.agent_token import agent_token
 from agents.tutor.tests.conftest import JWT_SECRET, project, user
 from agents.tutor.tests.test_projects import as_user

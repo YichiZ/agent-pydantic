@@ -15,7 +15,8 @@ from fastapi.testclient import TestClient
 from pydantic_ai import models
 from pydantic_ai.models.test import TestModel
 
-from agents.tutor import db, indexing, ingest, store as stores
+from agents.tutor import db, indexing, ingest
+from agents.tutor import store as stores
 from agents.tutor.agent_token import agent_token
 from agents.tutor.ingest import OutlineEntry
 from agents.tutor.server import app

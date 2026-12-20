@@ -1,7 +1,7 @@
 """Learn mode's level rules (learn.py): pure functions over the session's saved state, one test per rule of design doc
 §3.7.3 and socratic-prototype-findings.md §6."""
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -9,7 +9,7 @@ from agents.tutor import learn
 
 NAMES = ["Tokens", "Sampling", "Attention", "Caching"]
 OUTLINE = ["LLM › Tokens", "LLM › Sampling", "LLM › Attention", "LLM › Caching"]
-NOW = datetime(2026, 12, 19, 12, tzinfo=timezone.utc)
+NOW = datetime(2026, 12, 19, 12, tzinfo=UTC)
 
 
 def session(goal: int = 4, names=NAMES) -> dict:

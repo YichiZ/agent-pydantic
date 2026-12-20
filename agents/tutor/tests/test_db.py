@@ -13,6 +13,7 @@ from agents.tutor.store import rrf
 from agents.tutor.tests.conftest import project, source_id, user
 from agents.tutor.tests.test_chats import new_chat
 
+
 def test_init_db_creates_tables(conn):
     db.init_db(conn)  # idempotent on top of the fixture's reset
     assert conn.execute("SELECT count(*) FROM chunks").fetchone()[0] == 0

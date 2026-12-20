@@ -26,9 +26,11 @@ from pydantic import BaseModel, Field, model_validator
 from pydantic_ai.exceptions import ModelAPIError, UserError
 from pydantic_ai.messages import ModelMessage, ModelRequest, ModelResponse, TextPart, UserPromptPart
 
-from agents.tutor import db, indexing, learn, store as stores
+from agents.tutor import db, indexing, learn
+from agents.tutor import store as stores
 from agents.tutor.agent import Deps, split_suggestions, study_agent, without_suggestions
-from agents.tutor.learn_agent import BUTTON_TEXT as LEARN_BUTTON_TEXT, LearnDeps, learn_agent, now_utc
+from agents.tutor.learn_agent import BUTTON_TEXT as LEARN_BUTTON_TEXT
+from agents.tutor.learn_agent import LearnDeps, learn_agent, now_utc
 
 NO_SECRET = "TUTOR_SECRET is not set: the server needs the secret the Edge Function sends as X-Tutor-Secret"
 NO_DB = "the tutor can't reach its database; try again"  # fixed: connect errors name the host and user

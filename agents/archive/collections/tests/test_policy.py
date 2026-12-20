@@ -4,7 +4,7 @@ from decimal import Decimal
 
 import pytest
 
-from agents.archive.collections.data_model import Application, ApprovalStatus, CollectionsDb, AutonomyLevel, Channel
+from agents.archive.collections.data_model import Application, ApprovalStatus, AutonomyLevel, Channel, CollectionsDb
 from agents.archive.collections.environment import call_env_function, call_tool, fresh_store
 from agents.archive.collections.evals.tasks import DB_PATH, DOCUMENTS_DIR
 from agents.archive.collections.policy import (

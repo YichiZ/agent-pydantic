@@ -26,7 +26,8 @@ from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field, model_validator
 from pydantic_ai import Agent
 
-from agents.tutor import ingest, links, store as stores
+from agents.tutor import ingest, links
+from agents.tutor import store as stores
 from agents.tutor.db import CHAT_MODEL
 from agents.tutor.ingest import Node, OutlineEntry
 

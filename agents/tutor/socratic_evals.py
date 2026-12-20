@@ -18,7 +18,7 @@ import time
 import uuid
 from collections import Counter
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from functools import cache
 from pathlib import Path
 from typing import Literal
@@ -239,7 +239,7 @@ async def tutor_turn(store, chat_id: uuid.UUID, uid: uuid.UUID, text: str | None
 
 
 async def learner_says(s: Session, ledger: str, terms: set[str]) -> str:
-    for attempt in range(3):
+    for _attempt in range(3):
         r = await learner_agent().run(learner_prompt(s.persona, s.case, s.transcript))
         s.learner_in += r.usage.input_tokens
         s.learner_out += r.usage.output_tokens
@@ -296,7 +296,7 @@ async def run_session(s: Session, uid: uuid.UUID) -> Session:
                 break
             if s.resume and s.resume_first is None and any(v >= 4 for v, _ in lv.values()):
                 strong = [n for n, (v, _) in lv.items() if v >= 4]
-                aged = {**s.state, "last_turn_at": (datetime.now(timezone.utc) - timedelta(days=2)).isoformat()}
+                aged = {**s.state, "last_turn_at": (datetime.now(UTC) - timedelta(days=2)).isoformat()}
                 conn.execute("UPDATE chats SET learn = %s::jsonb WHERE id = %s", (json.dumps(aged), chat))
                 s.resume_first = {"pending": True, "strong": strong}
                 said = text = "Hi, I'm back. Let's continue."

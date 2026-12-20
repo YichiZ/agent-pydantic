@@ -274,7 +274,9 @@ def test_create_project_for_the_caller_only(two, conn):
 # Storage paths: the Storage API runs the policies as role authenticated with the user's JWT claims, so they are
 # checked in SQL the same way (test_uploads.py: upload, read, update and delete, both users).
 from agents.tutor.tests.test_uploads import (  # noqa: E402
-    storage, test_read_and_delete_only_own_folder, test_upload_only_to_own_pending_pdf_path,
+    storage,
+    test_read_and_delete_only_own_folder,
+    test_upload_only_to_own_pending_pdf_path,
 )
 
 __all__ = ["storage", "test_read_and_delete_only_own_folder", "test_upload_only_to_own_pending_pdf_path"]

@@ -8,9 +8,9 @@ import pytest
 from pydantic import ValidationError
 
 from agents.archive.collections.data_model import (
-    CollectionsDb,
     AutonomyLevel,
     Channel,
+    CollectionsDb,
     CreditStatus,
     Dispute,
     DisputeCategory,

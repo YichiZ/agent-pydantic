@@ -15,7 +15,6 @@ from agents.archive.collections.evals.scoreboard import (
 )
 from agents.archive.collections.evals.tasks import load_tasks
 
-
 # The eval grid (plan section 2.6), on hand-built trial results.
 
 

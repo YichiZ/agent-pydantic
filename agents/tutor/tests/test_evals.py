@@ -39,9 +39,7 @@ def test_p95_nearest_rank():
 
 
 def test_main_unknown_project_one_line(conn, monkeypatch, capsys):
-    from agents.tutor.tests.conftest import TEST_URL
-
-    from agents.tutor.tests.conftest import project
+    from agents.tutor.tests.conftest import TEST_URL, project
 
     monkeypatch.setattr(db, "DATABASE_URL", TEST_URL)
     project(conn, "Nope", "b@test")  # someone else's project of that name

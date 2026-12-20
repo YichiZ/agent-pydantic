@@ -15,8 +15,8 @@ from pydantic_ai.messages import ModelMessage, ModelRequest, ModelResponse, Syst
 
 from agents.tutor import ingest
 from agents.tutor.db import CHAT_MODEL, choose_section
-from agents.tutor.store import Catalog, Hit, Store
 from agents.tutor.ingest import SEP
+from agents.tutor.store import Catalog, Hit, Store
 
 QUIZ_PASSAGES = 6
 RECENT_QUESTIONS = 3
