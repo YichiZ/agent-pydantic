@@ -26,7 +26,7 @@ function Bar({ value, label, tone }: { value: number; label: string; tone: 'pine
 
 export function Evidence() {
   return (
-    <section id="why-quizzes" aria-labelledby="why-heading" className="scroll-mt-20 py-24 md:py-32">
+    <section id="why-quizzes" aria-labelledby="why-heading" className="scroll-mt-20 border-t border-border py-24 md:py-32">
       <Container className="grid gap-14 md:grid-cols-12 md:gap-12">
         <div className="md:col-span-5">
           <Heading id="why-heading">Rereading feels like learning. Recalling is what sticks.</Heading>

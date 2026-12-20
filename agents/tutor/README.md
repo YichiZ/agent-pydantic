@@ -136,11 +136,15 @@ gitignored `agents/tutor/data/`.
 
 Live at https://main.d1bdtuu1pmh5v9.amplifyapp.com.
 
-| Landing page | A cited answer |
+| Landing page | Chats: a cited answer with follow-up chips |
 |---|---|
-| ![Landing page](docs/landing.png) | ![A chat answer with citation chips](docs/chat.png) |
-| **A graded quiz answer** | **On a phone** |
-| ![A quiz reply marked Partial 1/2](docs/quiz.png) | <img src="docs/phone.png" alt="The chat on a 390px phone screen" width="240"> |
+| ![Landing page](docs/landing.png) | ![A chat answer with citation chips and follow-up chips](docs/chat.png) |
+| **Quiz mode** | **Learn (Beta): a session with its skill map** |
+| ![An open quiz question with I don't know, Hint and End quiz](docs/quiz.png) | ![A Learn session on LLM Fundamentals with its skill map](docs/learn.png) |
+| **Knowledge Base, with the docked chat** | **Profile: usage against the free-plan limits** |
+| ![The Knowledge Base with starter lessons and a docked chat](docs/kb.png) | ![Profile with messages, new projects, knowledge base and file storage left](docs/profile.png) |
+| **On a phone** | |
+| <img src="docs/phone.png" alt="The chat on a 390px phone screen" width="240"> | |
 
 A React app (`web/tutor`) signs in with Supabase Auth and reads chats through PostgREST; each message goes through
 the `tutor-turn` Edge Function (which wakes the Daytona sandbox via `tutor-wake` when it sleeps) to this agent's HTTP
@@ -190,7 +194,9 @@ is a drawer behind the button at the top left, and on Chats a threads button ope
 
 Tests: `npm test` runs the unit tests (Vitest); `npm run test:e2e` runs the Playwright tests in `web/tutor/e2e/`,
 which drive the real app in Chromium against a fake Supabase (`e2e/fake-supabase.ts`), so they need no account and
-cost nothing (first run: `npx playwright install chromium`). The screenshots above come from the same fake.
+cost nothing (first run: `npx playwright install chromium`). The screenshots above, and the landing page's tour
+(`public/tour/`, converted with `cwebp`), come from the same fake: `SHOTS_DIR=<folder> npx playwright test
+e2e/screenshots.spec.ts` (skipped without `SHOTS_DIR`).
 
 1. Once, and after upgrades: `uv run --env-file <main checkout>/.env python -m agents tutor migrate` (prints
    `tutor schema migrated`). It adds the transcript view, row security, the browser's grants, the agent's functions

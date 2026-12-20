@@ -4,6 +4,7 @@ import { Header } from './landing/Header'
 import { HeroDemo } from './landing/HeroDemo'
 import { HowItWorks } from './landing/HowItWorks'
 import { Learn } from './landing/Learn'
+import { Tour } from './landing/Tour'
 import { Evidence, Faq, FinalCta, Footer, FreePlan } from './landing/sections'
 import { Container } from './landing/ui'
 import { CTA, QUIET } from './landing/styles'
@@ -47,6 +48,7 @@ export function Landing() {
         <Hero />
         <HowItWorks />
         <Learn />
+        <Tour />
         <Evidence />
         <FreePlan />
         <Faq />

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
 import { Landing } from './Landing'
 
@@ -38,5 +38,16 @@ describe('Landing', () => {
       expect(screen.getByText(limit)).toBeTruthy()
     }
     expect(screen.getByText(/45 days/)).toBeTruthy()
+  })
+
+  it('the tour shows one app page at a time', () => {
+    render(<Landing />)
+    const tour = screen.getByRole('group', { name: 'App pages' })
+    const learn = within(tour).getByRole('button', { name: 'Learn' })
+    expect(within(tour).getByRole('button', { name: 'Chats' }).getAttribute('aria-pressed')).toBe('true')
+    fireEvent.click(learn)
+    expect(learn.getAttribute('aria-pressed')).toBe('true')
+    expect(screen.getByRole('img', { name: /The Learn page/ }).getAttribute('src')).toBe('/tour/learn.webp')
+    expect(screen.queryByRole('img', { name: /The Chats page/ })).toBeNull()  // hidden ones are out of the tree
   })
 })
