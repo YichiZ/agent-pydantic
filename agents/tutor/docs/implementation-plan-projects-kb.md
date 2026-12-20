@@ -4,18 +4,18 @@ Implements [design-doc-projects-kb.md](design-doc-projects-kb.md) (rev 4.1). Sec
 Each step is one PR off `main`. A step is done only after it is merged, deployed and has passed the live e2e
 check below.
 
-## Status (2026-12-19)
+## Status (2026-12-20): all steps live
 
 | Step | State | PRs |
 |---|---|---|
 | 0. Socratic prototype | **Done.** Decisions recorded (see Step 4) | #56 |
 | 1. Chips and quiz mode | **Done**, live | #55, #57 (evals) |
 | 2. Per-user projects | **Done**, live; production migrated (backup kept) | #58, #59 (citation fix) |
-| 3. New shell | Built and tested; shipping | — |
-| 4. Learn mode | Next, in parallel with 5 and 7 | — |
-| 5. PDF uploads | Next, in parallel with 4 and 7 | — |
-| 6. Links | SSRF guard built ahead (branch `claude/step6-ssrf-guard`, pushed, 87 tests); the rest after step 5 | — |
-| 7. Hardening | Next, in parallel with 4 and 5. **Target 2027-01-26** (38 days after step 2 went live; see Step 7 for why late is safe) | — |
+| 3. New shell | **Done**, live | #60 |
+| 4. Learn mode | **Live as Beta**: 8 of 18 §8.2 targets after 3 eval rounds (owner's call: ship as Beta). Eval-round prompt fixes listed in #66 for review | #66 |
+| 5. PDF uploads | **Done**, live | #62 |
+| 6. Links | **Done**, live. The page fetch moved to `tutor-index` on Supabase Edge: Daytona stays on its free tier, which reaches only a few hosts (owner's decision). No browser render or crawl agent, so JavaScript-only pages fail as "may need a login or JavaScript" | #63, #64, #65 |
+| 7. Hardening | **Done**, live. Clean-up job scheduled daily 03:00 UTC with sending off, so it acts only on deletion requests and files until the Resend domain is verified. `never_delete`: test@example.com only (owner's call) | #61 |
 
 ## Estimate (revised after steps 1 and 2)
 
@@ -242,7 +242,11 @@ delete anyone unwarned):
 |---|---|
 | Search functions' own owner check (§4.3) | Step 7 |
 | `restore_starter_sources` re-adding missing template rows (§4.6) | When anything can delete a starter row |
-| A typed follow-up mid-quiz moves the quiz label to that reply (the question's position isn't saved in `turn_state`) | Step 4, which reworks question state anyway |
+| A typed follow-up mid-quiz moves the quiz label to that reply (the question's position isn't saved in `turn_state`) | Open |
+| Project starter prompts aren't refreshed when a source is deleted (they can ask about a removed PDF) | Open |
+| The docked chat opens a new chat after a full reload instead of the last thread | Open |
+| Learn: Expert messages to mastery 22–36 (target ≤15), false mastery on 1 subskill in 2 Bluffer sessions, one-question-per-turn worst 0.85 | Next Learn round, after the hand-labelled transcripts |
+| Learn evals covered 4 of 8 chapters; Novice messages to mastery never measured | Next Learn round |
 
 ## Owner items (Yichi)
 
@@ -251,7 +255,8 @@ delete anyone unwarned):
 | Cloudflare Turnstile keys (site key in Amplify, secret in Supabase Auth) | Any time; sign-up stays open until then | Open |
 | Supabase Auth email confirmation setting | With Turnstile | Open |
 | Resend domain for lifeopsapp.com (DNS) and a `support@` address | Step 7 sending warnings | Open |
-| Confirm which accounts get `never_delete` (test@example.com, your own) | Step 7 first live run | Open |
+| Confirm which accounts get `never_delete` | Step 7 first live run | Done (test@example.com only) |
+| Review the Learn prompt fixes from eval rounds 1–3 (listed in #66) | Learn leaving Beta | Open |
 | Hand-label 10 Learn transcripts to calibrate the judge (§8.2 Process 5); optionally review the key-idea lists (findings §8) | Step 4 scores stop being provisional | Open |
 | `VITE_SUPPORT_EMAIL` | Contact the founder link | Done (yichi@lifeopsapp.com) |
 | Learn prompt and level rules | Step 4 | Done (#56) |
