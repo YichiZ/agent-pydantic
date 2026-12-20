@@ -246,6 +246,17 @@ def test_create_project_uses_the_monthly_allowance(conn):
     assert call(conn, uid, "SELECT tutor.create_project('Fourth')")["error"] == "limit"
 
 
+def test_premium_creates_projects_without_a_monthly_limit(conn):
+    free, paid = user(conn), user(conn, "b@test")
+    conn.execute("UPDATE auth.users SET raw_app_meta_data = '{\"plan\": \"premium\"}' WHERE id = %s", (paid,))
+    for uid in (free, paid):
+        for name in ("One", "Two"):
+            assert "id" in call(conn, uid, "SELECT tutor.create_project(%s)", (name,))
+    assert call(conn, free, "SELECT tutor.create_project('Three')")["error"] == "limit"
+    assert "id" in call(conn, paid, "SELECT tutor.create_project('Three')")
+    assert call(conn, paid, "SELECT tutor.my_usage()")["projects"]["used"] == 3
+
+
 @pytest.mark.parametrize("name", ["", "   ", "x" * 81])
 def test_create_project_checks_the_name(conn, name):
     with pytest.raises(psycopg.errors.CheckViolation):

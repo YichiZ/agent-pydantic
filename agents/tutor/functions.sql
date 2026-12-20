@@ -199,26 +199,34 @@ $$;
 
 -- --- Monthly allowances (§4.5.1) ---
 
+-- The user's plan: 'premium' only when auth app_metadata's plan is exactly 'premium' (only the service key writes
+-- it), else 'free', so a missing or mistyped value never means unlimited. Internal.
+CREATE FUNCTION tutor.user_plan(uid uuid) RETURNS text
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = tutor, extensions, public, pg_temp AS $$
+  SELECT CASE WHEN (SELECT u.raw_app_meta_data->>'plan' FROM auth.users u WHERE u.id = uid) = 'premium'
+              THEN 'premium' ELSE 'free' END
+$$;
+
 -- The plan's value for one of the four user limits: messages and projects a month, kb_bytes and file_bytes in total.
--- NULL for an unknown plan or name. Internal.
+-- Premium is free with unlimited projects (NULL). Else NULL for an unknown plan or name. Internal.
 CREATE FUNCTION tutor.limit_value(plan text, what text) RETURNS bigint
 LANGUAGE sql IMMUTABLE SECURITY DEFINER SET search_path = tutor, extensions, public, pg_temp AS $$
-  SELECT CASE WHEN plan = 'free' THEN
+  SELECT CASE WHEN plan = 'free' OR (plan = 'premium' AND what <> 'projects') THEN
     CASE what WHEN 'messages' THEN 100 WHEN 'projects' THEN 2
               WHEN 'kb_bytes' THEN 25 * 1024 * 1024 WHEN 'file_bytes' THEN 25 * 1024 * 1024 END
   END::bigint
 $$;
 
 -- {"limit", "used", "max", "resets_on"} of the user's monthly allowance for activity kind 'turn' (limit "messages")
--- or 'project' ("projects"): this month's (UTC) counted rows that are pending or ok. Internal.
--- ponytail: every user is on the free plan; read raw_app_meta_data->>'plan' when premium exists (§10).
+-- or 'project' ("projects"): this month's (UTC) counted rows that are pending or ok; max is the user's plan's,
+-- null for unlimited. Internal.
 CREATE FUNCTION tutor.allowance(uid uuid, what text) RETURNS jsonb
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = tutor, extensions, public, pg_temp AS $$
   SELECT jsonb_build_object('limit', l.name,
     'used', (SELECT count(*) FROM activity_log a
              WHERE a.user_id = uid AND a.kind = what AND a.counted AND a.outcome IN ('pending', 'ok')
                AND a.created_at >= date_trunc('month', now(), 'UTC')),
-    'max', limit_value('free', l.name),
+    'max', limit_value(user_plan(uid), l.name),
     'resets_on', to_char(date_trunc('month', now() AT TIME ZONE 'UTC') + interval '1 month', 'YYYY-MM-DD'))
   FROM (SELECT CASE what WHEN 'turn' THEN 'messages' WHEN 'project' THEN 'projects' END AS name) l
 $$;
@@ -232,7 +240,7 @@ DECLARE left_ jsonb; new_id bigint;
 BEGIN
   PERFORM pg_advisory_xact_lock(hashtextextended(uid::text, 0));
   left_ := allowance(uid, what);
-  IF (left_->>'used')::bigint >= (left_->>'max')::bigint THEN
+  IF (left_->>'max') IS NOT NULL AND (left_->>'used')::bigint >= (left_->>'max')::bigint THEN  -- null max: unlimited
     INSERT INTO activity_log (user_id, kind, outcome, chat_id, meta) VALUES (uid, what, 'limit', chat, turn_meta);
     RETURN jsonb_build_object('error', 'limit') || left_;
   END IF;
@@ -365,7 +373,7 @@ BEGIN
 END $$;
 
 -- The caller's plan, allowances, space and Start from … choices (Profile, chat input, Knowledge Base header):
--- {"plan", "messages": {used, max, resets_on}, "projects": {…}, "kb_bytes": {used, max}, "file_bytes": {used, max},
+-- {"plan": "free"|"premium", "messages": {used, max, resets_on}, "projects": {…, max null for premium}, "kb_bytes": {used, max}, "file_bytes": {used, max},
 --  "templates": [slug]}. Space counts the caller's own sources, not starter rows.
 CREATE FUNCTION tutor.my_usage() RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = tutor, extensions, public, pg_temp AS $$
@@ -374,7 +382,7 @@ BEGIN
   IF uid IS NULL THEN RAISE EXCEPTION 'unauthenticated'; END IF;
   SELECT coalesce(sum(s.db_bytes), 0), coalesce(sum(s.byte_size), 0) INTO kb, files
   FROM sources s JOIN projects p ON p.id = s.project_id WHERE p.user_id = uid AND s.template_source_id IS NULL;
-  RETURN jsonb_build_object('plan', 'free',
+  RETURN jsonb_build_object('plan', user_plan(uid),
     'messages', allowance(uid, 'turn') - 'limit', 'projects', allowance(uid, 'project') - 'limit',
     'kb_bytes', jsonb_build_object('used', kb, 'max', limit_value('free', 'kb_bytes')),
     'file_bytes', jsonb_build_object('used', files, 'max', limit_value('free', 'file_bytes')),
@@ -857,8 +865,8 @@ GRANT EXECUTE ON FUNCTION tutor.release_chat TO tutor_agent;
 GRANT EXECUTE ON FUNCTION tutor.append_history TO tutor_agent;
 GRANT EXECUTE ON FUNCTION tutor.begin_turn TO tutor_agent;
 GRANT EXECUTE ON FUNCTION tutor.finish_turn TO tutor_agent;
--- The browser's functions, one line each. copy_template, touch_activity, capacity_paused, limit_value, allowance, use_allowance and
--- allowed_templates are internal: no one's.
+-- The browser's functions, one line each. copy_template, touch_activity, capacity_paused, user_plan, limit_value,
+-- allowance, use_allowance and allowed_templates are internal: no one's.
 GRANT EXECUTE ON FUNCTION tutor.ensure_starter_projects TO authenticated;
 GRANT EXECUTE ON FUNCTION tutor.start_from_template TO authenticated;
 GRANT EXECUTE ON FUNCTION tutor.hide_source TO authenticated;

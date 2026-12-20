@@ -527,8 +527,9 @@ Missing keys mean `free`, `false` and not warned. Last activity is the user's la
 the existence of a `seed` row.
 
 - **Limit values** come from `tutor.limit_value(plan, name)`, a small immutable SQL function (`messages` 100,
-  `projects` 2, `kb_bytes` 25 MB, `file_bytes` 25 MB for `free`). Changing a number is one line in a migration;
-  premium is one more branch (§10).
+  `projects` 2, `kb_bytes` 25 MB, `file_bytes` 25 MB for `free`). Changing a number is one line in a migration.
+  `premium` is the same with unlimited `projects` (NULL); `tutor.user_plan(uid)` is `premium` only when the plan key
+  is exactly `premium`, else `free` (§10).
 - **Per-user lock:** functions that check an allowance or a space limit first take
   `pg_advisory_xact_lock(hashtextextended(uid::text, 0))`, so two parallel requests can't both take the last unit.
 
@@ -1173,7 +1174,8 @@ Not in v1. If usage shows demand (many users hitting the message or storage limi
 could raise the limits (more messages, more space, more projects). The Free-plan limits in L10 are designed so a
 paid tier is a change of numbers per user, not a redesign. A paid tier would also need a paid Supabase plan for
 storage beyond 1 GB. Premium accounts are never deleted for inactivity (L14), and their limits are the `premium`
-branch of `limit_value()`.
+branch of `limit_value()`. Built so far: a `premium` plan with unlimited new projects a month (set by the owner in
+app_metadata, no billing).
 
 ---
 

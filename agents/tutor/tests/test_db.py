@@ -197,7 +197,7 @@ BROWSER_FUNCTIONS = ("delete_my_account", "ensure_starter_projects", "hide_sourc
                      "restore_starter_sources", "start_from_template",
                      "learn_chapters", "start_learn_session")  # take the user from the JWT; the last two: Learn
 INTERNAL_FUNCTIONS = ("allowance", "allowed_templates", "capacity_paused", "copy_template", "limit_value",
-                      "touch_activity", "use_allowance",  # called only by the functions above
+                      "touch_activity", "use_allowance", "user_plan",  # called only by the functions above
                       "capacity_usage", "cleanup_accounts", "cleanup_files", "fail_stuck_sources")  # tutor-cleanup
 # Step 5: uploads (source_from_browser is the sources trigger).
 FUNCTIONS += ("claim_source", "commit_source_index", "fail_source", "reserve_source_bytes", "set_starter_prompts",

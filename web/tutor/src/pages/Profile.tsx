@@ -3,24 +3,25 @@ import { Page } from '@/components/shell/Page'
 import { SupportLink } from '@/components/SupportLink'
 import { INACTIVE_RULE } from '@/components/DeleteAccount'
 import {
-  filesLeft, kbLeft, left, messagesLeft, projectsLeft, resetDate, type Allowance, type Usage,
+  filesLeft, kbLeft, left, messagesLeft, projectsLeft, resetDate, type MaybeUnlimited, type Usage,
 } from '@/lib/limits'
 
 type Props = { email: string; usage: Usage | null; usageError: string; onSignOut: () => void; signOutError: string }
 
 /** Profile (§3.2.3, §4.5.1 rule 5): email, plan, the four limits counting what's left, sign out. */
 export function Profile({ email, usage, usageError, onSignOut, signOutError }: Props) {
-  const rows: [string, Allowance, (a: Allowance) => string][] = usage ? [
-    ['Messages', usage.messages, messagesLeft],
-    ['New projects', usage.projects, projectsLeft],
-    ['Knowledge base', usage.kb_bytes, kbLeft],
-    ['File storage', usage.file_bytes, filesLeft],
+  const rows: [string, MaybeUnlimited, string][] = usage ? [
+    ['Messages', usage.messages, messagesLeft(usage.messages)],
+    ['New projects', usage.projects, projectsLeft(usage.projects)],
+    ['Knowledge base', usage.kb_bytes, kbLeft(usage.kb_bytes)],
+    ['File storage', usage.file_bytes, filesLeft(usage.file_bytes)],
   ] : []
+  const plan = usage?.plan || 'free'
   return (
     <Page title="Profile">
       <dl className="grid grid-cols-[7rem_minmax(0,1fr)] gap-y-2 text-sm">
         <dt className="text-graphite">Email</dt><dd className="truncate text-ink">{email}</dd>
-        <dt className="text-graphite">Plan</dt><dd className="text-ink">{usage?.plan === 'free' || !usage ? 'Free' : usage.plan}</dd>
+        <dt className="text-graphite">Plan</dt><dd className="text-ink">{plan[0].toUpperCase() + plan.slice(1)}</dd>
       </dl>
       <p className="mt-3 max-w-prose text-sm text-graphite">{INACTIVE_RULE}</p>
 
@@ -33,9 +34,9 @@ export function Profile({ email, usage, usageError, onSignOut, signOutError }: P
             <li key={label} className="grid gap-x-6 gap-y-1.5 py-4 sm:grid-cols-[9rem_minmax(0,1fr)_auto] sm:items-center">
               <span className="text-sm font-medium text-ink">{label}</span>
               <span className="flex flex-col gap-2">
-                <span className="text-sm text-ink tabular-nums">{line(a)}</span>
+                <span className="text-sm text-ink tabular-nums">{line}</span>
                 <span aria-hidden="true" className="h-1 w-full max-w-64 overflow-hidden rounded-full bg-ink/[0.07]">
-                  <span className="block h-full rounded-full bg-pine" style={{ width: `${a.max ? (left(a) / a.max) * 100 : 0}%` }} />
+                  <span className="block h-full rounded-full bg-pine" style={{ width: `${a.max === null ? 100 : a.max ? (left(a) / a.max) * 100 : 0}%` }} />
                 </span>
               </span>
               <span className="text-xs text-graphite sm:text-right">
