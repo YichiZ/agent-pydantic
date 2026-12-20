@@ -27,19 +27,19 @@ const ITEM = cn('group/item relative flex h-9 items-center gap-3 rounded-lg px-2
   'hover:bg-ink/[0.045] hover:text-ink [&>svg]:size-[18px] [&>svg]:shrink-0', FOCUS)
 const ACTIVE = 'bg-pine/[0.08] font-medium text-ink hover:bg-pine/[0.08] [&>svg]:text-pine'
 
-function Soon({ rail }: { rail: boolean }) {
+function Tag({ rail, text }: { rail: boolean; text: string }) {
   if (rail) return null
   return <span className="ml-auto rounded-full border border-border px-1.5 py-px text-[10.5px] leading-4 font-normal text-graphite">
-    Coming soon</span>
+    {text}</span>
 }
 
 /** The left sidebar (design doc §3.2.3): brand, project switcher, nav, and the footer. */
 export function Sidebar({ page, chatId, email, rail, onToggleRail, onNavigate, switcher }: Props) {
-  const nav = (to: string, here: boolean, icon: ReactNode, label: string, soon = false) => (
+  const nav = (to: string, here: boolean, icon: ReactNode, label: string, soon = false, tag?: string) => (
     <Link to={to} onClick={onNavigate} aria-current={here ? 'page' : undefined} title={rail ? label : undefined}
       aria-label={rail ? (soon ? `${label} (coming soon)` : label) : undefined}
       className={cn(ITEM, here && ACTIVE, rail && 'justify-center px-0')}>
-      {icon}{!rail && <span className="truncate">{label}</span>}{soon && <Soon rail={rail} />}
+      {icon}{!rail && <span className="truncate">{label}</span>}{soon ? <Tag rail={rail} text="Coming soon" /> : tag && <Tag rail={rail} text={tag} />}
     </Link>
   )
   return (
@@ -64,7 +64,7 @@ export function Sidebar({ page, chatId, email, rail, onToggleRail, onNavigate, s
 
       <nav aria-label="Main" className="flex flex-col gap-0.5">
         {nav(chatPath(chatId), page === 'chats', <MessagesSquare />, 'Chats')}
-        {nav('/app/learn', page === 'learn', <GraduationCap />, 'Learn')}
+        {nav('/app/learn', page === 'learn', <GraduationCap />, 'Learn', false, 'Beta')}
         {nav('/app/kb', page === 'kb', <LibraryBig />, 'Knowledge Base')}
         {nav('/app/plan', page === 'plan', <RouteIcon />, 'Plan', true)}
       </nav>
