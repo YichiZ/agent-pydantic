@@ -84,7 +84,7 @@ test('a failed link shows its reason and Refresh; a failed Refresh says the last
   await logIn(page)
   await openKb(page)
   const wall = row(page, 'login-wall')
-  await expect(wall).toContainText("This page needs a login, so it can't be read.")
+  await expect(wall).toContainText("Couldn't read this page: it may need a login or JavaScript.")
   await expect(wall.getByRole('button', { name: 'Download news.example.com/login-wall' })).toHaveCount(0)
   await expect(row(page, 'Flaky Page')).toContainText('The page returned HTTP 503. The last copy is still searchable.')
   await row(page, 'Flaky Page').getByRole('button', { name: 'Refresh Flaky Page' }).click()

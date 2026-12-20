@@ -61,7 +61,7 @@ describe('failureReason', () => {
     const link = (error: string, indexed?: boolean) => source({
       kind: 'web', status: 'failed', meta: { error, ...(indexed && { indexed_at: '2026-12-01T00:00:00Z' }) },
     })
-    expect(failureReason(link('needs_login'), null)).toBe("This page needs a login, so it can't be read.")
+    expect(failureReason(link('needs_login'), null)).toBe("Couldn't read this page: it may need a login or JavaScript.")
     expect(failureReason(link('http_403'), null)).toBe('The page returned HTTP 403')
     expect(failureReason(link('blocked_address'), null)).toBe("This link isn't allowed (private address).")
     expect(failureReason(link('page_too_big'), null)).toBe('The page is over 5 MB.')

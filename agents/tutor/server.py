@@ -275,8 +275,9 @@ async def _answer(store: stores.Store, body: TurnIn,
 
 @app.post("/index", status_code=202)
 async def index(body: indexing.IndexIn, background: BackgroundTasks, x_tutor_secret: str = Header("")):
-    """Indexes the user's uploaded files after answering (§5.1): the tutor-index Edge Function sends signed URLs and
-    real sizes, never a Storage key. 202 {"accepted": [ids]}; the Knowledge Base polls the sources' status."""
+    """Indexes the user's uploaded files and links after answering (§5.1, §5.3): the tutor-index Edge Function sends
+    signed URLs and real sizes, never a Storage key, and each link's page, which it fetched (this server never goes
+    to the open web). 202 {"accepted": [ids]}; the Knowledge Base polls the sources' status."""
     if not hmac.compare_digest(x_tutor_secret.encode(), os.environ["TUTOR_SECRET"].encode()):
         return _error(401, "bad or missing X-Tutor-Secret")
     try:

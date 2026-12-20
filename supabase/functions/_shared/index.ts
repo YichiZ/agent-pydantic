@@ -1,8 +1,14 @@
-// tutor-index (design doc §4.4, §5.1, L12): the browser sends the ids of its sources to index; this function checks
-// they are the caller's, builds each file's path from the caller's id (never from the request or the row), and with
-// the service key mints a 1-hour signed download URL for a PDF (after reading its real size) or, for a link (step 6),
-// a signed upload URL with upsert for its snapshot {uid}/{id}.md. It wakes Daytona and hands the agent only those
-// URLs and the link's own URL. Daytona never holds a Storage key. A ready link may be indexed again (Refresh).
+// tutor-index (design doc §4.4, §5.1, §5.3, L12): the browser sends the ids of its sources to index; this function
+// checks they are the caller's, builds each file's path from the caller's id (never from the request or the row), and
+// with the service key mints a 1-hour signed download URL for a PDF (after reading its real size) or, for a link
+// (step 6), a signed upload URL with upsert for its snapshot {uid}/{id}.md. A link's page is fetched here, through the
+// SSRF checks in fetch.ts, while Daytona wakes: the sandbox never goes to the open web. It hands the agent only those
+// URLs and the page (or the reason it couldn't be fetched). Daytona never holds a Storage key. A ready link may be
+// indexed again (Refresh).
+//
+// PDFs go to the agent's /index in one call, each link in its own call as soon as its page is in, at most 4 pages
+// fetched at once: memory stays at a few 5 MB pages (the Edge limit is 256 MB), and 20 links take at most
+// 5 rounds × 15 s, inside the 150 s wall clock even while Daytona wakes (up to 120 s, at the same time).
 //
 // Supabase APIs used (the function's own project: SUPABASE_URL, SUPABASE_ANON_KEY, SUPABASE_SERVICE_ROLE_KEY are set
 // by the Edge runtime):
@@ -13,10 +19,12 @@
 //        good for 2 hours; the agent PUTs the snapshot to it
 
 import { agentBase, type Deps, type Env, type Fetch, handler, HttpError, jsonResponse, wake } from "./agent.ts";
+import { fetchPage } from "./fetch.ts";
 
 const BUCKET = "kb-files";
 const SIGNED_URL_S = 3600;
 const MAX_SOURCES = 20;
+const PAGES_AT_ONCE = 4;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 // Shown as is next to the file in the Add Sources dialog.
 export const REASONS = {
@@ -134,17 +142,35 @@ export async function index(deps: Deps, uid: string, token: string, body: unknow
     else jobs.push(out);
   }
   if (jobs.length) {
-    await wake(env, fetch, deps.sleep, deps.now);
-    const base = await agentBase(env, fetch);
-    const res = await fetch(`${base.url}/index`, {
-      method: "POST",
-      headers: { ...base.headers, "content-type": "application/json", "x-tutor-secret": need(env, "TUTOR_SECRET") },
-      body: JSON.stringify({ user_id: uid, sources: jobs }),
-    });
-    await res.body?.cancel();
-    if (res.status !== 202) throw new HttpError(502, NOT_ACCEPTED);
+    const awake = wake(env, fetch, deps.sleep, deps.now).then(() => agentBase(env, fetch));
+    awake.catch(() => {}); // awaited below; a link fetch may still be running when it fails
+    const send = async (sources: unknown[]) => {
+      const base = await awake;
+      const res = await fetch(`${base.url}/index`, {
+        method: "POST",
+        headers: { ...base.headers, "content-type": "application/json", "x-tutor-secret": need(env, "TUTOR_SECRET") },
+        body: JSON.stringify({ user_id: uid, sources }),
+      });
+      await res.body?.cancel();
+      if (res.status !== 202) throw new HttpError(502, NOT_ACCEPTED);
+    };
+    const pdfs = jobs.filter((j) => j.kind === "pdf");
+    const links = jobs.filter((j) => j.kind === "web");
+    await Promise.all([
+      pdfs.length ? send(pdfs) : awake,
+      eachAtMost(PAGES_AT_ONCE, links, async (j) => send([{ ...j, ...await fetchPage(j.origin, deps) }])),
+    ]);
   }
   return jsonResponse(200, { queued: jobs.map((j) => j.id), skipped });
+}
+
+/** Runs `fn` on every item, at most `limit` at a time. */
+async function eachAtMost<T>(limit: number, items: T[], fn: (item: T) => Promise<void>): Promise<void> {
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) await fn(items[next++]);
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
 }
 
 export const handleIndex = handler(async (req, deps, userId) => {

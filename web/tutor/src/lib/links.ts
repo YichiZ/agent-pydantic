@@ -17,7 +17,7 @@ export function normalizeLink(url: string): string {
   return u.href.replace(/\/$/, '')
 }
 
-/** What the server would refuse (fetch.py's first checks), or undefined. */
+/** What tutor-index's fetch would refuse (_shared/fetch.ts's first checks), or undefined. */
 function refuse(url: string): string | undefined {
   if (url.length > URL_MAX) return 'This link is too long.'
   if (/\s/.test(url)) return "This doesn't look like a valid link."

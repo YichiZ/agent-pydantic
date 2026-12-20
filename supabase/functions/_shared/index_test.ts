@@ -22,6 +22,7 @@ function backend(
   rows: { id: string; kind: string; status: string; origin?: string }[],
   files: Record<string, number>,
   agent = 202,
+  site: (url: string) => Response = () => new Response("<p>page</p>", { headers: { "content-type": "text/html" } }),
 ) {
   const calls: Call[] = [];
   const fetch = (input: string | URL | Request, init?: RequestInit) => {
@@ -39,6 +40,7 @@ function backend(
     if (sign) return Promise.resolve(json(200, { signedURL: `/object/sign/kb-files/${sign[1]}?token=t` }));
     if (url.endsWith("/health")) return Promise.resolve(json(200, { ok: true }));
     if (url.endsWith("/index")) return Promise.resolve(json(agent, { accepted: [] }));
+    if (url.startsWith("https://example.com/")) return Promise.resolve(site(url));
     throw new Error(`unexpected fetch ${url}`);
   };
   const deps: Deps = {
@@ -47,6 +49,8 @@ function backend(
     sleep: () => Promise.resolve(),
     now: () => 0,
     getUser: (token) => Promise.resolve(token === "user-jwt" ? UID : null),
+    resolve: (host) =>
+      Promise.resolve(host === "example.com" ? ["93.184.216.34"] : host === "inside.test" ? ["10.0.0.1"] : []),
   };
   return { deps, calls };
 }
@@ -96,12 +100,17 @@ Deno.test("index: own pending PDFs get signed URLs and real sizes; the agent get
   assertEquals(text.includes("service") || text.includes("user-jwt"), false);
 });
 
-Deno.test("index: own links (pending, failed or ready: Refresh) get a signed upload URL for {uid}/{id}.md", async () => {
-  const { deps, calls } = backend([
-    { id: S1, kind: "web", status: "pending", origin: "https://example.com/a" },
-    { id: S2, kind: "web", status: "ready", origin: "https://example.com/b" },
-    { id: S3, kind: "web", status: "indexing", origin: "https://example.com/c" },
-  ], {});
+Deno.test("index: own links (pending, failed or ready: Refresh) are fetched here and sent one per call", async () => {
+  const { deps, calls } = backend(
+    [
+      { id: S1, kind: "web", status: "pending", origin: "https://example.com/a" },
+      { id: S2, kind: "web", status: "ready", origin: "https://example.com/b" },
+      { id: S3, kind: "web", status: "indexing", origin: "https://example.com/c" },
+    ],
+    {},
+    202,
+    (url) => new Response(`<p>${url}</p>`, { headers: { "content-type": "text/html; charset=utf-8" } }),
+  );
   const res = await handleIndex(post({ source_ids: [S1, S2, S3] }), deps);
   assertEquals(await res.json(), { queued: [S1, S2], skipped: [{ id: S3, reason: REASONS.busy }] });
   assertEquals(calls[0].url.includes("select=id,kind,status,origin"), true);
@@ -110,17 +119,62 @@ Deno.test("index: own links (pending, failed or ready: Refresh) get a signed upl
     [`https://ref.supabase.co/storage/v1/object/upload/sign/kb-files/${UID}/${S1}.md`, "true", "Bearer service"],
     [`https://ref.supabase.co/storage/v1/object/upload/sign/kb-files/${UID}/${S2}.md`, "true", "Bearer service"],
   ]);
-  const agent = calls.find((c) => c.url === "http://agent:8000/index")!;
-  assertEquals(agent.body, {
-    user_id: UID,
-    sources: [S1, S2].map((id, i) => ({
-      id,
-      kind: "web",
-      origin: `https://example.com/${"ab"[i]}`,
-      put_url: `https://ref.supabase.co/storage/v1/object/upload/sign/kb-files/${UID}/${id}.md?token=u`,
+  const page = calls.find((c) => c.url === "https://example.com/a")!;
+  assertEquals(page.headers.get("authorization"), null); // the site gets no key or token
+  const agent = calls.filter((c) => c.url === "http://agent:8000/index").map((c) => c.body);
+  assertEquals(
+    agent.sort((a, b) => String(a!.sources).localeCompare(String(b!.sources))),
+    [S1, S2].map((id, i) => ({
+      user_id: UID,
+      sources: [{
+        id,
+        kind: "web",
+        origin: `https://example.com/${"ab"[i]}`,
+        put_url: `https://ref.supabase.co/storage/v1/object/upload/sign/kb-files/${UID}/${id}.md?token=u`,
+        page: {
+          url: `https://example.com/${"ab"[i]}`,
+          content_type: "text/html",
+          text: `<p>https://example.com/${"ab"[i]}</p>`,
+        },
+      }],
     })),
-  });
+  );
   assertEquals(JSON.stringify(agent).includes("service"), false);
+});
+
+Deno.test("index: a link that can't be fetched still goes to the agent, with the reason to fail it", async () => {
+  const { deps, calls } = backend(
+    [
+      { id: S1, kind: "web", status: "pending", origin: "https://inside.test/" },
+      { id: S2, kind: "web", status: "pending", origin: "https://example.com/gone" },
+    ],
+    {},
+    202,
+    () => new Response("no", { status: 404, headers: { "content-type": "text/html" } }),
+  );
+  const res = await handleIndex(post({ source_ids: [S1, S2] }), deps);
+  assertEquals(await res.json(), { queued: [S1, S2], skipped: [] });
+  assertEquals(calls.some((c) => c.url.includes("inside.test")), false); // refused before any request
+  const sent = calls.filter((c) => c.url === "http://agent:8000/index").map((c) => c.body!.sources as unknown[]);
+  const errors = Object.fromEntries(
+    sent.flat().map((s) => [(s as { id: string }).id, (s as { error?: string }).error]),
+  );
+  assertEquals(errors, { [S1]: "blocked_address", [S2]: "http_404" });
+});
+
+Deno.test("index: PDFs and links together: one call for the PDFs, one per link", async () => {
+  const { deps, calls } = backend([
+    { id: S1, kind: "pdf", status: "pending" },
+    { id: S2, kind: "web", status: "pending", origin: "https://example.com/a" },
+  ], { [`${S1}.pdf`]: 7 });
+  assertEquals(await (await handleIndex(post({ source_ids: [S1, S2] }), deps)).json(), {
+    queued: [S1, S2],
+    skipped: [],
+  });
+  const kinds = calls.filter((c) => c.url === "http://agent:8000/index").map((c) =>
+    (c.body!.sources as { kind: string }[]).map((s) => s.kind).join()
+  );
+  assertEquals(kinds.sort(), ["pdf", "web"]);
 });
 
 Deno.test("index: someone else's, busy and fileless sources are skipped with a reason", async () => {

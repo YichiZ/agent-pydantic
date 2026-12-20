@@ -63,7 +63,7 @@ const LINK_REASONS: Record<string, string> = {
   too_many_redirects: 'The link redirects too many times.',
   bad_type: "This link isn't a web page or plain text.",
   page_too_big: 'The page is over 5 MB.',
-  needs_login: "This page needs a login, so it can't be read.",
+  needs_login: "Couldn't read this page: it may need a login or JavaScript.",
   timeout: 'The site took too long to respond.',
   stuck: "Adding this link didn't finish. Try again.",
 }
