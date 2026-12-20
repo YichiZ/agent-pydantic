@@ -92,6 +92,21 @@ test('the docked chat on KB shares the thread with Chats, and Expand carries the
   await expect(mainNav(page).getByRole('link', { name: 'Chats' })).toHaveAttribute('aria-current', 'page')
 })
 
+test('after a reload the docked chat reopens the last thread, not a new chat', async ({ page }) => {
+  await fakeSupabase(page, { chats: [
+    { id: 'c1', title: 'Caching basics', messages: [['user', 'hi'], ['assistant', 'hello there']] },
+    { id: 'c2', title: 'Queues', messages: [['user', 'q'], ['assistant', 'about queues']] },
+  ] })
+  await logIn(page)
+  await page.goto('/app/kb')
+  await dock(page).getByRole('button', { name: 'Thread: New chat' }).click()
+  await page.getByRole('menuitem', { name: 'Queues' }).click()
+  await expect(dock(page).getByText('about queues')).toBeVisible()
+  await page.reload()
+  await expect(dock(page).getByRole('button', { name: 'Thread: Queues' })).toBeVisible()
+  await expect(dock(page).getByText('about queues')).toBeVisible()
+})
+
 test('the docked chat minimizes to a pill that shows a dot for a new reply', async ({ page }) => {
   await fakeSupabase(page)
   // Hold the reply until the chat is minimized.
