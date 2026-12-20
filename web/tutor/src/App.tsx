@@ -2,13 +2,11 @@ import { useEffect, useState } from 'react'
 import type { Session, SupabaseClient } from '@supabase/supabase-js'
 import { AuthShell } from '@/components/auth-shell'
 import { UpdatePasswordForm } from '@/components/update-password-form'
-import { navigate, PATHS, usePath } from '@/lib/route'
+import { Shell } from '@/components/shell/Shell'
+import { isKnownPath, matchApp, navigate, PATHS, usePath } from '@/lib/route'
 import { supabase } from '@/lib/supabase'
 import { Auth } from '@/pages/Auth'
-import { Dashboard } from '@/pages/Dashboard'
 import { Landing } from '@/pages/Landing'
-
-const KNOWN_PATHS: readonly string[] = Object.values(PATHS)
 
 // supabase-js turns the reset link into a session, emits PASSWORD_RECOVERY once and strips the link from the URL
 // (implicit `#...&type=recovery` and PKCE `?code=` alike), so a reload can't see it: this tab remembers it instead.
@@ -52,9 +50,10 @@ function Authed({ sb }: { sb: SupabaseClient }) {
   // Where this path should go instead, if anywhere. Recovery outranks every route while it lasts.
   let redirect: string | null = null
   if (session !== undefined && !(session && recovering)) {
-    if (!KNOWN_PATHS.includes(path)) redirect = PATHS.home
-    else if (session && path !== PATHS.app) redirect = PATHS.app
-    else if (!session && path === PATHS.app) redirect = PATHS.login
+    const inApp = matchApp(path) !== null
+    if (!isKnownPath(path)) redirect = PATHS.home
+    else if (session && !inApp) redirect = PATHS.app
+    else if (!session && inApp) redirect = PATHS.login
   }
   useEffect(() => { if (redirect) navigate(redirect, { replace: true }) }, [redirect])
 
@@ -64,6 +63,6 @@ function Authed({ sb }: { sb: SupabaseClient }) {
   }
   if (path === PATHS.home) return <Landing />
   // Keyed by user: another account signing in (say from a second tab) must not inherit this one's state.
-  if (session) return <Dashboard key={session.user.id} sb={sb} session={session} />
+  if (session) return <Shell key={session.user.id} sb={sb} session={session} />
   return <Auth sb={sb} />
 }

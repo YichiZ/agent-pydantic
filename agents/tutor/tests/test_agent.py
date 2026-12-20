@@ -1,13 +1,26 @@
 import random
 from types import SimpleNamespace
 
+import pytest
+from pydantic_ai import ModelRetry
 from pydantic_ai.messages import ModelRequest, ModelResponse, TextPart, ToolCallPart, ToolReturnPart, UserPromptPart
 from pydantic_ai.models.function import FunctionModel
 
 from agents.tutor import db, ingest
-from agents.tutor.agent import KEEP_MESSAGES, Deps, keep_recent, record_grade, start_quiz, study_agent
+from agents.tutor.agent import (
+    KEEP_MESSAGES,
+    Deps,
+    _format,
+    keep_recent,
+    record_grade,
+    split_suggestions,
+    start_quiz,
+    study_agent,
+    without_suggestions,
+)
 from agents.tutor.db import record_attempt
-from agents.tutor.tests.conftest import source_id
+from agents.tutor.store import Hit
+from agents.tutor.tests.conftest import project, source_id
 from agents.tutor.tests.conftest import user as new_user
 
 VEC = [0.0] * 1535 + [1.0]
@@ -18,7 +31,7 @@ def add(conn, node_path: str, text: str, page: int | None, page_end: int | None 
     section_path = " › ".join(node_path.split(" › ")[:2])
     sid = source_id(conn)
     if source != "Book":
-        sid = db.upsert_source(conn, db.project_id(conn, "Test"), source, "web", "data/web/x")
+        sid = db.upsert_source(conn, project(conn), source, "web", "data/web/x")
     conn.execute(
         "INSERT INTO chunks (source_id, ord, section_key, url, node_path, section_path, chapter, page_start, page_end, text, "
         "embedding) VALUES (%s, (SELECT count(*) FROM chunks WHERE source_id = %s), %s, %s, %s, %s, %s, %s, %s, %s, %s::vector)",
@@ -42,7 +55,7 @@ def call_tool(conn, tool: str, args: dict) -> str:
 
 def deps(conn, seed: int = 0) -> Deps:
     source_id(conn)  # the Test project exists even before any chunk
-    return Deps(conn, random.Random(seed), db.project_id(conn, "Test"), new_user(conn))
+    return Deps(db.local(conn), random.Random(seed), project(conn), new_user(conn))
 
 
 async def fake_embed(_text: str) -> list[float]:
@@ -199,6 +212,45 @@ def ctx(conn, seed: int = 0) -> SimpleNamespace:
     return SimpleNamespace(deps=deps(conn, seed))
 
 
+def lessons(conn) -> None:
+    """Book "Book", and lessons "RAG" and "Evals" in collection Hello Interview (their passages start with the
+    lesson title, as a lesson's do)."""
+    add(conn, "1. Intro › One", "Invented book gear text.", 1)
+    for title in ("RAG", "Evals"):
+        add(conn, f"{title} › Gears", f"Invented {title} gear text.", None, source=title, url=f"https://ex.test/{title}")
+        conn.execute("UPDATE sources SET meta = '{\"collection\": \"Hello Interview\"}' WHERE name = %s", (title,))
+
+
+@pytest.mark.parametrize("hit, label", [
+    (Hit("RAG › What Is RAG?", "RAG", None, None, "t", "RAG", "https://x.test/rag"),
+     "[RAG › What Is RAG?](https://x.test/rag)"),  # a lesson: the title isn't repeated
+    # a lesson's top passage keeps "RAG › RAG": the web app shows a link as a citation only if it has a " › "
+    (Hit("RAG", "RAG", None, None, "t", "RAG", "https://x.test/rag"), "[RAG › RAG](https://x.test/rag)"),
+    (Hit("RAGged › X", "RAGged", None, None, "t", "RAG", "https://x.test/r"), "[RAG › RAGged › X](https://x.test/r)"),
+    (Hit("1. Intro › A", "1. Intro › A", 3, 3, "t", "Book", None), "[Book › 1. Intro › A, p. 3]"),
+])
+def test_citation_drops_a_leading_segment_that_repeats_the_source(hit, label):
+    assert _format(hit) == f"{label}\nt"
+
+
+def test_search_by_collection_covers_its_lessons(conn, monkeypatch):
+    monkeypatch.setattr(ingest, "embed_query", fake_embed)
+    lessons(conn)
+    out = call_tool(conn, "search_sources", {"query": "gear", "source": "hello interview"})
+    assert "Invented RAG gear text." in out and "Invented Evals gear text." in out and "book" not in out
+    assert "[RAG › Gears](https://ex.test/RAG)" in out
+    out = call_tool(conn, "search_sources", {"query": "gear", "source": "Hello Interview", "chapter": "evals"})
+    assert "Invented Evals gear text." in out and "RAG gear" not in out
+    out = call_tool(conn, "search_sources", {"query": "gear", "source": "RAG"})  # a lesson by its own name
+    assert "Invented RAG gear text." in out and "Evals" not in out
+
+
+def test_quiz_on_a_collection_picks_among_its_lessons(conn):
+    lessons(conn)
+    seen = {start_quiz(ctx(conn, seed), "Hello Interview").split("\n")[0] for seed in range(30)}
+    assert seen == {"Source: RAG", "Source: Evals"}
+
+
 def test_start_quiz_chapter_number_scope_skips_longer_numbers(conn):
     add(conn, "1. Alpha › Gears", "Invented alpha passage.", 1)
     add(conn, "10. Beta › Gears", "Invented beta passage.", 50)
@@ -262,6 +314,97 @@ def test_keep_recent_keeps_all_without_a_safe_start():
 def test_record_grade_files_user_and_chat(conn):
     add(conn, "A › A1", "Invented filler about widgets.", 3)
     a = new_user(conn, "a@test")
-    d = Deps(conn, random.Random(0), db.project_id(conn, "Test"), user_id=a, chat_id=None)
+    d = Deps(db.local(conn), random.Random(0), project(conn), user_id=a, chat_id=None)
     record_grade(SimpleNamespace(deps=d), "Book", "A › A1", "Why?", "Because.", 1, "Partly right.")
     assert conn.execute("SELECT user_id, chat_id FROM attempts").fetchall() == [(a, None)]
+
+
+def test_search_sources_keeps_store_calls_off_the_event_loop(conn, monkeypatch):
+    # a blocking REST call on the loop would stall every other turn and /health
+    import asyncio
+
+    monkeypatch.setattr(ingest, "embed_query", fake_embed)
+    add(conn, "1. Intro › One", "Gears in chapter one.", 1)
+    real, on_loop = deps(conn), []
+
+    class Spy:
+        def __getattr__(self, name):
+            def call(*args, **kwargs):
+                try:
+                    asyncio.get_running_loop()
+                    on_loop.append(name)
+                except RuntimeError:
+                    pass
+                return getattr(real.store, name)(*args, **kwargs)
+            return call
+
+    d = Deps(Spy(), real.rng, real.project_id, real.user_id)
+
+    def model(messages, _info):
+        if any(isinstance(p, ToolReturnPart) for m in messages for p in m.parts):
+            return ModelResponse(parts=[TextPart("done")])
+        return ModelResponse(parts=[ToolCallPart("search_sources", {"query": "gears", "source": "Book",
+                                                                    "chapter": "1"})])
+
+    with study_agent().override(model=FunctionModel(model)):
+        study_agent().run_sync("go", deps=d)
+    assert on_loop == []
+
+
+# --- quiz flags (§5.8): set only when the tool succeeds ---
+
+
+def test_start_quiz_sets_flags_only_when_a_section_matches(conn):
+    add(conn, "A › A1", "Invented filler about widgets.", 3)
+    c = ctx(conn)
+    start_quiz(c, "Zebra")
+    assert (c.deps.quiz, c.deps.quiz_section) == (None, None)
+    start_quiz(c, "A")
+    assert (c.deps.quiz, c.deps.quiz_section) == ("started", "A › A1")
+
+
+def test_record_grade_sets_graded_only_after_saving(conn):
+    add(conn, "A › A1", "Invented filler about widgets.", 3)
+    c = ctx(conn)
+    args = {"question": "Q", "user_answer": "A", "score": 0, "feedback": "f"}
+    with pytest.raises(ModelRetry):
+        record_grade(c, "Book", "Nope", **args)
+    assert c.deps.quiz is None
+    start_quiz(c, "A")
+    record_grade(c, "Book", "A › A1", **args)
+    assert c.deps.quiz == "graded"  # the last quiz tool wins
+
+
+# --- suggestions: a trailing <suggestions> block ---
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("Answer.\n\n<suggestions>\nQuiz me on this\nGo deeper\n</suggestions>", ("Answer.", ["Quiz me on this", "Go deeper"])),
+    ("Answer.<suggestions>- One\n2. Two\n* Three\n</suggestions>  \n", ("Answer.", ["One", "Two", "Three"])),
+    ("Answer.\n<suggestions>\nA\nB\nC\nD\n</suggestions>", ("Answer.", ["A", "B", "C"])),  # at most 3
+    ("Answer.\n<suggestions>\n  Same  \nsame\n\nOther\n</suggestions>", ("Answer.", ["Same", "Other"])),
+    ("Answer.\n<suggestions>\n" + "x" * 81 + "\nShort\n</suggestions>", ("Answer.", ["Short"])),
+    ("Answer.\n<suggestions>\n</suggestions>", ("Answer.", [])),
+    ("Answer.\n<suggestions>\nCut off mid", ("Answer.", [])),  # broken block: dropped, no suggestions
+    ("Answer with no block.", ("Answer with no block.", [])),
+    ("Use <suggestions>\nA\n</suggestions> tags like this.", ("Use <suggestions>\nA\n</suggestions> tags like this.", [])),
+    ("", ("", [])),
+])
+def test_split_suggestions(text, expected):
+    assert split_suggestions(text) == expected
+
+
+def test_without_suggestions_strips_the_final_text_part_without_mutating():
+    reply = ModelResponse(parts=[ToolCallPart("search_sources", {"query": "q"}),
+                                 TextPart("Answer.\n<suggestions>\nNext\n</suggestions>")])
+    messages = [ModelRequest(parts=[UserPromptPart("Q")]), reply]
+    out, suggestions = without_suggestions(messages)
+    assert suggestions == ["Next"]
+    assert out[0] is messages[0] and out[-1].parts[0] is reply.parts[0]
+    assert out[-1].parts[1].content == "Answer."
+    assert reply.parts[1].content.endswith("</suggestions>")  # the original is untouched
+
+
+def test_without_suggestions_leaves_other_endings_alone():
+    messages = [ModelRequest(parts=[UserPromptPart("Q")])]
+    assert without_suggestions(messages) == (messages, [])

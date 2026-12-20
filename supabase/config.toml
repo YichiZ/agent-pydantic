@@ -7,3 +7,11 @@ verify_jwt = true
 
 [functions.tutor-wake]
 verify_jwt = true
+
+# Called only by the daily cron with the x-cleanup-secret header, which the function checks (a JWT check alone would
+# let any signed-in user call it).
+[functions.tutor-cleanup]
+verify_jwt = false
+
+[functions.tutor-index]
+verify_jwt = true

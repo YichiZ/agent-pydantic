@@ -1,7 +1,7 @@
 import asyncio
 
 from agents.tutor import db, evals
-from agents.tutor.evals import admits_gap, citations, hit_rank, mrr, p95
+from agents.tutor.evals import admits_gap, citation_hit, citations, hit_rank, mrr, p95
 
 
 def test_hit_rank_matches_prefix():
@@ -39,11 +39,15 @@ def test_p95_nearest_rank():
 
 
 def test_main_unknown_project_one_line(conn, monkeypatch, capsys):
-    from agents.tutor.tests.conftest import TEST_URL
+    from agents.tutor.tests.conftest import TEST_URL, project
 
     monkeypatch.setattr(db, "DATABASE_URL", TEST_URL)
-    assert asyncio.run(evals.main("all", "Nope")) == 1
+    project(conn, "Nope", "b@test")  # someone else's project of that name
+    user(conn, "a@test")
+    assert asyncio.run(evals.main("all", "Nope", user="a@test")) == 1
     assert capsys.readouterr().err.strip() == "no project named 'Nope'; projects: none yet"
+    assert asyncio.run(evals.main("retrieval", "Nope")) == 1  # every kind needs the user: projects are theirs
+    assert "--user" in capsys.readouterr().err
 
 
 # --- judged eval (offline: FunctionModel stands in for the tutor and the judge) ---
@@ -164,6 +168,13 @@ def test_main_missing_cases_file(tmp_path, monkeypatch, capsys):
     assert "nope.json" in capsys.readouterr().err
 
 
+def test_main_missing_default_names_old_file(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(evals, "DATA", tmp_path)
+    (tmp_path / "evals.json").write_text("[]")
+    assert asyncio.run(evals.main("judged", None, evals.DEFAULT_CASES, calibrate=True)) == 1
+    assert f"rename evals.json to {evals.DEFAULT_CASES}" in capsys.readouterr().err
+
+
 def test_run_judged_records_retrieval_answer_and_verdict(conn, monkeypatch):
     sid = source_id(conn)
     conn.execute(
@@ -198,3 +209,9 @@ def test_calibration_wrong_answer_comes_from_another_page():
              {**case("c", gold="C"), "page": "p2"}]
     bad = {c["id"]: b for c, _, b in evals.calibration_answers(cases)}
     assert bad == {"a": "C", "b": "C", "c": "A"}
+
+
+def test_citation_hit_counts_a_lesson_named_as_its_source():
+    case = {"expected": ["RAG › What Is RAG?"], "style": "fact"}
+    assert citation_hit("See [RAG › What Is RAG?](https://x.test/rag).", case)
+    assert not citation_hit("See [Evals › Why](https://x.test/e).", case)

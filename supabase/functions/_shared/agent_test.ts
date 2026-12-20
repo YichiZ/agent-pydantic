@@ -1,7 +1,7 @@
 import { assertEquals, assertRejects } from "jsr:@std/assert@1.0.13";
 import { type Deps, handleTurn, handleWake, turn, wake } from "./agent.ts";
 
-type Call = { method: string; url: string; headers: Headers; body: unknown };
+type Call = { method: string; url: string; headers: Headers; body: Record<string, unknown> };
 type Reply = Response | (() => Response) | Error;
 
 /** Fake fetch: each URL substring maps to a queue of replies (last one repeats). */
@@ -104,16 +104,31 @@ Deno.test("wake: slow probes still stop at the 120 s wall-clock deadline", async
 
 const BODY = { chat_id: "c1", text: "what is a load balancer?" };
 
-Deno.test("turn forwards {user_id, chat_id, text} with X-Tutor-Secret, no JWT", async () => {
+Deno.test("turn forwards the body with user_id, X-Tutor-Secret, no JWT", async () => {
   const { fetch, calls } = fakeFetch({ "/turn": [json(200, { reply: "hi", chat_id: "c1" })] });
   const res = await turn(LOCAL, fetch, "u1", BODY);
   assertEquals(res.status, 200);
   assertEquals(await res.json(), { reply: "hi", chat_id: "c1" });
   assertEquals(calls[0].url, "http://localhost:8000/turn");
   assertEquals(calls[0].method, "POST");
-  assertEquals(calls[0].body, { user_id: "u1", chat_id: "c1", text: BODY.text });
+  assertEquals(calls[0].body, { chat_id: "c1", text: BODY.text, user_id: "u1" });
   assertEquals(calls[0].headers.get("x-tutor-secret"), "s3cret");
   assertEquals(calls[0].headers.get("authorization"), null);
+});
+
+Deno.test("turn: a user_id the browser sent is overwritten by the JWT's", async () => {
+  const { fetch, calls } = fakeFetch({ "/turn": [json(200, { reply: "hi", chat_id: "c1" })] });
+  await turn(LOCAL, fetch, "u1", { ...BODY, user_id: "someone-else" });
+  assertEquals(calls[0].body.user_id, "u1");
+});
+
+Deno.test("turn: the body is not checked here; the agent's 400 comes back as is", async () => {
+  const error = "bad request: invalid chat_id, text";
+  const { fetch, calls } = fakeFetch({ "/turn": [json(400, { error })] });
+  const res = await turn(LOCAL, fetch, "u1", { text: "" });
+  assertEquals(calls[0].body, { text: "", user_id: "u1" });
+  assertEquals(res.status, 400);
+  assertEquals(await res.json(), { error });
 });
 
 Deno.test("turn via Daytona sends the preview token", async () => {
@@ -144,11 +159,12 @@ Deno.test("turn: Daytona proxy non-JSON error → 503 asleep", async () => {
   assertEquals(await res.json(), { error: "asleep" });
 });
 
-Deno.test("turn: non-JSON 500 (the agent crashed) → 502 bad reply, not asleep", async () => {
-  const { fetch } = fakeFetch({ "/turn": [() => new Response("Internal Server Error", { status: 500 })] });
-  const res = await turn(LOCAL, fetch, "u1", BODY);
-  assertEquals(res.status, 502);
-  assertEquals(await res.json(), { error: "the tutor sent a bad reply" });
+Deno.test("turn: Daytona's JSON 400 SANDBOX_NOT_RUNNING (no string error) → 503 asleep", async () => {
+  const body = { statusCode: 400, message: "Sandbox is not running", code: "SANDBOX_NOT_RUNNING" };
+  const { fetch } = fakeFetch({ "/ports/8000/preview-url": [PREVIEW], "/turn": [json(400, body)] });
+  const res = await turn(DAYTONA, fetch, "u1", BODY);
+  assertEquals(res.status, 503);
+  assertEquals(await res.json(), { error: "asleep" });
 });
 
 Deno.test("turn: Daytona can't give a preview URL → 503 asleep", async () => {
@@ -167,8 +183,8 @@ Deno.test("turn: connection reset after the request was sent → 502, not asleep
   assertEquals(await res.json(), NO_ANSWER);
 });
 
-for (const status of [502, 504]) {
-  Deno.test(`turn: proxy non-JSON ${status} (a long turn) → ${status}, not asleep`, async () => {
+for (const status of [500, 502, 504]) {
+  Deno.test(`turn: non-JSON ${status} (a crash or a long turn) → ${status}, not asleep`, async () => {
     const { fetch } = fakeFetch({ "/turn": [() => new Response("<html>gateway timeout</html>", { status })] });
     const res = await turn(LOCAL, fetch, "u1", BODY);
     assertEquals(res.status, status);
@@ -177,7 +193,11 @@ for (const status of [502, 504]) {
 }
 
 for (
-  const [status, error] of [[409, "this chat is still answering; try again in a moment"], [504, "too slow"]] as const
+  const [status, error] of [
+    [409, "this chat is still answering; try again in a moment"],
+    [429, "the tutor has reached today's limit for everyone; it resets at midnight UTC"],
+    [504, "too slow"],
+  ] as const
 ) {
   Deno.test(`turn: agent JSON ${status} passed through as-is`, async () => {
     const { fetch } = fakeFetch({ "/turn": [json(status, { error })] });
@@ -203,7 +223,7 @@ Deno.test("turn: agent 401 (wrong TUTOR_SECRET) → 500 misconfigured", async ()
   assertEquals(await res.json(), { error: "the tutor is misconfigured" });
 });
 
-for (const [status, error] of [[404, "no such chat"], [502, "model failed"], [422, "bad request: x"]] as const) {
+for (const [status, error] of [[404, "no such chat"], [502, "model failed"], [200, "odd but JSON"]] as const) {
   Deno.test(`turn: agent ${status} passed through with its error`, async () => {
     const { fetch } = fakeFetch({ "/turn": [json(status, { error })] });
     const res = await turn(LOCAL, fetch, "u1", BODY);
@@ -212,15 +232,14 @@ for (const [status, error] of [[404, "no such chat"], [502, "model failed"], [42
   });
 }
 
-for (const body of [{ text: "hi" }, { chat_id: "c1" }, { chat_id: "", text: "hi" }, null, "x"]) {
-  Deno.test(`turn: bad body ${JSON.stringify(body)} → 400, agent not called`, async () => {
-    const { fetch, calls } = fakeFetch({});
-    const res = await turn(LOCAL, fetch, "u1", body);
-    assertEquals(res.status, 400);
-    assertEquals(typeof (await res.json()).error, "string");
-    assertEquals(calls.length, 0);
-  });
-}
+const LIMIT = { error: "limit", limit: "messages", used: 100, max: 100, resets_on: "2027-01-01" };
+
+Deno.test("handleTurn: the agent's monthly-limit 429 reaches the browser unchanged", async () => {
+  const res = await handleTurn(req("good"), deps({ fetch: fakeFetch({ "/turn": [json(429, LIMIT)] }).fetch }));
+  assertEquals(res.status, 429);
+  assertEquals(await res.text(), JSON.stringify(LIMIT));
+  assertEquals(res.headers.get("access-control-allow-origin"), "*");
+});
 
 // --- HTTP handlers: auth, CORS, status mapping ---
 
@@ -232,6 +251,7 @@ function deps(over: Partial<Deps> = {}): Deps {
     sleep: c.sleep,
     now: c.now,
     getUser: (token) => Promise.resolve(token === "good" ? "u1" : null),
+    resolve: () => Promise.resolve([]),
     ...over,
   };
 }

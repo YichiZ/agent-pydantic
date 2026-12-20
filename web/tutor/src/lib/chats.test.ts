@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import {
-  chatTitle, createChat, deleteChat, listChats, listMessages, listProjects, renameChat,
+  chatTitle, createChat, deleteChat, ensureStarterProjects, getTurnState, listChats, listMessages, listProjects, parseTurnState, renameChat,
 } from './chats'
 
 type Call = [string, ...unknown[]]
@@ -10,7 +10,7 @@ type Call = [string, ...unknown[]]
 function fakeClient(result: { data: unknown; error: { message: string } | null }) {
   const calls: Call[] = []
   const chain: Record<string, unknown> = {}
-  for (const name of ['from', 'select', 'insert', 'update', 'delete', 'eq', 'order', 'single']) {
+  for (const name of ['from', 'select', 'insert', 'update', 'delete', 'eq', 'order', 'single', 'rpc']) {
     chain[name] = (...args: unknown[]) => { calls.push([name, ...args]); return chain }
   }
   chain.then = (resolve: (v: unknown) => unknown) => resolve(result)
@@ -65,6 +65,7 @@ describe('listChats', () => {
     expect(calls).toContainEqual(['schema', 'tutor'])
     expect(calls).toContainEqual(['from', 'chats'])
     expect(calls).toContainEqual(['eq', 'project_id', 'p1'])
+    expect(calls).toContainEqual(['eq', 'kind', 'chat'])
     expect(calls).toContainEqual(['order', 'updated_at', { ascending: false }])
     const select = calls.find((c) => c[0] === 'select')!
     expect(String(select[1])).not.toContain('history')
@@ -111,5 +112,64 @@ describe('reads', () => {
     expect(await listProjects(client)).toEqual([{ id: 'p1', name: 'A' }])
     expect(calls).toContainEqual(['from', 'projects'])
     expect(calls).toContainEqual(['order', 'name', { ascending: true }])
+  })
+})
+
+describe('ensureStarterProjects', () => {
+  it('calls tutor.ensure_starter_projects with no arguments', async () => {
+    const { client, calls } = fakeClient({ data: null, error: null })
+    await ensureStarterProjects(client)
+    expect(calls).toEqual([['schema', 'tutor'], ['rpc', 'ensure_starter_projects']])
+  })
+  it('throws the error on one line', async () => {
+    const { client } = fakeClient({ data: null, error: { message: 'permission\n denied' } })
+    await expect(ensureStarterProjects(client)).rejects.toThrow('permission denied')
+  })
+})
+
+describe('parseTurnState', () => {
+  it('reads a full turn state into camelCase', () => {
+    expect(parseTurnState({ mode: 'quiz_question', suggestions: [], quiz_section: 'Caching › Writes', hint_used: true }))
+      .toEqual({ mode: 'quiz_question', suggestions: [], quizSection: 'Caching › Writes', hintUsed: true })
+  })
+
+  it.each([null, undefined, 'answer', 3, [], { mode: 7 }])('%j → {} (old chats, unknown shapes)', (raw) => {
+    expect(parseTurnState(raw)).toEqual({})
+  })
+
+  it('drops fields of the wrong type and keeps the rest', () => {
+    expect(parseTurnState({ mode: 'learn', suggestions: ['a', 2, 'b'], quiz_section: 5, hint_used: 'yes' }))
+      .toEqual({ suggestions: ['a', 'b'] })
+  })
+})
+
+describe('getTurnState', () => {
+  it("selects the chat's turn_state and parses it", async () => {
+    const { client, calls } = fakeClient({ data: { turn_state: { mode: 'answer', suggestions: ['Go deeper'] } }, error: null })
+    expect(await getTurnState(client, 'c1')).toEqual({ mode: 'answer', suggestions: ['Go deeper'] })
+    expect(calls).toEqual([['schema', 'tutor'], ['from', 'chats'], ['select', 'turn_state'], ['eq', 'id', 'c1'], ['single']])
+  })
+
+  it('throws the error line', async () => {
+    const { client } = fakeClient({ data: null, error: { message: 'no\nrow' } })
+    await expect(getTurnState(client, 'c1')).rejects.toThrow(/^no row$/)
+  })
+})
+
+describe('quizQuestionOrd', () => {
+  const m = (ord: number, role: 'user' | 'assistant', text: string) => ({ ord, role, text })
+  it('is the latest reply when the question was just asked', async () => {
+    const { quizQuestionOrd } = await import('./chats')
+    expect(quizQuestionOrd([m(0, 'user', 'Quiz me'), m(1, 'assistant', 'Q?')])).toBe(1)
+  })
+  it('stays on the question after a Hint, not on the hint reply', async () => {
+    const { quizQuestionOrd, HINT_TEXT } = await import('./chats')
+    const rows = [m(0, 'user', 'Quiz me'), m(1, 'assistant', 'Q?'), m(2, 'user', HINT_TEXT), m(3, 'assistant', 'Hint: …')]
+    expect(quizQuestionOrd(rows)).toBe(1)
+  })
+  it('is null without a reply', async () => {
+    const { quizQuestionOrd } = await import('./chats')
+    expect(quizQuestionOrd([m(0, 'user', 'hi')])).toBeNull()
+    expect(quizQuestionOrd([])).toBeNull()
   })
 })

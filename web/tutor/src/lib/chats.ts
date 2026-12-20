@@ -2,7 +2,9 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 
 export const TITLE_MAX = 60
 
-export type Project = { id: string; name: string }
+export type Project = {
+  id: string; name: string; template_id?: string | null; starter_prompts?: string[]; created_at?: string
+}
 export type Chat = { id: string; title: string; updated_at: string }
 export type Message = { ord: number; role: 'user' | 'assistant'; text: string }
 
@@ -28,13 +30,19 @@ export function chatTitle(text: string): string {
 
 const tutor = (sb: SupabaseClient) => sb.schema('tutor')
 
-export async function listProjects(sb: SupabaseClient): Promise<Project[]> {
-  return must(await tutor(sb).from('projects').select('id, name').order('name', { ascending: true }))
+/** Records the visit and seeds the user's starter project on first use; idempotent (design doc §4.6). */
+export async function ensureStarterProjects(sb: SupabaseClient): Promise<void> {
+  must(await tutor(sb).rpc('ensure_starter_projects'))
 }
 
+export async function listProjects(sb: SupabaseClient): Promise<Project[]> {
+  return must(await tutor(sb).from('projects').select('id, name, template_id, starter_prompts, created_at').order('name', { ascending: true }))
+}
+
+/** The Chats thread list: plain chats only (Learn sessions are listed on Learn). */
 export async function listChats(sb: SupabaseClient, projectId: string): Promise<Chat[]> {
   return must(await tutor(sb).from('chats').select('id, title, updated_at')
-    .eq('project_id', projectId).order('updated_at', { ascending: false }))
+    .eq('project_id', projectId).eq('kind', 'chat').order('updated_at', { ascending: false }))
 }
 
 export async function createChat(sb: SupabaseClient, projectId: string, userId: string, title: string): Promise<Chat> {
@@ -57,4 +65,39 @@ export async function deleteChat(sb: SupabaseClient, id: string): Promise<void> 
 export async function listMessages(sb: SupabaseClient, chatId: string): Promise<Message[]> {
   return must(await tutor(sb).from('chat_messages').select('ord, role, text')
     .eq('chat_id', chatId).order('ord', { ascending: true }))
+}
+
+export type TurnMode = 'answer' | 'quiz_question' | 'quiz_grade'
+/** `chats.turn_state`: what the latest reply offers (chips, or an open quiz question). `{}` on old chats. */
+export type TurnState = { mode?: TurnMode; suggestions?: string[]; quizSection?: string | null; hintUsed?: boolean }
+
+const MODES: readonly unknown[] = ['answer', 'quiz_question', 'quiz_grade']
+
+/** Reads a stored or returned turn state field by field; anything of the wrong type is dropped. */
+export function parseTurnState(raw: unknown): TurnState {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {}
+  const r = raw as Record<string, unknown>
+  const out: TurnState = {}
+  if (MODES.includes(r.mode)) out.mode = r.mode as TurnMode
+  if (Array.isArray(r.suggestions)) out.suggestions = r.suggestions.filter((s): s is string => typeof s === 'string')
+  if (typeof r.quiz_section === 'string' || r.quiz_section === null) out.quizSection = r.quiz_section
+  if (typeof r.hint_used === 'boolean') out.hintUsed = r.hint_used
+  return out
+}
+
+export async function getTurnState(sb: SupabaseClient, chatId: string): Promise<TurnState> {
+  const row = must(await tutor(sb).from('chats').select('turn_state').eq('id', chatId).single()) as { turn_state?: unknown }
+  return parseTurnState(row?.turn_state)
+}
+
+/** What the server writes for the Hint button (TurnActions shows it while the turn is in flight). */
+export const HINT_TEXT = 'Give me a hint.'
+
+/** The open quiz question's message: the latest reply, skipping back over Hint turns (a hint keeps the question
+ * open, so the quiz look stays on the question). ponytail: a typed follow-up mid-quiz still moves it; a stored
+ * question ord on turn_state would fix that. */
+export function quizQuestionOrd(rows: Message[]): number | null {
+  let i = rows.length - 1
+  while (i >= 2 && rows[i].role === 'assistant' && rows[i - 1].role === 'user' && rows[i - 1].text === HINT_TEXT) i -= 2
+  return rows[i]?.role === 'assistant' ? rows[i].ord : null
 }

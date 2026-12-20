@@ -4,15 +4,16 @@ from agents.tutor.deploy.daytona import missing_env
 
 
 def test_missing_env_names_every_unset_or_empty_var_on_one_line():
-    env = {"OPENAI_API_KEY": "x", "DATABASE_URL": "", "TUTOR_CHAT_MODEL": "m"}
-    assert missing_env(env) == "missing env: DATABASE_URL, TUTOR_SECRET"
+    env = {"OPENAI_API_KEY": "x", "SUPABASE_URL": "", "TUTOR_CHAT_MODEL": "m", "SUPABASE_ANON_KEY": "k"}
+    assert missing_env(env) == "missing env: TUTOR_SECRET, SUPABASE_URL, TUTOR_AGENT_TOKEN"
 
 
 def test_missing_env_is_none_when_all_set():
     assert (
         missing_env(
             dict.fromkeys(
-                ("OPENAI_API_KEY", "DATABASE_URL", "TUTOR_SECRET", "TUTOR_CHAT_MODEL"),
+                ("OPENAI_API_KEY", "TUTOR_SECRET", "TUTOR_CHAT_MODEL", "SUPABASE_URL", "SUPABASE_ANON_KEY",
+                 "TUTOR_AGENT_TOKEN"),
                 "x",
             )
         )
@@ -26,6 +27,8 @@ def test_image_runs_server_as_entrypoint_at_pinned_commit():
 
     dockerfile = build_image("abc123").dockerfile()
     assert "git fetch --depth 1 origin abc123" in dockerfile
+    # no browser in the sandbox: the tutor-index Edge Function fetches links (§5.3)
+    assert "playwright" not in dockerfile.lower()
     assert (
         dockerfile.rstrip()
         .splitlines()[-1]
@@ -45,3 +48,20 @@ def test_create_refuses_a_codex_chat_model(monkeypatch):
     with pytest.raises(SystemExit, match="no Codex login in the sandbox") as e:
         daytona.create(argparse.Namespace(branch="main"))
     assert "\n" not in str(e.value)
+
+
+def test_sandbox_env_forwards_daily_limit_only_when_set():
+    from agents.tutor.deploy import daytona
+
+    env = {name: "x" for name in daytona.REQUIRED_ENV}
+    assert daytona.sandbox_env(env) == env
+    assert daytona.sandbox_env({**env, "TUTOR_DAILY_LIMIT": "50"}) == {**env, "TUTOR_DAILY_LIMIT": "50"}
+
+
+def test_sandbox_needs_no_database_url_and_never_gets_it():
+    # Daytona Tier 1/2 allows only port 443: the server reaches data through Supabase's REST API, not Postgres
+    from agents.tutor.deploy import daytona
+
+    env = {name: "x" for name in daytona.REQUIRED_ENV}
+    assert "DATABASE_URL" not in daytona.REQUIRED_ENV
+    assert daytona.sandbox_env({**env, "DATABASE_URL": "postgresql://secret"}) == env

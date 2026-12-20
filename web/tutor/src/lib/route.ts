@@ -9,6 +9,29 @@ export const PATHS = {
   app: '/app',
 } as const
 
+/** The signed-in pages (design doc §3.2.5). `/app` itself is Chats. */
+export type AppPage = 'chats' | 'learn' | 'kb' | 'plan' | 'settings' | 'profile'
+export type AppRoute = { page: AppPage; chatId: string | null }
+const PAGES: readonly string[] = ['kb', 'plan', 'settings', 'profile']
+
+/** The app route a path names, by prefix: `/app/chats/:chatId` and `/app/learn/:chatId` carry the chat; anything
+ * else under /app is null. */
+export function matchApp(path: string): AppRoute | null {
+  const parts = path.split('/').filter(Boolean)
+  if (parts[0] !== 'app') return null
+  const [, page, id, ...rest] = parts
+  if (page === undefined) return { page: 'chats', chatId: null }
+  if ((page === 'chats' || page === 'learn') && rest.length === 0) return { page: page as AppPage, chatId: id ? decodeURIComponent(id) : null }
+  if (PAGES.includes(page) && id === undefined) return { page: page as AppPage, chatId: null }
+  return null
+}
+
+export const chatPath = (id: string | null) => (id ? `/app/chats/${encodeURIComponent(id)}` : '/app/chats')
+export const learnPath = (id: string | null) => (id ? `/app/learn/${encodeURIComponent(id)}` : '/app/learn')
+
+const PUBLIC: readonly string[] = Object.values(PATHS)
+export const isKnownPath = (path: string) => PUBLIC.includes(path) || matchApp(path) !== null
+
 const listeners = new Set<() => void>()
 
 function subscribe(cb: () => void) {

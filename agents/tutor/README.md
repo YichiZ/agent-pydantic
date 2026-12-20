@@ -4,7 +4,8 @@
 
 A terminal study partner for the material you're preparing from: your own PDF books and web pages you've saved
 locally. Material is grouped into **projects** (one per area of prep), each holding any number of **sources** (a PDF
-book, a captured web course, blog posts). In a project it answers questions only from that project's sources, citing
+book, a captured web course, blog posts). Every project belongs to one user; starter projects are copied for each user
+from ownerless **templates** (below). In a project it answers questions only from that project's sources, citing
 `[Source › section path, p. N]` for a PDF and `[Source › section path](url)` for a web page, and quizzes you one
 question at a time, favouring the sections you know least across all the project's sources.
 
@@ -20,7 +21,8 @@ The data lives in Supabase Postgres. Put `DATABASE_URL=...` (the session pooler 
 database, each in its own schema; this one's tables are in schema `tutor`, created on the first command along with
 the `vector` extension if it is missing. Without `DATABASE_URL` every command but `capture-web` stops with a
 one-line error. Docker Postgres is only for tests, which use their own URL (`DATABASE_URL_TEST`, default
-localhost:5434) and never `DATABASE_URL`: `docker compose -f agents/tutor/docker-compose.yml up -d`.
+localhost:5434) and never `DATABASE_URL`: `docker compose -f agents/tutor/docker-compose.yml up -d`. That also
+starts PostgREST on localhost:3434, which the server tests use to run every turn through the REST API as well.
 
 Other agents in this repo (`intake`, `chat_topic_clustering`) also read `DATABASE_URL` and are not yet in their own
 schemas, so their resets and evals would act on the shared Supabase database too. Check before running them with
@@ -35,10 +37,12 @@ Commands that embed or chat (`ingest`, `chat`) need `OPENAI_API_KEY`: write `uv 
 instead of `uv run` unless you symlinked `.env` (see Setup).
 
 ```sh
-uv run python -m agents tutor project create NAME       # start an empty project
-uv run python -m agents tutor project list              # projects and their source counts
-uv run python -m agents tutor ingest --project NAME [--source NAME] PATH   # PDF or capture folder; adds or replaces
-uv run python -m agents tutor remove-source --project NAME SOURCE          # deletes its chunks and quiz history
+uv run python -m agents tutor project create NAME --user EMAIL   # start an empty project for that user
+uv run python -m agents tutor project list              # templates, then every user's projects, with source counts
+uv run python -m agents tutor ingest (--project NAME --user EMAIL | --template SLUG) [--source NAME] PATH
+                                   # PDF or capture folder; adds or replaces
+uv run python -m agents tutor remove-source (--project NAME --user EMAIL | --template SLUG) SOURCE
+                                   # deletes its chunks and quiz history
 uv run python -m agents tutor capture-web URL --source NAME [--prefix PATH] [--exclude SEG ...] [--single]
                                    [--max-pages N] [--replace]   # save web pages as Markdown (below)
 uv run python -m agents tutor chat --user EMAIL [--project NAME]     # ask questions, or "quiz me on chapter 3"
@@ -47,19 +51,31 @@ uv run python -m agents tutor migrate                   # web app view, grants a
 uv run python -m agents tutor serve [--host H] [--port N] # the agent over HTTP for the web app (below)
 ```
 
-`--project` can be left off `chat` and `progress` when there is only one project. `--source` defaults to the PDF's
+Project names can repeat (each user has their own), so `--project` always means that `--user`'s project; it can be
+left off `chat` and `progress` when the user has only one. `--source` defaults to the PDF's
 file name or the folder's name. Re-ingesting a source replaces only that source's text and keeps its quiz history.
 `exit`, `quit` or Ctrl-D ends a chat session. `--user` names a Supabase Auth account (created in the dashboard):
 quiz history is per user. `TUTOR_CHAT_MODEL` overrides the chat model (default `openai-codex:gpt-6.1-terra`).
 
-### The AI Engineering book
+### Starter templates
 
-Start from an empty database: create the project, then ingest the book under the source name the evals expect.
+A template is a project with no owner and a slug: `agentic-system-design` (Hello Interview's lessons, one source per
+lesson) and `ai-engineering` (the book). No user sees a template. On a user's first app load the web app calls
+`ensure_starter_projects()`, which copies *Agentic System Design* for them (sources and passages copied in SQL, no
+re-embedding); *AI Engineering* went only to users who existed at the step 2 migration. Build or refresh a template
+with `ingest --template SLUG` (it creates the template if missing). Users keep their copies: a later change to a
+template reaches only users seeded after it.
+
+The AI Engineering book, under the source name the evals expect:
 
 ```sh
-uv run python -m agents tutor project create "AI engineering"
-uv run python -m agents tutor ingest --project "AI engineering" --source "AI Engineering" ai-engineering.pdf
+uv run python -m agents tutor ingest --template ai-engineering --source "AI Engineering" ai-engineering.pdf
 ```
+
+`tutor migrate` turned the two shared projects of before into these templates once (splitting Hello Interview into
+11 lesson sources with `collection` and `sort_order` in each source's `meta`) and gave every existing user their own
+copies, with their chats and quiz history moved in; it does nothing on later runs. `ingest` doesn't set a lesson's
+`meta`, so re-ingest a lesson into the template with `--source "<lesson title>"` to keep its row.
 
 ### Capturing web pages
 
@@ -73,8 +89,8 @@ The Agentic System Design track on Hello Interview:
 ```sh
 uv run python -m agents tutor capture-web https://www.hellointerview.com/learn/agentic-system-design/in-a-hurry/introduction \
   --prefix /learn/agentic-system-design/ --exclude vote --source "Hello Interview"
-uv run python -m agents tutor project create "Agentic system design"
-uv run python -m agents tutor ingest --project "Agentic system design" agents/tutor/data/web/hello-interview --source "Hello Interview"
+uv run python -m agents tutor ingest --project "Agentic system design" --user EMAIL \
+  agents/tutor/data/web/hello-interview --source "Hello Interview"   # one source for the folder, in your own project
 ```
 
 On the first run, when the start page sends the window to the site's sign-in page, sign in yourself in that window,
@@ -99,9 +115,36 @@ gitignored `agents/tutor/data/`.
 
 ## Web app
 
+Live at https://main.d1bdtuu1pmh5v9.amplifyapp.com.
+
+| Landing page | A cited answer |
+|---|---|
+| ![Landing page](docs/landing.png) | ![A chat answer with citation chips](docs/chat.png) |
+| **A graded quiz answer** | **On a phone** |
+| ![A quiz reply marked Partial 1/2](docs/quiz.png) | <img src="docs/phone.png" alt="The chat on a 390px phone screen" width="240"> |
+
 A React app (`web/tutor`) signs in with Supabase Auth and reads chats through PostgREST; each message goes through
 the `tutor-turn` Edge Function (which wakes the Daytona sandbox via `tutor-wake` when it sleeps) to this agent's HTTP
-server.
+server. Every query a chat runs is a plain Postgres function in schema `tutor` (`functions.sql`); what is done with
+the rows (fusing search's two rankings, averaging mastery scores) is Python's, in `store.py`. The CLI calls them over
+its direct connection; the deployed server calls them through Supabase's REST API (`/rest/v1/rpc/<function>`) as
+role `tutor_agent`, because Daytona's Tier 1/2 sandboxes allow outbound traffic only on port 443, so Postgres
+(5432/6543) times out from there. `tutor_agent` may execute those functions and nothing else: no table grants, and
+the browser's roles (`anon`, `authenticated`) may not execute them. A turn claims its chat for at most 150 s; a
+second message to a busy chat gets "this chat is still answering" at once, before any model call, and isn't counted.
+The Edge Functions do only what the sandbox can't: check the user's JWT, wake the sandbox, and forward the browser's
+body with `user_id` set from the JWT; the server validates the body (400) and every other error is its own.
+The server gives the model 100 s per turn; with its data calls (a 10 s timeout per connect, read or write) it answers within the Edge
+Function's ~150 s wall clock, so the browser gets the tutor's own error rather than the platform's.
+
+The turn API: `POST /turn {user_id, chat_id, text?, via?, button?}` with exactly one of `text` and `button` (`idk`,
+`hint`, `end_quiz`; the server writes the message, e.g. "Give me a hint."); `via` is `typed`, `starter`, `chip` or
+`button`, logged for metrics. It returns `{reply, chat_id, mode, suggestions, quiz_section}`: `mode` is `answer`,
+`quiz_question` or `quiz_grade`, decided from the quiz tools that succeeded (`start_quiz`, `record_grade`), never the
+reply's text. The model ends replies with a `<suggestions>` block of up to 3 follow-ups; the server cuts it from the
+reply and the saved history, validates it (≤ 80 chars each, else dropped) and drops it while a question is open.
+The chat's `turn_state` (mode, suggestions, quiz section, hint used) is saved with the history. The buttons work only
+while a question is open (else 409), Hint once per question; `end_quiz` makes no model call and isn't counted.
 
 Pages (`web/tutor/src/lib/route.ts`):
 
@@ -116,14 +159,34 @@ path goes to `/`. A password-reset link shows "Choose a new password" first, wha
 signed-out pages without a Supabase project, start the dev server with any placeholder values, e.g.
 `VITE_SUPABASE_URL=http://127.0.0.1:59999 VITE_SUPABASE_ANON_KEY=x npm run dev`.
 
+In a chat, citations show as short highlighter chips (the section, plus the page for a PDF; the full path on hover and
+for screen readers), and a quiz reply that opens with a bold score (`**1/2 — Partial.**` or `**Score: 0/2.**`) gets a
+Got it / Partial / Missed badge (`web/tutor/src/lib/answer.ts`). While a reply is pending the box stays usable;
+after 20 s the status says some answers take up to a minute, and a sleeping tutor says it's waking. On phones the chat
+list is a drawer behind the button at the top left.
+
+Tests: `npm test` runs the unit tests (Vitest); `npm run test:e2e` runs the Playwright tests in `web/tutor/e2e/`,
+which drive the real app in Chromium against a fake Supabase (`e2e/fake-supabase.ts`), so they need no account and
+cost nothing (first run: `npx playwright install chromium`). The screenshots above come from the same fake.
+
 1. Once, and after upgrades: `uv run --env-file <main checkout>/.env python -m agents tutor migrate` (prints
-   `tutor schema migrated`). It adds the transcript view, row security and the browser's grants; other commands
-   never take those table locks. It waits at most 5 s for locks, so retry if a turn was running.
+   `tutor schema migrated`). It adds the transcript view, row security, the browser's grants, the agent's functions
+   and role `tutor_agent` (granted to Supabase's `authenticator`); other commands never take those table locks. The
+   browser sees only its user's own projects and chats, and may call one function, `ensure_starter_projects()`. The
+   CLI's `chat` needs those functions too, so run it once on a new database. It waits at most 5 s for locks, so
+   retry if a turn was running.
 2. In Supabase → API settings, add `tutor` to the exposed schemas. **Do not run the `GRANT ALL ... TO anon,
    authenticated` snippet Supabase suggests**: it would let a user rewrite their chat's history. `tutor migrate`
    sets the right grants.
-3. The agent server (in the sandbox, env `OPENAI_API_KEY`, `DATABASE_URL`, `TUTOR_SECRET`, `TUTOR_CHAT_MODEL`):
-   `TUTOR_SECRET=… TUTOR_CHAT_MODEL=… uv run python -m agents tutor serve` (port 8000).
+3. The agent server (in the sandbox, env `OPENAI_API_KEY`, `TUTOR_SECRET`, `TUTOR_CHAT_MODEL`, `SUPABASE_URL`,
+   `SUPABASE_ANON_KEY`, `TUTOR_AGENT_TOKEN`, optional `TUTOR_DAILY_LIMIT`):
+   `TUTOR_SECRET=… TUTOR_CHAT_MODEL=… uv run python -m agents tutor serve` (port 8000). Without `TUTOR_AGENT_TOKEN`
+   it connects to `DATABASE_URL` directly, which is how it runs locally.
+   One daily cap is shared by the whole site: `TUTOR_DAILY_LIMIT` turns per UTC day (default 1000), then every
+   account gets a 429 until midnight UTC. It counts today's `turn` rows in `activity_log` (one per turn, with its
+   outcome, via, mode, latency and tokens): a turn counts once the model is called, even if it then fails, since the
+   model bills it; one refused earlier (unknown or busy chat, a closed quiz, the cap itself) or an `end_quiz` doesn't.
+   The CLI and evals are not limited.
 4. Edge Functions, env `DAYTONA_API_KEY`, `DAYTONA_SANDBOX_ID`, `TUTOR_SECRET` (the same value), `ALLOWED_ORIGIN`
    (the web app's origin), and locally `AGENT_URL` (e.g. `http://host.docker.internal:8000`, skips Daytona):
    `supabase functions serve --env-file <file>`.
@@ -131,40 +194,126 @@ signed-out pages without a Supabase project, start the dev server with any place
    `VITE_SUPABASE_ANON_KEY` (see `.env.example`).
 
 Sign-ups are open: anyone who reaches the app can create an account, confirm it by email and reset a forgotten
-password. In Supabase → Authentication → URL Configuration, set the Site URL and add redirect URLs for each origin
-the app runs on (`http://localhost:5173` now, the Amplify origin later) so confirmation and reset links come back to
-the app. Supabase's built-in email sender only sends a few emails an hour; connect your own SMTP provider for real
-use.
+password. The app asks Supabase to send those links back to its own origin, so every origin it runs on must be an
+allowed redirect URL (see Deploy, step 4). Supabase's built-in email sender only sends a few emails an hour; connect
+your own SMTP provider for real use.
 
 ### Deploy
 
-After the branch is merged to `main` (the sandbox clones it from GitHub):
+After the code is merged to `main` (the sandbox clones it from GitHub). Keep the server's deploy-only values
+(`TUTOR_SECRET`, `TUTOR_CHAT_MODEL`, `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `TUTOR_AGENT_TOKEN`, optionally
+`TUTOR_DAILY_LIMIT`) in their own env file rather than the main
+`.env`, so the CLI keeps chatting on Codex. Make the secret with `openssl rand -hex 32`. Mint the token with
+`SUPABASE_JWT_SECRET=… uv run python -m agents tutor agent-token` (Supabase → Settings → JWT Keys → the legacy JWT
+secret), e.g. `printf 'TUTOR_AGENT_TOKEN=%s\n' "$(... agent-token)" >> prod.env` (it prints the bare token) so it never lands in your scrollback: an HS256 JWT for role
+`tutor_agent`, valid 10 years. It stops working when the legacy JWT secret is revoked or rotated (moving to the new
+signing keys alone doesn't revoke it); re-run the data-path check below after any JWT or API-key change. If the
+token leaks, `REVOKE tutor_agent FROM authenticator;` in the SQL editor disables it at once; then rotate the legacy
+secret, re-grant (`tutor migrate`), mint a new token and recreate the sandbox. Run `tutor migrate` before deploying,
+so the functions and the role exist.
 
-1. **Agent server on Daytona.** With `DAYTONA_API_KEY` plus the four server variables in the main checkout's `.env`:
-   `uv run --group deploy --env-file <main checkout>/.env python -m agents.tutor.deploy.daytona create`.
-   `TUTOR_CHAT_MODEL` must be an `openai:` model such as `openai:gpt-6.1-terra` (the sandbox has no Codex login, so
-   `create` refuses `openai-codex:`); the deployed chat is billed to `OPENAI_API_KEY` (see Cost). It builds an
-   image with the repo at `main`'s current commit (`--branch` picks another), starts a private sandbox that stops
-   after 15 idle minutes, waits for `/health` and prints `DAYTONA_SANDBOX_ID=…`. The server is the image's entrypoint,
-   so it comes back when the sandbox restarts. `status|start|stop|delete [ID]` manage it. New code needs a new
-   `create` (then `delete` the old sandbox and update the secret below).
-2. **Edge Functions.** `supabase secrets set --project-ref <ref> DAYTONA_API_KEY=… DAYTONA_SANDBOX_ID=…
-   TUTOR_SECRET=… ALLOWED_ORIGIN=https://main.<app id>.amplifyapp.com` (`TUTOR_SECRET` the same value as the
-   server's; `ALLOWED_ORIGIN` the Amplify origin, no trailing slash), then
-   `supabase functions deploy tutor-turn tutor-wake --project-ref <ref>`.
+**When a release changes the functions' names or arguments** (as the move to `search_candidates` and short argument
+names did), `tutor migrate` replaces them at once, so the running sandbox's calls fail: every turn gets 502 "the
+tutor can't reach its database" until the new sandbox from step 1 is up and `DAYTONA_SANDBOX_ID` (step 4) points at
+it. Run `migrate`, `create` and the secret update back to back; the image build takes a few minutes of that window.
+A CLI on an older checkout breaks the same way.
+
+1. **Agent server on Daytona.**
+   `uv run --group deploy --env-file <main checkout>/.env --env-file <prod.env> python -m agents.tutor.deploy.daytona create`
+   (the main `.env` gives `DAYTONA_API_KEY` and `OPENAI_API_KEY`; the sandbox gets no `DATABASE_URL`, it couldn't
+   reach Postgres anyway). `create` refuses to run without `SUPABASE_URL`, `SUPABASE_ANON_KEY` and
+   `TUTOR_AGENT_TOKEN`. `TUTOR_CHAT_MODEL` must be an
+   `openai:` model such as `openai:gpt-6.1-terra`: the sandbox has no Codex login, so `create` refuses
+   `openai-codex:`, and the deployed chat is billed to `OPENAI_API_KEY` (see Cost). It builds an image with the repo
+   at `main`'s current commit (`--branch` picks another), starts a private sandbox in Daytona's US region that stops
+   after 15 idle minutes, waits for `/health` and prints `DAYTONA_SANDBOX_ID=…`. The first build takes a few minutes.
+   The server is the image's entrypoint, so it comes back on every start: a stopped sandbox answered `/health` 4 s
+   after `start` (measured 2026-12-19). `status|start|stop|delete [ID]` manage it. New code needs a new `create`;
+   then update the `DAYTONA_SANDBOX_ID` secret below and `delete` the old sandbox.
+2. **Edge Functions.** Put `DAYTONA_API_KEY`, `DAYTONA_SANDBOX_ID`, `TUTOR_SECRET` (the server's value) and
+   `ALLOWED_ORIGIN` (the Amplify origin, `https://main.<app id>.amplifyapp.com`, no trailing slash) in a file, then
+   `supabase secrets set --project-ref <ref> --env-file <file>` and
+   `supabase functions deploy tutor-turn tutor-wake --project-ref <ref>`. Passing a file keeps the values out of your
+   shell history. Supabase provides `SUPABASE_URL` and `SUPABASE_ANON_KEY` to functions itself.
 3. **Web app on AWS Amplify Hosting.** Create an app from GitHub `YichiZ/agent-pydantic`, branch `main`, tick "My app
-   is a monorepo" with root `web/tutor`; the build spec is `amplify.yml` at the repo root. Environment variables:
-   `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` (read at build time; redeploy after changing them). Under Rewrites and
-   redirects add the single-page-app rule: source
+   is a monorepo" with root `web/tutor`; the build spec is `amplify.yml` at the repo root (it pins Node 22, which Vite
+   needs). Under Advanced settings add `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`; Amplify adds
+   `AMPLIFY_MONOREPO_APP_ROOT` itself. These are read at build time, so redeploy after changing them. Under Rewrites
+   and redirects add the single-page-app rule: source
    `</^[^.]+$|\.(?!(css|gif|ico|jpg|js|png|txt|svg|woff|woff2|ttf|map|json|webp)$)([^.]+$)/>`, target `/index.html`,
    type `200 (Rewrite)`. Without it, opening `/login`, `/signup` or `/app` directly (or from an email link) is a 404.
+   The live app is https://main.d1bdtuu1pmh5v9.amplifyapp.com (app id `d1bdtuu1pmh5v9`, region `us-east-1`).
    Every push to `main` builds and deploys. To check a deploy (after `aws login`):
    `aws amplify list-jobs --region us-east-1 --app-id <app id> --branch-name main --max-items 3` shows each job's
    commit and status; `aws amplify list-apps --region us-east-1` finds the app id.
+4. **Supabase Auth.** In Authentication → URL Configuration, set the Site URL to the Amplify origin and add the redirect
+   URLs `https://main.<app id>.amplifyapp.com/**` and `http://localhost:5173/**` (local dev). Without them,
+   confirmation and reset emails fall back to the default `http://localhost:3000`.
 
-   Deployed app: `https://main.<app id>.amplifyapp.com` (fill in the app id once the app exists).
-4. **Supabase Auth.** In Authentication → URL Configuration, set the Site URL to the Amplify origin and add it to the
-   redirect URLs, so confirmation and reset emails land on the deployed app.
+5. **Clean-up job (`tutor-cleanup`, step 7).** Daily: warns free accounts idle 38+ days, deletes those warned 7+
+   days ago and idle since, acts on **Delete my account**, fails uploads stuck in pending for 30+ minutes and removes
+   orphan files in `kb-files`, and alerts at 80% of Supabase Free (database or Storage). `never_delete` and premium
+   accounts are never warned or deleted (a premium account's own deletion request is honoured). The rules are in
+   `supabase/functions/_shared/cleanup.ts`; the queries are `cleanup_accounts`, `cleanup_files`, `fail_stuck_sources`
+   and `capacity_usage` (service_role only). In order:
+   1. `tutor migrate` (adds the functions and `delete_my_account`).
+   2. `never_delete` on test@example.com and the owner's account (confirm which), in the SQL editor:
+      `UPDATE auth.users SET raw_app_meta_data = raw_app_meta_data || '{"never_delete": true}' WHERE email IN ('test@example.com', '<owner>');`
+      (or the Admin API's `updateUserById(id, {app_metadata: {never_delete: true}})`). User state lives in
+      `app_metadata`: `plan`, `never_delete`, `warned_at`, `warn_failed_days`, `warn_undeliverable`; users can't edit it.
+   3. Secrets, from a file as above: `CLEANUP_SECRET` (`openssl rand -hex 32`), `OWNER_EMAIL` (alerts), and for
+      sending, once the Resend domain is verified (SPF, DKIM, DMARC): `RESEND_API_KEY`, `CLEANUP_FROM`
+      (`Tutor <support@lifeopsapp.com>`) and `CLEANUP_SENDING=on`. `APP_URL` overrides the link in the email (default
+      the Amplify origin). Without `CLEANUP_SENDING=on` and both Resend values, a live run sends nothing and deletes
+      no inactive account; it lists who it would warn and delete, and still acts on deletion requests and files.
+   4. `supabase functions deploy tutor-cleanup --project-ref <ref>` (`verify_jwt = false` in `supabase/config.toml`:
+      the function checks the `x-cleanup-secret` header itself). Supabase provides `SUPABASE_SERVICE_ROLE_KEY`.
+   5. Rehearse: on a fresh production copy, or against production as a dry run (the default; it changes nothing):
+      `curl -s -X POST https://<ref>.supabase.co/functions/v1/tutor-cleanup -H "x-cleanup-secret: $CLEANUP_SECRET" -d '{}'`.
+      The JSON report lists `would_warn`, `would_delete` (with each account's passages and file bytes), stuck
+      sources, orphan files and `alerts`. Check that no `never_delete` or premium account is listed and every file
+      path starts with its own user's id.
+   6. Schedule it with `pg_cron` and `pg_net` (Database → Extensions), keeping the secret in Vault:
+      ```sql
+      SELECT vault.create_secret('<CLEANUP_SECRET>', 'tutor_cleanup_secret');
+      SELECT cron.schedule('tutor-cleanup', '0 3 * * *', $$
+        SELECT net.http_post(
+          url := 'https://<ref>.supabase.co/functions/v1/tutor-cleanup',
+          headers := jsonb_build_object('content-type', 'application/json', 'x-cleanup-secret',
+            (SELECT decrypted_secret FROM vault.decrypted_secrets WHERE name = 'tutor_cleanup_secret')),
+          body := '{"mode": "live"}', timeout_milliseconds := 120000)
+      $$);
+      ```
+      Each run's report is in the function's logs (Edge Functions → tutor-cleanup → Logs); lines starting
+      `ALERT` need the owner, and are also emailed to `OWNER_EMAIL` when sending is on.
+   7. **First live warning run, and any run the brake stops** (more than 20 accounts and more than 20% of free
+      accounts due at once): the scheduled run alerts and does nothing for that group. Approve once by hand:
+      `curl … -d '{"mode": "live", "approve_bulk": true}'`. A run sends at most 50 emails and deletes at most 50
+      accounts (Resend's free plan allows 100 emails a day); the rest go on the next days.
+6. **Auth emails through Resend (custom SMTP).** Supabase's built-in sender has a low hourly limit that would block
+   sign-ups. Authentication → Emails → SMTP Settings: enable custom SMTP, host `smtp.resend.com`, port `465`, user
+   `resend`, password a Resend API key (a separate sending-only key is best), sender `support@lifeopsapp.com`, name
+   `Tutor`. Then raise Authentication → Rate Limits → emails per hour to what you expect. Send yourself a password
+   reset to check it.
+
+**Checking a deploy.**
+
+- CORS: a preflight must echo only the Amplify origin.
+  `curl -si -X OPTIONS https://<ref>.supabase.co/functions/v1/tutor-turn -H 'Origin: https://main.<app id>.amplifyapp.com' -H 'Access-Control-Request-Method: POST'`
+  shows `access-control-allow-origin: https://main.<app id>.amplifyapp.com`; any other `Origin` gets the same value
+  back, so other sites' browsers refuse the reply.
+- Sleep and wake: run the deploy script's `stop`, then send a message on the site. While stopped, Daytona's proxy answers
+  `400 SANDBOX_NOT_RUNNING`; `tutor-turn` reports that as asleep, the browser calls `tutor-wake` and resends once.
+- The browser's roles can't call the agent's functions: `curl -si -X POST https://<ref>.supabase.co/rest/v1/rpc/finish_turn -H "apikey: $SUPABASE_ANON_KEY" -H 'Content-Profile: tutor' -H 'content-type: application/json' -d '{"turn":0,"result":"ok","turn_meta":{}}'`
+  gives `401` (permission denied); a signed-in user's token gets `403`.
+- The sandbox reaches its data (not just `/health`): get the preview URL and token with
+  `curl -s -H "Authorization: Bearer $DAYTONA_API_KEY" https://app.daytona.io/api/sandbox/$DAYTONA_SANDBOX_ID/ports/8000/preview-url`,
+  then post a turn for a chat that doesn't exist:
+  `curl -si -X POST <url>/turn -H "x-daytona-preview-token: <token>" -H "x-tutor-secret: $TUTOR_SECRET" -H 'content-type: application/json' -d '{"user_id":"00000000-0000-0000-0000-000000000000","chat_id":"00000000-0000-0000-0000-000000000000","text":"hi"}'`.
+  `404 no such chat` means the server looked the chat up through the REST API, with no model call and nothing
+  counted; `502 the tutor can't reach its database` means `SUPABASE_URL`, the anon key or the token
+  is wrong (or `tutor migrate` hasn't run).
+- The site: open the Amplify origin, sign in, ask a question, and check the reply cites its source.
 
 ## What you can ask
 
@@ -187,8 +336,8 @@ cover something, it says so first and labels anything it adds from outside them.
 **Quizzes.** One question at a time, testing understanding (explain, why, compare, when), not trivia.
 
 - "Quiz me": picks from all the project's sources, favouring sections you haven't seen or keep missing.
-- "Quiz me on Hello Interview", "Quiz me on chapter 4" or "Quiz me on evaluation": limits it to a source, a chapter
-  or lesson, or a topic.
+- "Quiz me on Hello Interview", "Quiz me on chapter 4" or "Quiz me on evaluation": limits it to a source or a
+  collection of them (Hello Interview's lessons), a chapter or lesson, or a topic.
 - Answer in your own words. It grades 0 (missed), 1 (partial) or 2 (got it), says what you got right and what you
   missed with a citation, and saves the grade.
 - Mid-quiz you can ask a follow-up ("why is that?") and then say `next` for another question.
@@ -213,18 +362,23 @@ part.
 - Chat and grading, locally: on your Codex subscription, no API charge.
 - Chat and grading in the deployed sandbox: on `OPENAI_API_KEY` (`openai:gpt-6.1-terra`, about $1 per million input
   and $5 per million output tokens). A turn is usually a few thousand input tokens, so well under a cent.
+  The server caps the whole site at `TUTOR_DAILY_LIMIT` turns per UTC day (default 1000), counting every turn that
+  reached the model, which bounds the deployed chat at roughly $5 a day.
+- Daytona: a sandbox costs compute only while it runs (it stops after 15 idle minutes) and disk while stopped.
 
 ## Evals
 
 ```sh
 uv run python -m agents.tutor.evals [--kind retrieval|answer|all] [--project NAME]   # default all, "AI engineering"
-# answer and judged runs also need --user EMAIL (or env TUTOR_EVAL_USER); attempts they make are deleted again
-uv run python -m agents.tutor.evals --kind judged --cases evals-agentic.json [--calibrate]
+# every run needs --user EMAIL (or env TUTOR_EVAL_USER): it uses that user's project of that name, and attempts it
+# makes are deleted again
+uv run python -m agents.tutor.evals --kind judged --cases evals-agentic-judged.json [--calibrate]
+uv run python -m agents.tutor.evals --kind judged --cases evals-ai-engineering-judged.json [--calibrate]   # the book
 ```
 
-Evals need `agents/tutor/data/evals.json` (gitignored: the cases are tailored to the book); without it they stop
-with a one-line error. Each run prints a
-summary and the failing case ids, and writes per-case detail to `agents/tutor/data/eval-runs/<timestamp>.json`.
+Evals need `agents/tutor/data/evals-ai-engineering-retrieval.json` (gitignored: the cases are tailored to the book);
+without it they stop with a one-line error. Each run prints a summary and the failing case ids, and writes per-case
+detail to `agents/tutor/data/eval-runs/<timestamp>.json`.
 
 - **Retrieval** (20 cases): does `db.search` (hybrid, k=6) return a chunk from the expected section? Reports hit@1,
   hit@6 and MRR@6, overall and per style: `term` (names the book's term; tests the keyword leg), `paraphrase` (avoids
@@ -255,19 +409,19 @@ comparing times):
 | | retrieval, paraphrase | 8 | hit@1 0.38, hit@6 0.88, MRR 0.57 | 0.33 s / 0.59 s | | |
 | | retrieval, scoped | 3 | hit@1 0.67, hit@6 1.00, MRR 0.75 | 0.27 s / 0.29 s | | |
 | | retrieval, cross | 2 | hit@1 1.00, hit@6 1.00, MRR 1.00 | 0.34 s / 0.35 s | | |
+| 2026-12-19 | answer, all (Supabase, after chips and quiz mode) | 6 | 5/6 | 6.9 s / 8.5 s | $0.000001 embeddings; chat 34.2k in / 1.6k out tokens, Codex $0 | a06 (quiz) |
 
-The answer evals were not re-run on Supabase.
 
 a06 fails because the model passes the scope as "chapter 6", which `start_quiz` matches to no section.
 
 ### Judged eval (Agentic system design)
 
-`--kind judged` runs the cases in `--cases` (here `agents/tutor/data/evals-agentic.json`, gitignored: the questions
-and reference answers paraphrase the paid course). 35 cases: 5 candidate questions were written per lesson for all 11
-lessons, the top 3 per lesson kept (33), plus 2 the course doesn't cover. Each asks for something a model could only
-know from the lesson. Styles: `fact` (a number or design choice specific to the course), `deep` (late section, table
-or list), `paraphrase` (none of the passage's key words), `disambiguate` (the topic is on several pages; asks for this
-page's take), `cross` (two places), `not_covered`.
+`--kind judged` runs the cases in `--cases` (here `agents/tutor/data/evals-agentic-judged.json`, gitignored: the
+questions and reference answers paraphrase the paid course). 35 cases: 5 candidate questions were written per lesson for
+all 11 lessons, the top 3 per lesson kept (33), plus 2 the course doesn't cover. Each asks for something a model could
+only know from the lesson. Styles: `fact` (a number or design choice specific to the course), `deep` (late section,
+table or list), `paraphrase` (none of the passage's key words), `disambiguate` (the topic is on several pages; asks for
+this page's take), `cross` (two places), `not_covered`.
 
 Per case: retrieval ranks of the expected sections (hit@6, MRR), one fresh tutor answer, citation hit (a citation
 points into an expected section), and a verdict from a judge agent (`judge.py`, same Codex model, $0) that sees the
@@ -288,9 +442,66 @@ swapped answers → wrong 34/35 (b08's swap was half on-topic; the judge said pa
 | | fact | 5 | 0.90 (4/1/0) | 5/5 | 1.00 / 0.76 | 5.8 s / 7.4 s | 2.3 s / 2.8 s | | c01 |
 | | not_covered | 2 | 1.00 (2/0/0) | n/a | n/a | 8.0 s / 9.2 s | 2.5 s / 2.6 s | | |
 | | paraphrase | 7 | 0.79 (4/3/0) | 5/7 | 0.71 / 0.60 | 8.3 s / 11.4 s | 2.5 s / 3.4 s | | b08, b04, d01 |
+| 2026-12-19 (after chips and quiz mode) | all | 35 | 0.91 (29/6/0) | 31/33 | 0.90 / 0.72 | 7.0 s / 10.4 s | 2.1 s / 2.8 s | $0.00003 embeddings; tutor 146k in / 11.7k out, judge 24k / 2.1k tokens, Codex $0 | b08, c01, a06, a08, a03, d01 |
+| | cross | 3 | 1.00 (3/0/0) | 3/3 | 0.67 / 0.53 | 9.5 s / 14.7 s | 2.0 s / 2.0 s | | |
+| | deep | 11 | 1.00 (11/0/0) | 11/11 | 1.00 / 0.79 | 6.5 s / 10.4 s | 2.0 s / 2.2 s | | |
+| | disambiguate | 7 | 0.93 (6/1/0) | 7/7 | 1.00 / 0.90 | 5.9 s / 6.6 s | 2.0 s / 2.2 s | | |
+| | fact | 5 | 0.90 (4/1/0) | 5/5 | 1.00 / 0.76 | 6.5 s / 7.7 s | 2.2 s / 2.8 s | | |
+| | not_covered | 2 | 1.00 (2/0/0) | n/a | n/a | 6.2 s / 6.4 s | 2.1 s / 2.2 s | | |
+| | paraphrase | 7 | 0.71 (3/4/0) | 5/7 | 0.71 / 0.60 | 8.6 s / 10.2 s | 2.4 s / 3.4 s | | |
 
 Misses track retrieval: the three partials whose expected section was missing or at rank 6 (b08, b04, c11) are the
 three wrong citations. a15 found one of its two sections only at rank 6 and said the lesson didn't cover the second.
+
+### Link evals (step 6)
+
+`uv run python -m agents.tutor.link_evals --kind ssrf|extract|all` (§8.2; needs `deno`). Both kinds go through the
+tutor-index Edge Function's fetch (`supabase/functions/_shared/fetch.ts`, run locally with `deno run`), which is what
+fetches a link since the sandbox stopped going to the open web. **SSRF**: 24 addresses (loopback, private, metadata,
+odd IPv4 notations, IPv4 inside IPv6, public names that resolve to loopback, plain http, other ports, credentials)
+must be refused before anything is sent (real DNS); redirects to internal addresses are covered offline by
+`fetch_test.ts`. **Extract**: public pages listed in `data/evals-links.json` (gitignored: key paragraphs are copies of
+the pages, taken from their rendered visible text, not from trafilatura); a case passes when every key paragraph is
+in the extracted text (at least 90% of its words) in the expected mode. No model calls. Time is the fetch's.
+
+| Date | Eval | n | Accuracy | Mean / p95 | Cost | Failures |
+|---|---|---|---|---|---|---|
+| 2026-12-19 | ssrf | 23 | 23/23 blocked (server fetch and proxy) | 0.01 s / 0.04 s | $0 | |
+| | extract, plain (`web`) | 4 | 4/4 (found 4, cheapest 4) | 0.15 s / 0.2 s | $0 | |
+| | extract, JavaScript (`web_rendered`, Chromium via the proxy) | 3 | 3/3 (found 3, cheapest 3) | 1.6 s / 1.9 s | $0 | |
+| | extract, cookie wall / "Read more" (`web_agent`) | 0 | not run: needs the crawl agent's model calls | | | |
+| 2026-12-19, Edge fetch | ssrf | 24 | 24/24 blocked (`fetch.ts`, real DNS) | 0.00 s / 0.01 s | $0 | |
+| | extract, plain (`web`) | 4 | 4/4 (found 4, cheapest 4) | 0.23 s / 0.32 s (all 7) | $0 | |
+| | extract, JavaScript | 3 | 0/3: expected, no browser any more (§5.3) | | $0 | j1–j3 needs_login |
+
+### Socratic eval (Learn mode)
+
+`--kind socratic --user EMAIL [--chapters ID …] [--personas …] [--resume N] [--concurrency N]` runs simulated
+learners (Novice, Misconceptions, Expert, Bluffer; design doc §8.2) against the real Learn agent through the
+server's Learn turn (`socratic_evals.py`), on a local copy of the database. Cases (chapter key ideas and planted
+misconceptions, from `docs/socratic-prototype-findings.md` §8) are in the gitignored
+`agents/tutor/data/evals-socratic.json`; transcripts and checker reports go to `data/eval-runs/socratic-*.json`.
+Tutor, learner and checker run on Codex ($0); only the tutor's query embeddings cost money. Grading accuracy is the
+tutor's grade against the checker's, not the learner's; the Novice may only use terms the tutor has said (checked
+in code, regenerated up to twice); a session whose learner leaked more than 3 times is re-run once, then left out.
+**Scores are provisional** until the owner hand-labels 10 transcripts to calibrate the checker (§8.2 Process 5).
+
+Three eval-and-fix rounds on local Docker Postgres (2026-12-19). Sessions: 4 personas per chapter plus 1 resume case;
+the Novice sessions that leaked twice are left out. "Grading" is agreement with the checker (mean / worst session).
+
+| Round | Chapters | Sessions | Grading | Wrong graded correct | Time per turn | Cost | §8.2 targets met |
+|-------|----------|----------|---------|----------------------|---------------|------|------------------|
+| 1 | llm, aie5 | 9 | 0.98 / 0.95 | 0 | 4.4 s (46 session-min) | $0.00003 embeddings; Codex $0 | 8 of 18 |
+| 2 | llm, aie5 | 9 (1 left out) | 0.97 / 0.86 | 0 | 4.3 s (44 session-min) | $0.00002 embeddings; Codex $0 | 8 of 18 |
+| 3 | llm, aie5, rag, aie6 | 17 (3 left out) | 0.95 / 0.73 | 0 | 5.4 s (122 session-min) | $0.00008 embeddings; Codex $0 | 8 of 18 |
+
+Round 3: met 0 invented subskills, answerable, 0 wrong graded correct, misconceptions found (4/4), no loops, no
+flattery, teach-back strictness, spaced review. Missed by a little: coverage (one session at 0.70), grounding (one at
+0.95), one question per turn (worst 0.85), answer leaks (worst 0.91), grading (one Bluffer session at 0.73), 2
+contradictions in one session, diagnostic gap (the Bluffer at 1.71). Missed by a lot: messages to mastery (Expert
+22-36 against 15, because levels 4-5 need two spaced checks per subskill; no Novice session both stayed in its ledger
+and finished within the 80-message cap), and false mastery (2 Bluffer sessions reached level 4 on one subskill; no
+Bluffer reached mastered).
 
 ## Where your data lives
 

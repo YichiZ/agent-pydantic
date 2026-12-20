@@ -12,11 +12,14 @@ from pydantic_ai.messages import ModelMessagesTypeAdapter, ModelResponse, TextPa
 from pydantic_ai.models.function import FunctionModel
 
 from agents.tutor import db
-from agents.tutor.tests.conftest import source_id, user
+from agents.tutor.tests.conftest import project, source_id, user
 
 
 def new_chat(conn, uid: uuid.UUID) -> uuid.UUID:
-    pid = conn.execute("SELECT project_id FROM sources WHERE id = %s", (source_id(conn),)).fetchone()[0]
+    """A chat in the user's own project "Test" (a@test's holds source "Book"): claim_chat serves no other (§4.3)."""
+    source_id(conn)
+    row = conn.execute("SELECT id FROM projects WHERE user_id = %s AND name = 'Test'", (uid,)).fetchone()
+    pid = row[0] if row else db.create_project(conn, "Test", uid)
     return conn.execute("INSERT INTO chats (user_id, project_id, title) VALUES (%s, %s, 'T') RETURNING id",
                         (uid, pid)).fetchone()[0]
 
@@ -71,17 +74,32 @@ def test_chat_messages_view_extracts_text(conn):
     assert rows == [("user", "Q1"), ("assistant", "A1"), ("user", "Q2"), ("assistant", "A2")]
 
 
-def test_load_chat_round_trips_and_checks_owner(conn):
+def test_claim_chat_round_trips_checks_owner_and_refuses_while_busy(conn):
     a, b = user(conn, "a@test"), user(conn, "b@test")
     chat = new_chat(conn, a)
     history = two_turn_history()
     db.save_history(conn, chat, history)
-    with conn.transaction():
-        loaded = db.load_chat(conn, chat, a)
+    assert db.claim_chat(conn, chat, b) is None
+    assert db.claim_chat(conn, uuid.uuid4(), a) is None
+    claim = db.claim_chat(conn, chat, a)
+    loaded = claim.chat
     assert (loaded.id, loaded.user_id, loaded.title) == (chat, a, "T")
     assert ModelMessagesTypeAdapter.dump_python(loaded.history) == ModelMessagesTypeAdapter.dump_python(history)
-    assert db.load_chat(conn, chat, b) is None
-    assert db.load_chat(conn, uuid.uuid4(), a) is None
+    assert db.claim_chat(conn, chat, a) == db.BUSY  # claimed until about 150 s from now
+    assert db.claim_chat(conn, chat, b) is None  # someone else's chat stays invisible, busy or not
+    db.release_chat(conn, claim)
+    assert db.claim_chat(conn, chat, a) not in (None, db.BUSY)
+
+
+def test_release_only_lets_go_of_its_own_claim(conn):
+    chat = new_chat(conn, a := user(conn))
+    old = db.claim_chat(conn, chat, a)
+    conn.execute("UPDATE chats SET busy_until = now() - interval '1 second' WHERE id = %s", (chat,))  # expired
+    new = db.claim_chat(conn, chat, a)
+    db.release_chat(conn, old)  # the crashed turn's late release must not free the new claim
+    assert db.claim_chat(conn, chat, a) == db.BUSY
+    db.release_chat(conn, new)
+    assert db.claim_chat(conn, chat, a) not in (None, db.BUSY)
 
 
 def test_save_history_bumps_updated_at(conn):
@@ -100,19 +118,30 @@ def test_rls_hides_other_users_rows(conn):
     with as_user(conn, b):
         for table in ("chats", "chat_messages", "attempts"):
             assert conn.execute(f"SELECT count(*) FROM {table}").fetchone()[0] == 0, table
-        assert conn.execute("SELECT count(*) FROM projects").fetchone()[0] == 1
+        assert conn.execute("SELECT count(*) FROM projects").fetchone()[0] == 0  # a's project
+        assert conn.execute("SELECT count(*) FROM sources").fetchone()[0] == 0  # in a's project
     with as_user(conn, a):  # the owner does see them
+        assert conn.execute("SELECT count(*) FROM projects").fetchone()[0] == 1
+        assert conn.execute("SELECT count(*) FROM sources").fetchone()[0] == 1
         assert conn.execute("SELECT count(*) FROM chat_messages").fetchone()[0] == 4
         assert conn.execute("SELECT count(*) FROM attempts").fetchone()[0] == 1
-    for table in ("chunks", "sources"):
-        with as_user(conn, b), pytest.raises(psycopg.errors.InsufficientPrivilege):
-            conn.execute(f"SELECT count(*) FROM {table}")
+    with as_user(conn, b), pytest.raises(psycopg.errors.InsufficientPrivilege):
+        conn.execute("SELECT count(*) FROM chunks")
+
+
+def test_browser_has_no_access_to_activity_log(conn):
+    assert conn.execute("SELECT relrowsecurity FROM pg_class WHERE oid = 'tutor.activity_log'::regclass").fetchone()[0]
+    for role in ("anon", "authenticated"):
+        for priv in ("SELECT", "INSERT", "UPDATE", "DELETE"):
+            assert not conn.execute("SELECT has_table_privilege(%s, 'tutor.activity_log', %s)",
+                                    (role, priv)).fetchone()[0]
 
 
 def test_browser_cannot_write_history(conn):
     a, b = user(conn, "a@test"), user(conn, "b@test")
-    own = new_chat(conn, b)
-    pid = conn.execute("SELECT project_id FROM chats WHERE id = %s", (own,)).fetchone()[0]
+    pid = project(conn, "B's", "b@test")
+    own = conn.execute("INSERT INTO chats (user_id, project_id, title) VALUES (%s, %s, 'T') RETURNING id",
+                       (b, pid)).fetchone()[0]
     with as_user(conn, b), pytest.raises(psycopg.errors.InsufficientPrivilege):
         conn.execute("UPDATE chats SET history = '[{}]' WHERE id = %s", (own,))
     with as_user(conn, b):  # renaming is allowed
@@ -121,6 +150,12 @@ def test_browser_cannot_write_history(conn):
         conn.execute("INSERT INTO chats (user_id, project_id, title) VALUES (%s, %s, 'x')", (a, pid))
     with as_user(conn, b), pytest.raises(psycopg.errors.InsufficientPrivilege, match="row-level security"):
         conn.execute("INSERT INTO chats (user_id, project_id, title, history) VALUES (%s, %s, 'x', '[{}]')", (b, pid))
+    with as_user(conn, b), pytest.raises(psycopg.errors.InsufficientPrivilege, match="row-level security"):
+        # a forged open question would unlock the free quiz buttons
+        conn.execute("INSERT INTO chats (user_id, project_id, title, turn_state) VALUES (%s, %s, 'x', "
+                     "'{\"mode\": \"quiz_question\"}')", (b, pid))
+    with as_user(conn, b), pytest.raises(psycopg.errors.InsufficientPrivilege):
+        conn.execute("UPDATE chats SET turn_state = '{}' WHERE id = %s", (own,))
     with as_user(conn, b):  # a fresh chat of one's own is allowed
         conn.execute("INSERT INTO chats (user_id, project_id, title) VALUES (%s, %s, 'x')", (b, pid))
     with as_user(conn, b), pytest.raises(psycopg.errors.InsufficientPrivilege):
@@ -165,3 +200,16 @@ def test_judge_model_ignores_tutor_chat_model():
     env = {**os.environ, "TUTOR_CHAT_MODEL": "openai:x"}
     out = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, check=True).stdout
     assert out.strip() == "openai-codex:gpt-6.1-terra"
+
+
+def test_append_history_is_optimistic_and_checks_owner(conn):
+    a, b = user(conn, "a@test"), user(conn, "b@test")
+    chat = new_chat(conn, a)
+    history = two_turn_history()
+    first, second = history[:4], history[4:]
+    assert db.append_history(conn, chat, a, 0, first)
+    assert not db.append_history(conn, chat, a, 0, second)  # someone else saved since we loaded: nothing changes
+    assert not db.append_history(conn, chat, b, 4, second)  # not b's chat
+    assert db.append_history(conn, chat, a, 4, second)
+    loaded = db.claim_chat(conn, chat, a).chat
+    assert ModelMessagesTypeAdapter.dump_python(loaded.history) == ModelMessagesTypeAdapter.dump_python(history)

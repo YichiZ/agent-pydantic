@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { AuthHeader, authLinkClass } from '@/components/auth-shell'
+import { useCaptcha } from '@/components/captcha'
 import { oneLine } from '@/lib/chats'
 import { Link } from '@/components/link'
 import { PATHS } from '@/lib/route'
@@ -15,6 +16,7 @@ export function SignUpForm({ sb }: { sb: SupabaseClient }) {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [sent, setSent] = useState(false)
+  const captcha = useCaptcha()
 
   async function submit(e: FormEvent) {
     e.preventDefault()
@@ -27,10 +29,13 @@ export function SignUpForm({ sb }: { sb: SupabaseClient }) {
     const { data, error } = await sb.auth.signUp({
       email: email.trim(),
       password,
-      options: { emailRedirectTo: window.location.origin },
+      options: { emailRedirectTo: window.location.origin, ...captcha.option },
     })
     setBusy(false)
-    if (error) setError(oneLine(error.message))
+    if (error) {
+      setError(oneLine(error.message))
+      captcha.reset()
+    }
     // With email confirmation off a session comes back and App switches to the app on its own.
     else if (!data.session) setSent(true)
   }
@@ -59,8 +64,9 @@ export function SignUpForm({ sb }: { sb: SupabaseClient }) {
                 className="h-11 bg-white" onChange={(e) => setRepeatPassword(e.target.value)} />
             </div>
           </div>
+          {captcha.widget}
           {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-          <Button type="submit" disabled={busy} className="h-11 w-full">
+          <Button type="submit" disabled={busy || !captcha.ready} className="h-11 w-full">
             {busy ? 'Creating account…' : 'Create account'}
           </Button>
         </>

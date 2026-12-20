@@ -1,9 +1,13 @@
 """Evals for the study bot: retrieval (does db.search find the right section?) and answer behaviour (cites, admits
-gaps, quizzes without grading early). Cases live in the gitignored data/evals.json; each run writes detail JSON to
-data/eval-runs/. Run: uv run python -m agents.tutor.evals [--kind retrieval|answer|all] [--project NAME]
+gaps, quizzes without grading early). Cases live in the gitignored data/evals-ai-engineering-retrieval.json; each
+run writes detail JSON to data/eval-runs/.
+Run: uv run python -m agents.tutor.evals [--kind retrieval|answer|all] [--project NAME] --user EMAIL (the user's project
+of that name is searched; TUTOR_EVAL_USER is the default)
 
 The judged eval (--kind judged --cases FILE) grades fresh tutor answers with judge.py against each case's reference;
 --calibrate grades the references themselves (expect correct) and rotated wrong answers (expect wrong) instead.
+
+--kind socratic runs simulated learners against the Learn agent (socratic_evals.py; cases in data/evals-socratic.json).
 """
 
 import argparse
@@ -23,7 +27,7 @@ from pathlib import Path
 from pydantic_ai.messages import ToolCallPart, ToolReturnPart
 
 from agents.tutor import db, ingest
-from agents.tutor.agent import Deps, study_agent
+from agents.tutor.agent import Deps, split_suggestions, study_agent
 from agents.tutor.ingest import SEP
 from agents.tutor.judge import NOT_COVERED, SCORE, judge, not_covered
 
@@ -32,6 +36,9 @@ EMBED_USD_PER_TOKEN = 0.02 / 1_000_000  # text-embedding-3-small
 K = 6
 # PDF [Source › path, p. N] / [Source › path, pp. N–M]; web [Source › path](url)
 CITATION = re.compile(r"\[([^\[\]]+?)(?:,\s*pp?\.\s*\d+|\]\(https?://)")
+
+DEFAULT_CASES = "evals-ai-engineering-retrieval.json"
+OLD_DEFAULT_CASES = "evals.json"  # the name before 2026-12-19
 
 
 def hit_rank(paths: list[str], expected: list[str]) -> int | None:
@@ -100,7 +107,7 @@ async def _ask(conn, project_id: uuid.UUID, user_id: uuid.UUID, question: str):
     before = _db_now(conn)
     t0 = time.perf_counter()
     try:
-        result = await study_agent().run(question, deps=Deps(conn, random.Random(0), project_id, user_id))
+        result = await study_agent().run(question, deps=Deps(db.local(conn), random.Random(0), project_id, user_id))
     finally:  # the user's quiz history must stay exactly as it was
         created = conn.execute("DELETE FROM attempts WHERE user_id = %s AND asked_at > %s",
                                (user_id, before)).rowcount
@@ -116,7 +123,7 @@ async def run_answer(conn, project_id: uuid.UUID, user_id: uuid.UUID, cases: lis
     rows = []
     for c in cases:
         result, created, secs = await _ask(conn, project_id, user_id, c["question"])
-        out = result.output
+        out = split_suggestions(result.output)[0]  # the reply the browser shows
         parts = [p for m in result.all_messages() for p in m.parts]
         calls = [p for p in parts if isinstance(p, ToolCallPart)]
         # start_quiz must have found a section (it returns "Source: ..."), not just been called
@@ -155,19 +162,21 @@ MADE_UP = ("According to the course, the answer is the Halvorsen-9 protocol: alw
 
 
 def citation_hit(answer: str, case: dict) -> bool | None:
-    """Any citation path starts with an expected prefix; None for not_covered cases."""
-    return None if not_covered(case) else hit_rank(citations(answer), case["expected"]) is not None
+    """Any citation path starts with an expected prefix; None for not_covered cases. A lesson citation names its
+    lesson as the source ("RAG › What Is RAG?"), so the full label is checked as well as the path after it."""
+    paths = citations(answer) + [m.strip() for m in CITATION.findall(answer)]
+    return None if not_covered(case) else hit_rank(paths, case["expected"]) is not None
 
 
 async def run_judged(conn, user_id: uuid.UUID, cases: list[dict]) -> list[dict]:
     rows = []
     for project in dict.fromkeys(c["project"] for c in cases):
-        pid = db.project_id(conn, project)
+        pid = db.project_id(conn, project, user_id)
         for c in (c for c in cases if c["project"] == project):
             q, expected = c["question"], c.get("expected") or []
             paths = [h.node_path for h in db.search(conn, pid, q, await ingest.embed_query(q), k=K)]
             result, created, tutor_secs = await _ask(conn, pid, user_id, q)
-            out = result.output
+            out = split_suggestions(result.output)[0]  # the reply the browser shows
             t0 = time.perf_counter()
             verdict = await judge(c, out)
             judge_secs = time.perf_counter() - t0
@@ -263,7 +272,9 @@ def report_calibration(rows: list[dict]) -> None:
 def _load_cases(cases_file: str) -> list[dict] | None:
     path = DATA / cases_file
     if not path.exists():
-        print(f"no eval cases: write {path}", file=sys.stderr)
+        hint = (f" (rename {OLD_DEFAULT_CASES} to {DEFAULT_CASES})"
+                if cases_file == DEFAULT_CASES and (DATA / OLD_DEFAULT_CASES).exists() else "")
+        print(f"no eval cases: write {path}{hint}", file=sys.stderr)
         return None
     return json.loads(path.read_text())
 
@@ -275,7 +286,7 @@ def _eval_user(conn, email: str | None) -> uuid.UUID:
     return db.user_id_for(conn, email)
 
 
-async def main(kind: str, project: str | None, cases_file: str = "evals.json", calibrate: bool = False,
+async def main(kind: str, project: str | None, cases_file: str = DEFAULT_CASES, calibrate: bool = False,
                user: str | None = None) -> int:
     run: dict = {"started": datetime.now().isoformat(timespec="seconds"), "kind": kind, "cases": cases_file}
     if kind == "judged":
@@ -298,8 +309,8 @@ async def main(kind: str, project: str | None, cases_file: str = "evals.json", c
         conn = db.connect()
         db.init_db(conn)
         try:
-            pid = db.project_id(conn, project)
-            uid = _eval_user(conn, user) if kind in ("answer", "all") else None
+            uid = _eval_user(conn, user)  # projects are per user: theirs is the one searched
+            pid = db.project_id(conn, project, uid)
         except ValueError as e:
             print(e, file=sys.stderr)
             return 1
@@ -321,14 +332,26 @@ async def main(kind: str, project: str | None, cases_file: str = "evals.json", c
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("--kind", choices=["retrieval", "answer", "all", "judged"], default="all")
+    parser.add_argument("--kind", choices=["retrieval", "answer", "all", "judged", "socratic"], default="all")
     parser.add_argument("--project", default=db.DEFAULT_EVAL_PROJECT,
                         help=f"default {db.DEFAULT_EVAL_PROJECT!r}; judged cases name their own")
-    parser.add_argument("--cases", default="evals.json", help="cases file, relative to data/ (default evals.json)")
+    parser.add_argument("--cases", default=DEFAULT_CASES,
+                        help=f"cases file, relative to data/ (default {DEFAULT_CASES})")
     parser.add_argument("--calibrate", action="store_true", help="judged only: grade references and wrong answers")
     parser.add_argument("--user", default=os.environ.get("TUTOR_EVAL_USER"), metavar="EMAIL",
-                        help="the account the tutor runs as (default: env TUTOR_EVAL_USER)")
+                        help="the account the tutor runs as, whose project is used (default: env TUTOR_EVAL_USER)")
+    parser.add_argument("--chapters", nargs="*", help="socratic: chapter case ids (default all)")
+    parser.add_argument("--personas", nargs="*", default=["novice", "misconceptions", "expert", "bluffer"],
+                        help="socratic: personas (default all four)")
+    parser.add_argument("--resume", type=int, default=0, help="socratic: resume cases, on the first N chapters")
+    parser.add_argument("--concurrency", type=int, default=4, help="socratic: sessions at once")
     args = parser.parse_args()
     if args.calibrate and args.kind != "judged":
         parser.error("--calibrate needs --kind judged")
+    if args.kind == "socratic":
+        from agents.tutor import socratic_evals
+        if not args.user:
+            parser.error("--kind socratic needs --user EMAIL")
+        sys.exit(asyncio.run(socratic_evals.main(args.user, args.chapters, args.personas, args.resume,
+                                                 args.concurrency)))
     sys.exit(asyncio.run(main(args.kind, args.project, args.cases, args.calibrate, args.user)))

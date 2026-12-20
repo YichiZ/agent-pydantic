@@ -1,0 +1,120 @@
+import type { SupabaseClient } from '@supabase/supabase-js'
+import { listMessages, oneLine } from './chats'
+
+/** Learn mode (design doc §3.7, §5.9): one chapter mastered through questions, tracked on a skill map. */
+export type Phase = 'diagnostic' | 'learning' | 'final' | 'mastered'
+export type Goal = 4 | 5
+export type Subskill = { name: string; level: number; placed: boolean }
+export type NextAction = 'start' | 'answer' | 'review' | null
+/** What a Learn chat shows: the /turn reply's `learn`, or the same derived from `chats.learn` on open. */
+export type LearnView = {
+  phase: Phase; goal_level: Goal; subskills: Subskill[]; diagnostic_checks: number
+  question_open: boolean; hint_used: boolean; next_action: NextAction
+}
+export type Chapter = {
+  source_id: string; source: string; kind: 'pdf' | 'web'; collection: string | null; sort_order: number | null
+  chapter: string | null; words: number
+  session: null | { chat_id: string; phase: Phase; goal_level: Goal; subskills: Subskill[]; updated_at: string }
+}
+
+/** 0–5, what each level means (§3.7.1). */
+export const LEVELS = ['unaware', 'heard of it', 'can follow along', 'can do with help', 'can do on their own', 'can teach it']
+export const MAX_LEVEL = 5
+export const START_TEXT = "Let's begin."
+
+const PHASES: readonly unknown[] = ['diagnostic', 'learning', 'final', 'mastered']
+const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
+
+function subskills(raw: unknown): Subskill[] {
+  if (!Array.isArray(raw)) return []
+  return raw.filter(isObject).map((s) => ({
+    name: String(s.name ?? ''),
+    level: Math.max(0, Math.min(MAX_LEVEL, Number(s.level) || 0)),
+    placed: s.placed !== false,
+  }))
+}
+
+/** A reply's `learn`, field by field; null for a plain chat or anything without a known phase. */
+export function parseLearnView(raw: unknown): LearnView | null {
+  if (!isObject(raw) || !PHASES.includes(raw.phase)) return null
+  const next = ['start', 'answer', 'review'].includes(raw.next_action as string) ? raw.next_action as NextAction : null
+  return {
+    phase: raw.phase as Phase, goal_level: raw.goal_level === 5 ? 5 : 4, subskills: subskills(raw.subskills),
+    diagnostic_checks: Number(raw.diagnostic_checks) || 0, question_open: raw.question_open === true,
+    hint_used: raw.hint_used === true, next_action: next,
+  }
+}
+
+/** The view from a stored `chats.learn`, as the server derives it for /turn (learn-api contract). */
+export function viewFromChat(learn: unknown, hasMessages: boolean): LearnView | null {
+  if (!isObject(learn)) return null
+  const checks = Array.isArray(learn.checks) ? learn.checks.filter(isObject) : []
+  const phase = learn.phase
+  const next: NextAction = !hasMessages ? 'start'
+    : phase === 'mastered' && learn.review !== true ? 'review' : learn.question_open === true ? 'answer' : null
+  return parseLearnView({
+    ...learn, diagnostic_checks: checks.filter((c) => c.kind === 'diagnostic').length, next_action: next,
+  })
+}
+
+/** How far toward the goal: sum(min(level, goal)) / (n × goal), 0 to 1. */
+export function progress(skills: Subskill[], goal: Goal): number {
+  if (skills.length === 0) return 0
+  return skills.reduce((sum, s) => sum + Math.min(s.level, goal), 0) / (skills.length * goal)
+}
+
+export const percent = (p: number) => `${Math.round(p * 100)}%`
+
+export function phaseLabel(v: Pick<LearnView, 'phase' | 'diagnostic_checks'>): string {
+  if (v.phase === 'diagnostic') return `Diagnostic · ${v.diagnostic_checks} answered`
+  return { learning: 'Learning', final: 'Final check', mastered: 'Mastered' }[v.phase]
+}
+
+export const chapterTitle = (c: Chapter) => c.chapter ?? c.source
+export const chapterKey = (c: Chapter) => `${c.source_id}\u0000${c.chapter ?? ''}`
+export const isMastered = (c: Chapter) => c.session?.phase === 'mastered'
+
+/** Groups in list order, by collection; the user's own sources (no collection) under "Added by you". */
+export function groupChapters(rows: Chapter[]): { title: string; rows: Chapter[] }[] {
+  const groups = new Map<string, Chapter[]>()
+  for (const r of rows) {
+    const title = r.collection ?? 'Added by you'
+    groups.set(title, [...(groups.get(title) ?? []), r])
+  }
+  return [...groups].map(([title, rows]) => ({ title, rows }))
+}
+
+/** The next chapter in list order after `current` that isn't mastered, wrapping around; null if none. */
+export function nextChapter(rows: Chapter[], current: Chapter): Chapter | null {
+  const i = rows.findIndex((r) => chapterKey(r) === chapterKey(current))
+  const order = [...rows.slice(i + 1), ...rows.slice(0, Math.max(i, 0))]
+  return order.find((r) => !isMastered(r)) ?? null
+}
+
+type Result<T> = { data: T | null; error: { message: string } | null }
+function must<T>({ data, error }: Result<T>): T {
+  if (error) throw new Error(oneLine(error.message))
+  return data as T
+}
+const tutor = (sb: SupabaseClient) => sb.schema('tutor')
+
+export async function listChapters(sb: SupabaseClient, projectId: string): Promise<Chapter[]> {
+  return must(await tutor(sb).rpc('learn_chapters', { project: projectId })) ?? []
+}
+
+/** The chapter's session chat id; an existing session comes back as is (its goal kept). */
+export async function startLearn(sb: SupabaseClient, sourceId: string, chapter: string | null, goal: Goal): Promise<string> {
+  return must(await tutor(sb).rpc('start_learn_session', { source: sourceId, chapter, goal_level: goal }))
+}
+
+export type LearnChat = { id: string; title: string; view: LearnView | null }
+
+/** A Learn chat as opened or reloaded: its row and whether it has messages yet. */
+export async function getLearnChat(sb: SupabaseClient, chatId: string): Promise<LearnChat> {
+  const [row, rows] = await Promise.all([
+    tutor(sb).from('chats').select('id,title,kind,learn,turn_state,learn_source_id').eq('id', chatId).single()
+      .then((r) => must(r as Result<{ id: string; title: string; learn: unknown }>)),
+    listMessages(sb, chatId),
+  ])
+  return { id: row.id, title: row.title, view: viewFromChat(row.learn, rows.length > 0) }
+}

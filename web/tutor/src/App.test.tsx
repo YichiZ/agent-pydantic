@@ -19,7 +19,11 @@ vi.mock('@/lib/supabase', () => ({
     },
   },
 }))
-vi.mock('@/lib/chats', () => ({ listProjects: vi.fn().mockResolvedValue([]) }))
+vi.mock('@/lib/chats', async (load) => ({
+  ...await load<typeof import('@/lib/chats')>(),
+  ensureStarterProjects: vi.fn().mockResolvedValue(undefined),
+  listProjects: vi.fn().mockResolvedValue([]),
+}))
 vi.mock('@/pages/Landing', () => ({ Landing: () => <h1>Landing</h1> }))
 
 import App from './App'
@@ -40,7 +44,7 @@ describe('App password recovery', () => {
     await act(async () => { h.listener!('PASSWORD_RECOVERY', session) })
     fireEvent.change(screen.getByLabelText('New password'), { target: { value: 'newsecret' } })
     fireEvent.submit(screen.getByLabelText('New password').closest('form')!)
-    expect(await screen.findByRole('button', { name: 'Log out' })).toBeTruthy()
+    expect(await screen.findByRole('button', { name: 'Sign out' })).toBeTruthy()
     expect(window.location.pathname).toBe('/app')
     expect(supabase!.auth.updateUser).toHaveBeenCalledWith({ password: 'newsecret' })
     expect(sessionStorage.length).toBe(0)
@@ -62,7 +66,7 @@ describe('App password recovery', () => {
     await act(async () => { h.listener!('PASSWORD_RECOVERY', session) })
     await act(async () => { h.listener!('SIGNED_OUT', null) })
     await act(async () => { h.listener!('SIGNED_IN', session) })
-    expect(await screen.findByRole('button', { name: 'Log out' })).toBeTruthy()
+    expect(await screen.findByRole('button', { name: 'Sign out' })).toBeTruthy()
     expect(screen.queryByLabelText('New password')).toBeNull()
   })
 })
@@ -93,7 +97,7 @@ describe('App routes', () => {
   it('sends a signed-in user on /login to /app', async () => {
     signedIn()
     render(<App />)
-    expect(await screen.findByRole('button', { name: 'Log out' })).toBeTruthy()
+    expect(await screen.findByRole('button', { name: 'Sign out' })).toBeTruthy()
     expect(window.location.pathname).toBe('/app')
   })
 
@@ -110,23 +114,23 @@ describe('App routes', () => {
     expect(await screen.findByRole('button', { name: 'Create account' })).toBeTruthy()
   })
 
-  it('logging out lands on the home page', async () => {
+  it('signing out lands on the home page', async () => {
     signedIn()
     vi.mocked(supabase!.auth.signOut).mockImplementationOnce(async () => {
       h.listener!('SIGNED_OUT', null)
       return { error: null }
     })
     render(<App />)
-    fireEvent.click(await screen.findByRole('button', { name: 'Log out' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Sign out' }))
     expect(await screen.findByRole('heading', { name: 'Landing' })).toBeTruthy()
     expect(window.location.pathname).toBe('/')
   })
 
-  it('a failed log out shows the error and stays on /app', async () => {
+  it('a failed sign-out shows the error and stays on /app', async () => {
     signedIn()
     vi.mocked(supabase!.auth.signOut).mockResolvedValueOnce({ error: { message: 'Network down' } } as never)
     render(<App />)
-    fireEvent.click(await screen.findByRole('button', { name: 'Log out' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Sign out' }))
     expect((await screen.findByRole('alert')).textContent).toBe('Network down')
     expect(window.location.pathname).toBe('/app')
   })

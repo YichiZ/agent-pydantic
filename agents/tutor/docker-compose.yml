@@ -11,5 +11,19 @@ services:
     volumes:
       - ./docker/init-test-db.sql:/docker-entrypoint-initdb.d/init-test-db.sql:ro
       - pgdata:/var/lib/postgresql/data
+  # Tests only: PostgREST, the REST API Supabase runs, so the server's REST store is tested for real. Its role
+  # `authenticator` is created by the tests (tests/conftest.py).
+  rest:
+    image: postgrest/postgrest:v12.2.12
+    environment:
+      PGRST_DB_URI: postgres://authenticator:authenticator@db:5432/book_study_test
+      PGRST_DB_SCHEMAS: tutor
+      PGRST_DB_ANON_ROLE: anon
+      PGRST_JWT_SECRET: tutor-test-jwt-secret-at-least-32-chars
+    ports:
+      - "3434:3000"
+    depends_on:
+      - db
+    restart: unless-stopped  # exits while `authenticator` doesn't exist yet; comes back once the tests create it
 volumes:
   pgdata:
