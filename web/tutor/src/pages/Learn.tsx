@@ -144,7 +144,7 @@ function ChapterList({ chapters, error, selected, onOpen }: {
   const groups = groupChapters(chapters ?? [])
   return (
     <div className="px-4 pt-7 pb-12 sm:px-8 lg:px-5 lg:pt-8">
-      <h1 className="flex items-center gap-2.5 font-serif text-[2rem] leading-tight font-medium tracking-[-0.01em] text-ink">Learn
+      <h1 className="flex items-center gap-2.5 font-serif text-[2rem] leading-tight font-medium tracking-[-0.01em] text-ink">Learn{' '}
         <span className="rounded-full border border-border px-2 py-px font-sans text-xs font-normal tracking-normal text-graphite">Beta</span></h1>
       <p className="mt-1.5 text-sm leading-relaxed text-graphite">
         Pick a chapter. The tutor asks questions until every part of it is solid.</p>
