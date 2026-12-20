@@ -2,12 +2,31 @@
 
 (Formerly `book_study`.)
 
-A terminal study partner for the material you're preparing from: your own PDF books and web pages you've saved
-locally. Material is grouped into **projects** (one per area of prep), each holding any number of **sources** (a PDF
-book, a captured web course, blog posts). Every project belongs to one user; starter projects are copied for each user
-from ownerless **templates** (below). In a project it answers questions only from that project's sources, citing
-`[Source › section path, p. N]` for a PDF and `[Source › section path](url)` for a web page, and quizzes you one
-question at a time, favouring the sections you know least across all the project's sources.
+A study partner for the material you're preparing from: your own PDF books and web pages. It runs as a web app,
+live at https://main.d1bdtuu1pmh5v9.amplifyapp.com, and as a terminal CLI. Material is grouped into **projects** (one
+per area of prep), each with its own **Knowledge Base** of **sources** (a PDF book, a web link, a captured web
+course). Every project belongs to one user; nothing is shared between users. In a project it answers questions only
+from that project's sources, citing `[Source › section path, p. N]` for a PDF and `[Source › section path](url)` for a
+web page, and quizzes you one question at a time, favouring the sections you know least across all the project's
+sources.
+
+In the web app:
+
+- **Projects and the Knowledge Base.** A new account starts with its own copy of the *Agentic System Design* course
+  (Hello Interview's lessons; below). Add PDFs and web links to any project: the `tutor-index` Edge Function fetches
+  each link (the Daytona sandbox never goes to the open web) or signs the PDF's download, and the agent server indexes
+  them in the background (`indexing.py`, `links.py`).
+- **Chats.** Answers carry citation chips (the section, plus the page for a PDF) and end with up to 3 follow-up chips.
+- **Quiz mode.** While a quiz question is open, **I don't know**, **Hint** and **End quiz** replace the chips.
+- **Learn (Beta).** Socratic mastery of one chapter: a short diagnostic, one question at a time, a skill map with a
+  level from 0 to 5 per subskill, and a final check with a teach-back (`learn.py`, `learn_agent.py`).
+- **Free-plan limits.** 100 messages a month (the free buttons don't count), 2 new projects a month, 25 MB of
+  knowledge base and 25 MB of files per user, shown in Profile; a site-wide daily cap sits behind them.
+- **Clean-up.** A daily job (`tutor-cleanup`) deletes free accounts idle 45 days, a week after a warning email, and
+  acts on **Delete my account** in Settings.
+
+The design is in [docs/design-doc-projects-kb.md](docs/design-doc-projects-kb.md); what shipped when is in
+[docs/implementation-plan-projects-kb.md](docs/implementation-plan-projects-kb.md).
 
 ## Setup
 
@@ -152,9 +171,13 @@ Pages (`web/tutor/src/lib/route.ts`):
 |---|---|
 | `/` | Landing page, with Log in and Sign up at the top right |
 | `/login`, `/signup`, `/forgot-password` | Sign-in pages |
-| `/app` | Dashboard: project picker, chat list, chat |
+| `/app`, `/app/chats`, `/app/chats/:chatId` | Chats (the default page): thread list and chat |
+| `/app/learn`, `/app/learn/:chatId` | Learn: chapter list and a Learn session |
+| `/app/kb` | Knowledge Base, with a docked chat |
+| `/app/plan`, `/app/settings`, `/app/profile` | Plan (coming soon), Settings (Delete my account), Profile (usage) |
 
-A signed-in visitor on any page but `/app` is sent to `/app`; a signed-out one on `/app` goes to `/login`; an unknown
+Every signed-in page shares one shell: a sidebar with the project switcher and the pages above (a drawer on phones).
+A signed-in visitor on any page outside `/app` is sent to `/app`; a signed-out one under `/app` goes to `/login`; an unknown
 path goes to `/`. A password-reset link shows "Choose a new password" first, whatever the path. To look at the
 signed-out pages without a Supabase project, start the dev server with any placeholder values, e.g.
 `VITE_SUPABASE_URL=http://127.0.0.1:59999 VITE_SUPABASE_ANON_KEY=x npm run dev`.
@@ -162,8 +185,8 @@ signed-out pages without a Supabase project, start the dev server with any place
 In a chat, citations show as short highlighter chips (the section, plus the page for a PDF; the full path on hover and
 for screen readers), and a quiz reply that opens with a bold score (`**1/2 — Partial.**` or `**Score: 0/2.**`) gets a
 Got it / Partial / Missed badge (`web/tutor/src/lib/answer.ts`). While a reply is pending the box stays usable;
-after 20 s the status says some answers take up to a minute, and a sleeping tutor says it's waking. On phones the chat
-list is a drawer behind the button at the top left.
+after 20 s the status says some answers take up to a minute, and a sleeping tutor says it's waking. On phones the sidebar
+is a drawer behind the button at the top left, and on Chats a threads button opens the thread list as a drawer.
 
 Tests: `npm test` runs the unit tests (Vitest); `npm run test:e2e` runs the Playwright tests in `web/tutor/e2e/`,
 which drive the real app in Chromium against a fake Supabase (`e2e/fake-supabase.ts`), so they need no account and
@@ -182,8 +205,9 @@ cost nothing (first run: `npx playwright install chromium`). The screenshots abo
    `SUPABASE_ANON_KEY`, `TUTOR_AGENT_TOKEN`, optional `TUTOR_DAILY_LIMIT`):
    `TUTOR_SECRET=… TUTOR_CHAT_MODEL=… uv run python -m agents tutor serve` (port 8000). Without `TUTOR_AGENT_TOKEN`
    it connects to `DATABASE_URL` directly, which is how it runs locally.
-   One daily cap is shared by the whole site: `TUTOR_DAILY_LIMIT` turns per UTC day (default 1000), then every
-   account gets a 429 until midnight UTC. It counts today's `turn` rows in `activity_log` (one per turn, with its
+   Each user's typed, starter and chip turns first take one of their 100 monthly messages (429 at the limit; the
+   free buttons `idk`, `hint`, `end_quiz` and `start_over` don't). Behind that, one daily cap is shared by the whole
+   site: `TUTOR_DAILY_LIMIT` turns per UTC day (default 1000), then every account gets a 429 until midnight UTC. It counts today's `turn` rows in `activity_log` (one per turn, with its
    outcome, via, mode, latency and tokens): a turn counts once the model is called, even if it then fails, since the
    model bills it; one refused earlier (unknown or busy chat, a closed quiz, the cap itself) or an `end_quiz` doesn't.
    The CLI and evals are not limited.
@@ -233,7 +257,7 @@ A CLI on an older checkout breaks the same way.
 2. **Edge Functions.** Put `DAYTONA_API_KEY`, `DAYTONA_SANDBOX_ID`, `TUTOR_SECRET` (the server's value) and
    `ALLOWED_ORIGIN` (the Amplify origin, `https://main.<app id>.amplifyapp.com`, no trailing slash) in a file, then
    `supabase secrets set --project-ref <ref> --env-file <file>` and
-   `supabase functions deploy tutor-turn tutor-wake --project-ref <ref>`. Passing a file keeps the values out of your
+   `supabase functions deploy tutor-turn tutor-wake tutor-index --project-ref <ref>`. Passing a file keeps the values out of your
    shell history. Supabase provides `SUPABASE_URL` and `SUPABASE_ANON_KEY` to functions itself.
 3. **Web app on AWS Amplify Hosting.** Create an app from GitHub `YichiZ/agent-pydantic`, branch `main`, tick "My app
    is a monorepo" with root `web/tutor`; the build spec is `amplify.yml` at the repo root (it pins Node 22, which Vite
