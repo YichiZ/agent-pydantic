@@ -23,25 +23,25 @@ wheels/
 .coverage
 
 # Browser agent eval: the user's clone of the BU Bench repo
-agents/browser/evals/.benchmark/
-agents/archive/intake_v0/evals/.datasets/
+agents/wip/browser/evals/.benchmark/
+agents/wip/archive/intake_v0/evals/.datasets/
 
 # Browser agent eval: full judge reports (they paraphrase the rubric; local only)
-agents/browser/evals/.reports/
+agents/wip/browser/evals/.reports/
 
 # RevenueBench agent eval: the clone of the RevBench repo, and Harbor job output
-agents/revenuebench/evals/.benchmark/
-agents/revenuebench/evals/.jobs/
+agents/wip/revenuebench/evals/.benchmark/
+agents/wip/revenuebench/evals/.jobs/
 
 # Chat topic clustering: the WildChat shard and transcripts (seed-wildchat rebuilds them)
-agents/chat_topic_clustering/data/
+agents/wip/chat_topic_clustering/data/
 
 # Chat topic clustering search eval: per-run results (queries, ranks); summaries go in evals/runs/README.md
-agents/chat_topic_clustering/evals/runs/*.json
+agents/wip/chat_topic_clustering/evals/runs/*.json
 
 # Revenue agent: the SalesWorlds download and the databases built from it (gated dataset; local only)
-agents/revenue/evals/.benchmark
-agents/revenue/evals/.reports
+agents/wip/revenue/evals/.benchmark
+agents/wip/revenue/evals/.reports
 
 # Intake agent: local raw events and the stand-in Gmail inbox
 raw/

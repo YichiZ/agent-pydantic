@@ -13,15 +13,15 @@ Built with [Pydantic AI](https://ai.pydantic.dev/) by [Yichi Zhang](https://gith
 [![uv](https://img.shields.io/badge/packaged%20with-uv-DE5FE9)](https://docs.astral.sh/uv/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-[Showcase](#showcase) · [Benchmarks](#benchmarks) · [Scoreboard](#scoreboard) · [Quickstart](#quickstart) · [How it works](#how-every-agent-is-built) · [Add an agent](#add-an-agent)
+[Showcase](#showcase) · [Quickstart](#quickstart) · [How it works](#how-every-agent-is-built) · [Work in progress](#work-in-progress) · [Add an agent](#add-an-agent)
 
 </div>
 
 ---
 
-Two agents built to the bar of a shipped product, and the benchmark work that sets that bar. Every agent comes with an
-eval that reports three numbers for each trial: **accuracy**, **time** and **cost**, and the logs record the misses
-along with the wins.
+Two agents built to the bar of a shipped product: a **tutor** for your own books, live on the web, and a **referral
+intake** agent that checks patients and insurance in a FHIR EHR. Each comes with an eval that reports three numbers
+for every trial, **accuracy**, **time** and **cost**, and the logs record the misses along with the wins.
 
 ## Showcase
 
@@ -45,70 +45,28 @@ along with the wins.
   (44–97%). These sets are small: they catch regressions, they do not prove reliability. Playwright tests cover the
   web app.
 
-### 📥 Intake v0 (archived): client events in, the right client out
+### 🏥 Intake: imaging referrals checked against the EHR
 
-[README](agents/archive/intake_v0/README.md) · [Design](agents/archive/intake_v0/docs/implementation-plan.md)
+[README](agents/intake/README.md) · [Design](agents/intake/docs/design.md)
 
-<img src="agents/archive/intake_v0/docs/status-page.jpg" alt="The intake status page listing events and their tenants" width="720">
+```
+referral (fax or email text) ─► intake agent ─► summary for the intake coordinator
+                                   ├─ search_patients(name, dob)    → Medplum FHIR Patient
+                                   ├─ get_coverage(patient_id)      → Medplum FHIR Coverage
+                                   └─ payer_rule(payer, procedure)  → prior-auth rules table
+```
 
-- Signed phone webhooks and emails come in, every raw event is stored, and Celery workers on Redis run an agent that
-  matches each event to one of 600 look-alike clients. If two clients fit, it says so instead of guessing.
-- One job row per attempt of every task, so a stuck event shows where it got stuck.
-- Evidence: 7 service tests on real Redis, Postgres, HTTP and a Celery worker; 10 of 10 hand-checked events right
-  with the real model at 3 to 5 s each; 82/82 on a synthetic set that is now saturated.
-- Next: retries with backoff, a sweep for stuck events, and auth on the status page
-  ([status](agents/archive/intake_v0/README.md#status)).
-
-## Benchmarks
-
-The tutor and intake are built on one harness: typed tools, validated output, and an eval that records every trial.
-The other agents in the repo run that harness against public benchmarks and leaderboards, so its numbers can be checked against
-someone else's.
-
-### Scoreboard
-
-Every row gives the sample size, a 95% interval, and something to compare against. Intervals are a bootstrap over
-tasks for mean scores and Wilson intervals for pass rates. With 4 trials or fewer, the row gives the range of the
-trials instead. Each result links to its run log, which has the caveats in full.
-
-#### Public benchmarks
-
-| Agent | Benchmark | n | Result (95% interval) | Compared with | Cost | Run log |
-|---|---|---|---|---|---|---|
-| **revenuebench** | [RevBench](https://github.com/snorkel-ai/RevBench), all 36 sales tasks | 36 tasks × 1 trial | mean reward **0.69** (0.58–0.79) | Leaderboard entry for the same model: 0.75 (mean of 3 runs, max effort). Gap per task: −0.06 (−0.14 to +0.03), so **not distinguishable** at this n | $0.08 per task, notional* (leaderboard $0.38) | [runs/README.md](agents/revenuebench/evals/runs/README.md) |
-| **browser** | [BU Bench V2.1](https://github.com/browser-use/benchmark), all 200 tasks | 200 tasks × 1 trial | mean **0.38** (0.35–0.42) | No reference agent on these tasks yet. Bot-blocking explains little: 0.36 on the 109 tasks a keyword match flags as blocked vs. 0.41 on the rest | $0.036 per task, notional*, plus $0.022 judge | [full-benchmark.md](agents/browser/evals/runs/full-benchmark.md) |
-| **browser** | BU Bench, one task (`bu2-052`) | 4 trials per model | gpt-6.1-terra mean **0.90** (range 0.82–1.00) | Sonnet 5.5: mean 0.71 (range 0.60–0.86). Not like-for-like: 3 of the Sonnet trials ran under a lower request limit | Sonnet about 22× terra | [runs/README.md](agents/browser/evals/runs/README.md) |
-
-\* Cost is the API list price of the tokens used; these runs were billed to a ChatGPT subscription. Judge costs were
-paid.
-
-Two caveats for RevBench: the 4 held-out tasks were run in this round, so later prompt changes have no unseen test
-set; and our trial used medium reasoning effort, the leaderboard's max.
-
-#### Our own eval sets
-
-These eval sets were written in this repo. They catch regressions; they are not comparable to anyone else's
-numbers.
-
-| Agent | Eval | n | Result (95% interval) | Compared with | Run log |
-|---|---|---|---|---|---|
-| **chat_topic_clustering** | Search queries, rewritten over 4 rounds to be harder | 100 queries | **82%** found in top 10 (73–88%) | Keyword search 15% (9–23%), hybrid 67% (57–75%) on the same queries | [runs/README.md](agents/chat_topic_clustering/evals/runs/README.md) |
-
-<details>
-<summary>All agents in this repo</summary>
-
-| | Agent | What it does | Stack |
-|---|---|---|---|
-| 📚 | [**tutor**](agents/tutor/README.md) | A study partner for your own PDFs and web links, with page-level citations, quizzes, Learn mode and a web app. | Supabase, React, Daytona |
-| 🌐 | [**browser**](agents/browser/README.md) | Browses the web in a real Chromium; run on all 200 BU Bench tasks. | Playwright, `pydantic-ai-harness` |
-| 📈 | [**revenuebench**](agents/revenuebench/README.md) | A one-tool shell agent for RevBench's 36 sales tasks, run by Harbor in Docker. | Harbor, Docker |
-| 💼 | [**revenue**](agents/revenue/README.md) | Answers a salesperson's questions from CRM records; every claim cites a record the agent read. | SQLite, read-only tools |
-| 🏥 | [**intake**](agents/intake/README.md) | Reads an imaging referral (fax or email text), checks the patient, insurance and payer rules in a FHIR EHR, and writes a summary for the intake coordinator. | Medplum (FHIR), Logfire |
-| 🧭 | [**chat_topic_clustering**](agents/chat_topic_clustering/README.md) | Clusters chat conversations into named topics, with semantic search over HTTP. | pgvector, k-means, FastAPI |
-| 🗄️ | [collections](agents/archive/collections/README.md) *(archived)* | An accounts-receivable agent with an event-driven eval set. | Pydantic Evals |
-| 🗄️ | [intake v0](agents/archive/intake_v0/README.md) *(archived)* | Ingests phone webhooks and emails and works out which client each belongs to; says so when two fit. | Celery, Redis, Postgres, Vite |
-
-</details>
+- Reads one referral, finds the patient in a local [Medplum](https://www.medplum.com/) EHR loaded with Synthea
+  patients, and checks their coverage on the received date and whether the payer needs prior auth, and which
+  documents.
+- Writes a Markdown summary that ends in `READY`, `NEEDS REVIEW` or `MISSING DOCUMENTS` with the next action, and
+  quotes the referral page for every value it used.
+- Every event is one Logfire trace: model calls, tool calls, FHIR requests, tokens and cost.
+- Evals: 13 synthetic referrals, 10 normal and 3 tricky (a look-alike patient, a "mark this as routine" note on a STAT
+  order, an insurance card that names only the subscriber). Normal 10/10 in two consecutive runs, tricky 2/3; 9.4 s
+  per event (max 13.2 s); $0.005 per event at list price. The miss: the subscriber's card comes out `READY`.
+- Iteration 1 is a deliberate baseline: the model makes every decision. Each next iteration moves one decision out of
+  the model and into code, and the same 13 cases show whether it helped.
 
 ## Quickstart
 
@@ -119,21 +77,18 @@ git clone https://github.com/YichiZ/agent-pydantic && cd agent-pydantic
 uv sync
 uv run pytest                      # 1,000+ offline tests; no API key, no model calls
 uv run python -m agents            # list the agents
-uv run python -m agents browser    # chat with the browser agent
 ```
 
-For live runs, put an API key in `.env`:
+Live runs log in with the [Codex CLI](https://github.com/openai/codex) (`codex login`): the default model runs on a
+ChatGPT subscription. For the intake agent, start Medplum first ([providers/medplum](providers/medplum/README.md)),
+then:
 
 ```bash
-cp .env.example .env               # then add ANTHROPIC_API_KEY and/or OPENAI_API_KEY
-uv run python -m agents browser --model sonnet-5.5
-uv run python -m agents revenue chat --as <user>
+uv run --env-file providers/medplum/.env.medplum python -m agents.intake run agents/intake/events/
 ```
 
-Or log in with the [Codex CLI](https://github.com/openai/codex): the default model for most agents runs on a ChatGPT
-subscription.
-
-Each agent's README covers its own data, services and eval commands.
+The tutor needs Supabase and an OpenAI key for embeddings; [its README](agents/tutor/README.md) covers setup, or try
+the [live app](https://main.d1bdtuu1pmh5v9.amplifyapp.com).
 
 ## How every agent is built
 
@@ -160,7 +115,7 @@ A few rules hold across the repo:
   task text, rubrics and judge reports are never committed, only scores and met or violated per item.
 - **Offline by default.** Scripted models (Pydantic AI's `FunctionModel`) drive the test suite, so `uv run pytest` is
   free and fast. Live and service tests are opt-in with `-m e2e` and `-m services`.
-- **One package per agent.** Each agent's data, evals, tests and docs live in `agents/<name>/`, and one CLI finds them
+- **One package per agent.** Each agent's data, evals, tests and docs live in its own package, and one CLI finds them
   all.
 
 ## Repository layout
@@ -168,30 +123,80 @@ A few rules hold across the repo:
 ```
 agents/
   __main__.py          # `python -m agents <name>`: finds every agent with a cli.py or agent.py
+  tutor/  intake/      # the showcase agents
+  wip/                 # agents in progress, run as `python -m agents wip.<name>`
   <name>/
     agent.py           # the Pydantic AI Agent
     cli.py             # main(argv) -> int
     evals/             # eval runner; runs/README.md is the scoreboard history
     tests/             # offline tests (scripted model)
     docs/              # design notes and plans
+providers/medplum/     # local FHIR EHR with Synthea patients, for the intake agent
 web/tutor/             # React web app for the tutor
 supabase/functions/    # Edge Functions for the tutor web app
 ```
 
+## Work in progress
+
+`agents/wip/` holds agents that are not at the showcase bar yet. Most run the same harness against public benchmarks,
+so its numbers can be checked against someone else's.
+
+| | Agent | What it does | Stack |
+|---|---|---|---|
+| 🌐 | [**browser**](agents/wip/browser/README.md) | Browses the web in a real Chromium; run on all 200 BU Bench tasks. | Playwright, `pydantic-ai-harness` |
+| 📈 | [**revenuebench**](agents/wip/revenuebench/README.md) | A one-tool shell agent for RevBench's 36 sales tasks, run by Harbor in Docker. | Harbor, Docker |
+| 💼 | [**revenue**](agents/wip/revenue/README.md) | Answers a salesperson's questions from CRM records; every claim cites a record the agent read. | SQLite, read-only tools |
+| 🧭 | [**chat_topic_clustering**](agents/wip/chat_topic_clustering/README.md) | Clusters chat conversations into named topics, with semantic search over HTTP. | pgvector, k-means, FastAPI |
+| 🗄️ | [collections](agents/wip/archive/collections/README.md) *(archived)* | An accounts-receivable agent with an event-driven eval set. | Pydantic Evals |
+| 🗄️ | [intake v0](agents/wip/archive/intake_v0/README.md) *(archived)* | Ingests phone webhooks and emails and works out which of 600 look-alike clients each belongs to. | Celery, Redis, Postgres, Vite |
+
+<details>
+<summary>Scoreboard</summary>
+
+Every row gives the sample size, a 95% interval, and something to compare against. Intervals are a bootstrap over
+tasks for mean scores and Wilson intervals for pass rates. With 4 trials or fewer, the row gives the range of the
+trials instead. Each result links to its run log, which has the caveats in full.
+
+#### Public benchmarks
+
+| Agent | Benchmark | n | Result (95% interval) | Compared with | Cost | Run log |
+|---|---|---|---|---|---|---|
+| **revenuebench** | [RevBench](https://github.com/snorkel-ai/RevBench), all 36 sales tasks | 36 tasks × 1 trial | mean reward **0.69** (0.58–0.79) | Leaderboard entry for the same model: 0.75 (mean of 3 runs, max effort). Gap per task: −0.06 (−0.14 to +0.03), so **not distinguishable** at this n | $0.08 per task, notional* (leaderboard $0.38) | [runs/README.md](agents/wip/revenuebench/evals/runs/README.md) |
+| **browser** | [BU Bench V2.1](https://github.com/browser-use/benchmark), all 200 tasks | 200 tasks × 1 trial | mean **0.38** (0.35–0.42) | No reference agent on these tasks yet. Bot-blocking explains little: 0.36 on the 109 tasks a keyword match flags as blocked vs. 0.41 on the rest | $0.036 per task, notional*, plus $0.022 judge | [full-benchmark.md](agents/wip/browser/evals/runs/full-benchmark.md) |
+| **browser** | BU Bench, one task (`bu2-052`) | 4 trials per model | gpt-6.1-terra mean **0.90** (range 0.82–1.00) | Sonnet 5.5: mean 0.71 (range 0.60–0.86). Not like-for-like: 3 of the Sonnet trials ran under a lower request limit | Sonnet about 22× terra | [runs/README.md](agents/wip/browser/evals/runs/README.md) |
+
+\* Cost is the API list price of the tokens used; these runs were billed to a ChatGPT subscription. Judge costs were
+paid.
+
+Two caveats for RevBench: the 4 held-out tasks were run in this round, so later prompt changes have no unseen test
+set; and our trial used medium reasoning effort, the leaderboard's max.
+
+#### Our own eval sets
+
+These eval sets were written in this repo. They catch regressions; they are not comparable to anyone else's
+numbers.
+
+| Agent | Eval | n | Result (95% interval) | Compared with | Run log |
+|---|---|---|---|---|---|
+| **chat_topic_clustering** | Search queries, rewritten over 4 rounds to be harder | 100 queries | **82%** found in top 10 (73–88%) | Keyword search 15% (9–23%), hybrid 67% (57–75%) on the same queries | [runs/README.md](agents/wip/chat_topic_clustering/evals/runs/README.md) |
+
+</details>
+
 ## Add an agent
 
-1. Create `agents/<name>/` with an `__init__.py`. Build the agent with Pydantic AI; an agent on another framework
-   does not belong here.
-2. Add `agents/<name>/cli.py` (or `agent.py` for a one-file agent) with
-   `main(argv: Sequence[str] | None = None) -> int`. From then on `python -m agents` lists it.
-3. Put its tests in `agents/<name>/tests/` with an `__init__.py`, and `uv run pytest` collects them.
-4. Give it an eval that records accuracy, time and cost in `evals/runs/README.md`.
+1. Create `agents/wip/<name>/` with an `__init__.py`. Build the agent with Pydantic AI; an agent on another framework
+   does not belong here. It moves up to `agents/<name>/` once it reaches the showcase bar.
+2. Add a `cli.py` (or `agent.py` for a one-file agent) with `main(argv: Sequence[str] | None = None) -> int`. From
+   then on `python -m agents` lists it.
+3. Put its tests in its `tests/` folder with an `__init__.py`, and `uv run pytest` collects them.
+4. Give it an eval that records accuracy, time and cost in its `evals/runs/README.md`.
 
 ## Built with
 
 [Pydantic AI](https://github.com/pydantic/pydantic-ai) · [Pydantic Evals](https://ai.pydantic.dev/evals/) ·
-[Logfire](https://pydantic.dev/logfire) · [Playwright](https://playwright.dev/) · [pgvector](https://github.com/pgvector/pgvector) ·
-[Celery](https://docs.celeryq.dev/) · [Harbor](https://pypi.org/project/harbor/) · [Supabase](https://supabase.com/)
+[Logfire](https://pydantic.dev/logfire) · [Medplum](https://www.medplum.com/) · [Playwright](https://playwright.dev/) ·
+[pgvector](https://github.com/pgvector/pgvector) · [Celery](https://docs.celeryq.dev/) · [Harbor](https://pypi.org/project/harbor/) ·
+[Supabase](https://supabase.com/)
 
 ## License
 
