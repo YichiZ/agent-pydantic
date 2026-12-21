@@ -263,8 +263,8 @@ A CLI on an older checkout breaks the same way.
 2. **Edge Functions.** Put `DAYTONA_API_KEY`, `DAYTONA_SANDBOX_ID`, `TUTOR_SECRET` (the server's value) and
    `ALLOWED_ORIGIN` (the Amplify origin, `https://main.<app id>.amplifyapp.com`, no trailing slash) in a file, then
    `supabase secrets set --project-ref <ref> --env-file <file>` and
-   `supabase functions deploy tutor-turn tutor-wake tutor-index --project-ref <ref>`. Passing a file keeps the values out of your
-   shell history. Supabase provides `SUPABASE_URL` and `SUPABASE_ANON_KEY` to functions itself.
+   `supabase functions deploy tutor-turn tutor-wake tutor-index otel-relay --project-ref <ref>`. Passing a file keeps the values out of your
+   shell history. `otel-relay` carries traces to Logfire and takes its own secret (see Tracing). Supabase provides `SUPABASE_URL` and `SUPABASE_ANON_KEY` to functions itself.
 3. **Web app on AWS Amplify Hosting.** Create an app from GitHub `YichiZ/agent-pydantic`, branch `main`, tick "My app
    is a monorepo" with root `web/tutor`; the build spec is `amplify.yml` at the repo root (it pins Node 22, which Vite
    needs). Under Advanced settings add `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`; Amplify adds
@@ -344,6 +344,24 @@ A CLI on an older checkout breaks the same way.
   counted; `502 the tutor can't reach its database` means `SUPABASE_URL`, the anon key or the token
   is wrong (or `tutor migrate` hasn't run).
 - The site: open the Amplify origin, sign in, ask a question, and check the reply cites its source.
+
+### Tracing
+
+The server sends every turn's spans (model requests, tool calls and results) to Logfire. The Daytona sandbox can't
+reach Logfire (its free tier allows only a few hosts), so in the sandbox spans go sandbox → the `otel-relay` Edge
+Function → Logfire: `trace_to_logfire()` in `server.py` exports OTLP/HTTP to `$LOGFIRE_RELAY_URL/v1/traces` with
+`Authorization: $LOGFIRE_TOKEN`. The relay (`supabase/functions/_shared/otel_relay.ts`) is generic: it holds no token,
+forwards `/v1/traces|logs|metrics` with the caller's own Logfire write token, picks the region from the token
+(`pylf_v…_us_` or `_eu_`), and refuses (401) any token whose SHA-256 isn't in its `OTEL_RELAY_ALLOWED_SHA256`
+secret, so other sandboxes and Logfire projects can use it too.
+
+- Sandbox env (forwarded by `deploy/daytona.py create` when set): `LOGFIRE_TOKEN` (a Logfire write token) and
+  `LOGFIRE_RELAY_URL=https://<ref>.supabase.co/functions/v1/otel-relay`. With neither set nothing is traced; locally,
+  `LOGFIRE_TOKEN` alone (or `.logfire/`) sends straight to Logfire.
+- Allow a project: `printf %s "$TOKEN" | shasum -a 256`, append the hash to `OTEL_RELAY_ALLOWED_SHA256`
+  (comma-separated) with `supabase secrets set --project-ref jnnovzgmezuagvaphxqf OTEL_RELAY_ALLOWED_SHA256=<hashes>`,
+  then `supabase functions deploy otel-relay --project-ref jnnovzgmezuagvaphxqf` (`verify_jwt = false` in
+  `supabase/config.toml`: callers send a Logfire token, not a Supabase JWT).
 
 ## What you can ask
 

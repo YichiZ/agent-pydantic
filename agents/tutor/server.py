@@ -2,11 +2,13 @@
 
 Run with `python -m agents tutor serve`. Env: TUTOR_SECRET, TUTOR_CHAT_MODEL and the model's key, plus either
 SUPABASE_URL, SUPABASE_ANON_KEY and TUTOR_AGENT_TOKEN (Supabase's REST API; what the Daytona sandbox uses) or
-DATABASE_URL; optional TUTOR_DAILY_LIMIT (answered turns per UTC day for the whole site, default 1000).
+DATABASE_URL; optional TUTOR_DAILY_LIMIT (answered turns per UTC day for the whole site, default 1000);
+optional LOGFIRE_TOKEN and LOGFIRE_RELAY_URL for tracing (see trace_to_logfire).
 """
 
 import asyncio
 import hmac
+import importlib.util
 import logging
 import os
 import random
@@ -16,12 +18,15 @@ from typing import Any, Literal
 from uuid import UUID
 
 import httpx
+import logfire
 import openai
 import psycopg
 from fastapi import BackgroundTasks, FastAPI, Header, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
+from opentelemetry.sdk.trace.export import BatchSpanProcessor
 from pydantic import BaseModel, Field, model_validator
 from pydantic_ai.exceptions import ModelAPIError, UserError
 from pydantic_ai.messages import ModelMessage, ModelRequest, ModelResponse, TextPart, UserPromptPart
@@ -54,12 +59,31 @@ MODEL_ERRORS = (ModelAPIError, UserError, openai.OpenAIError, httpx.HTTPError)
 log = logging.getLogger(__name__)
 
 
+def trace_to_logfire(fastapi_app: FastAPI | None = None) -> None:
+    """Send every run (model requests, tool calls and results) to Logfire. In the Daytona sandbox, which can't reach
+    Logfire, spans go through the otel-relay Edge Function: set LOGFIRE_RELAY_URL (…/functions/v1/otel-relay) and
+    LOGFIRE_TOKEN. Locally, LOGFIRE_TOKEN or .logfire/ alone sends straight to Logfire. Without either this sends and
+    prints nothing."""
+    relay, token = os.environ.get("LOGFIRE_RELAY_URL"), os.environ.get("LOGFIRE_TOKEN")
+    if relay and token:
+        # Not base_url: logfire joins '/v1/traces' onto it as an absolute path, which drops the relay's path.
+        exporter = OTLPSpanExporter(endpoint=f"{relay.rstrip('/')}/v1/traces", headers={"Authorization": token})
+        logfire.configure(send_to_logfire=False, service_name="tutor", console=False,
+                          additional_span_processors=[BatchSpanProcessor(exporter)])
+    else:
+        logfire.configure(send_to_logfire="if-token-present", service_name="tutor", console=False)
+    logfire.instrument_pydantic_ai()
+    if fastapi_app is not None and importlib.util.find_spec("opentelemetry.instrumentation.fastapi"):
+        logfire.instrument_fastapi(fastapi_app)
+
+
 @asynccontextmanager
-async def lifespan(_app: FastAPI):
+async def lifespan(app_: FastAPI):
     if not os.environ.get("TUTOR_SECRET"):
         raise RuntimeError(NO_SECRET)
     if os.environ.get("TUTOR_AGENT_TOKEN") and (missing := [n for n in REST_ENV if not os.environ.get(n)]):
         raise RuntimeError(f"TUTOR_AGENT_TOKEN is set but {', '.join(missing)} is not: the REST API needs both")
+    trace_to_logfire(app_)
     yield
 
 
