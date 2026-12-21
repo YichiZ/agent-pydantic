@@ -158,7 +158,8 @@ turned off and a test checks that no span carries page text or field values.
   `-p 50`, Massachusetts) gives 57 patients, 7 of them deceased. Hospital and practitioner bundles load first, then
   one transaction per patient; a second run skips patients already loaded. Practitioners and the 155 hospital and
   clinic Organizations carry NPI identifiers.
-- **Two gaps the agent needs filled (checked with the EHR session, 2026-12-20):**
+- **Two gaps the EHR loader fills (checked with the EHR session; the user chose the loader over workarounds in the
+  agent, 2026-12-20, so the EHR looks like a real clinic's):**
   - Names still carry Synthea's digits ("Aron520 Hammes673"); they must be stripped before load, or no referral
     will ever match by name.
   - Synthea's FHIR export has **no `Coverage` resources and no payer `Organization`s**. Payers appear only inside
@@ -300,6 +301,7 @@ proposal; the live run of iteration 1 may change it.
 | Jobs and Temporal first among the later iterations (the viewer needs jobs to show) | | Design call |
 | Inputs | Two: PDF (referrals in) and chat (information out); not in iteration 1 | User, 2026-12-20 |
 | Specialty | Outpatient imaging (MRI, CT) | Proposed, not objected to |
+| Clean names and Coverage records | Made by the EHR loader in `providers/medplum/`, not worked around in the agent | User, 2026-12-20 |
 | Observability | Pydantic Logfire, from iteration 1 | User, 2026-12-20 |
 | Markdown rendered by code, not the model | From the "code decides" iteration on; the iteration 1 agent writes it | Design call |
 | Iteration 1 reads from Medplum only; write-back is a later iteration | | Design call |
