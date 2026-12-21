@@ -116,8 +116,8 @@ def payer_rule(ctx: RunContext[Deps], payer: str, procedure: str) -> dict:
 
 @cache
 def intake_agent() -> Agent[Deps, str]:
-    return Agent(MODEL, deps_type=Deps, output_type=str, instructions=INSTRUCTIONS, defer_model_check=True,
-                 tools=[search_patients, get_coverage, payer_rule])
+    return Agent(MODEL, name='intake-agent', deps_type=Deps, output_type=str, instructions=INSTRUCTIONS,
+                 defer_model_check=True, tools=[search_patients, get_coverage, payer_rule])
 
 
 def prompt(event: Event) -> str:
