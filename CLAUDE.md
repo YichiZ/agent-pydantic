@@ -1,17 +1,17 @@
 # agent-pydantic
 
-## Browser eval (`agents/browser/evals/`)
+## Browser eval (`agents/wip/browser/evals/`)
 
 - An eval measures three things per trial: accuracy, time and cost. Record all three in
-  `agents/browser/evals/runs/README.md`; if one is missing, say so there.
+  `agents/wip/browser/evals/runs/README.md`; if one is missing, say so there.
 - A live trial costs real money (agent plus judge). Ask before running one.
 - Publish only scores and met or violated per rubric item. Never commit the benchmark's task text, its rubric or the
   judge's full reports.
 
 ### Local-only folders
 
-`agents/browser/evals/.benchmark/` (the benchmark clone, pinned commit in the browser README) and
-`agents/browser/evals/.reports/` (the judge's full reports) are gitignored. Their one home is the main checkout, not
+`agents/wip/browser/evals/.benchmark/` (the benchmark clone, pinned commit in the browser README) and
+`agents/wip/browser/evals/.reports/` (the judge's full reports) are gitignored. Their one home is the main checkout, not
 a worktree. `.env` is also only in the main checkout: pass it with `uv run --env-file <main checkout>/.env`.
 
 When working in a worktree:

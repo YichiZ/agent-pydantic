@@ -20,7 +20,7 @@ tools. Quiz attempts are keyed on the stable section path.
 - Nothing derived from the book in git: no book text in tests or fixtures; `agents/book_study/data/` gitignored.
 - Postgres: `pgvector/pgvector:pg17`, host port `5434`, databases `book_study` and `book_study_test`, user/password `postgres`.
 - Tests offline by default; DB tests skip when Postgres is down; live tests marked `e2e`.
-- Follow `agents/chat_topic_clustering/` patterns (`config.py`, `db.py`, `schema.sql`, `tests/conftest.py`).
+- Follow `agents/wip/chat_topic_clustering/` patterns (`config.py`, `db.py`, `schema.sql`, `tests/conftest.py`).
 - Every answer/grade cites `[section path, p. N]`; the agent says "the book doesn't cover this" before any outside knowledge.
 
 ## Review Focus

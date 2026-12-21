@@ -38,7 +38,7 @@ Anti-goals (a failure even if it runs)
   dispatcher in `agents/__main__.py` finds `cli.py`'s `main(argv) -> int`).
 - Python 3.13, Pydantic AI. Use Pydantic AI's own pieces wherever they fit (`Agent`, tools, `Embedder`,
   structured `output_type`, message history) rather than hand-rolled equivalents.
-- LLM: the Codex subscription via Pydantic AI, `openai-codex:gpt-6.1-terra` (same as `agents/revenue` and
+- LLM: the Codex subscription via Pydantic AI, `openai-codex:gpt-6.1-terra` (same as `agents/wip/revenue` and
   `chat_topic_clustering`). No per-token LLM spend.
 - Embeddings: OpenAI `text-embedding-3-small` via `pydantic_ai.Embedder` (user picked OpenAI embeddings; ~1¢ to
   embed the book once). Every search also embeds the query with the same model, a recurring but negligible cost

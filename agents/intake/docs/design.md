@@ -183,7 +183,7 @@ turned off and a test checks that no span carries page text or field values.
 ### What happens to the current code
 
 The tenant-resolution agent, its Celery and Redis pipeline, its evals and its web app move to
-`agents/archive/intake_v0/`.
+`agents/wip/archive/intake_v0/`.
 
 ### Left to the builder
 

@@ -31,14 +31,14 @@
 ### Task 1: Archive the old agent; the event model
 
 **Files:**
-- Move: `agents/intake/` → `agents/archive/intake_v0/` (`git mv`), then rewrite `agents.intake` → `agents.archive.intake_v0` and `agents/intake` → `agents/archive/intake_v0` inside it, in root `README.md` (lines 44, 46, 54, 97: point at the archive, mark the row archived), `pyproject.toml` (`services` marker text) and `.gitignore` (`.datasets` path).
+- Move: `agents/intake/` → `agents/wip/archive/intake_v0/` (`git mv`), then rewrite `agents.intake` → `agents.wip.archive.intake_v0` and `agents/intake` → `agents/wip/archive/intake_v0` inside it, in root `README.md` (lines 44, 46, 54, 97: point at the archive, mark the row archived), `pyproject.toml` (`services` marker text) and `.gitignore` (`.datasets` path).
 - Create: `agents/intake/__init__.py`, `agents/intake/models.py`
 - Test: `agents/intake/tests/__init__.py`, `agents/intake/tests/test_models.py`
 
 **Interfaces:**
 - Produces in `models.py`: `Page(page: int ≥ 1, text: str)`, `Sender(fax: str | None = None, email: str | None = None)`, `Event(event_id: str (min 1), source: Literal['fax', 'email'], received_at: AwareDatetime, sender: Sender, recipient: str, pages: list[Page] (min 1))` with `extra='forbid'`; `load_event(path: Path) -> Event`.
 
-- [ ] **Step 1:** Run `uv run pytest agents/intake -q` (baseline: 161 passed). `git mv`, rewrite paths; `grep -rn "agents\.intake\|agents/intake" agents/archive/intake_v0 README.md pyproject.toml .gitignore` shows no stale reference. `uv run pytest agents/archive/intake_v0 -q` → 161 passed.
+- [ ] **Step 1:** Run `uv run pytest agents/intake -q` (baseline: 161 passed). `git mv`, rewrite paths; `grep -rn "agents\.intake\|agents/intake" agents/wip/archive/intake_v0 README.md pyproject.toml .gitignore` shows no stale reference. `uv run pytest agents/wip/archive/intake_v0 -q` → 161 passed.
 - [ ] **Step 2: Failing tests:** `test_example_event_parses` (the spec's example JSON), `test_rejects_empty_pages`, `test_rejects_naive_received_at`, `test_rejects_unknown_field`, `test_load_event_reads_file(tmp_path)`.
 - [ ] **Step 3:** `uv run pytest agents/intake/tests/test_models.py -q` → FAIL. Implement `models.py`; `__init__.py` docstring: `"""Referral intake agent: a referral event in, a Markdown summary out."""`. Run → PASS.
 - [ ] **Step 4:** Commit: `refactor: archive the tenant-resolution intake agent; referral event model`.
@@ -120,7 +120,7 @@
 - README: what it does (the spec's iteration 1 paragraph), how to start Medplum and load data (point at `providers/medplum/README.md`), the run command with `--env-file providers/medplum/.env.medplum`, env vars (`INTAKE_MODEL`, `LOGFIRE_TOKEN`, Medplum's three), and an empty "Live results" section.
 
 - [ ] **Step 1: Failing tests** (`tmp_path` events, `FakeEhr`, scripted model): `test_run_folder_prints_and_saves` (two events → two `.md` files, two result lines, totals line, exit 0), `test_run_skips_invalid_event` (one bad file → its ERROR line, the good one still runs, exit 1), `test_run_reports_medplum_error` (model's first tool call hits a fake that raises; with the error returned to the model the scripted model still answers; then a second case where `Medplum.from_env` fails → every event prints ERROR with the missing variable, exit 1).
-- [ ] **Step 2:** Run → FAIL; implement; run → PASS. Then `uv run pytest agents/intake agents/archive/intake_v0 -q` → all PASS.
+- [ ] **Step 2:** Run → FAIL; implement; run → PASS. Then `uv run pytest agents/intake agents/wip/archive/intake_v0 -q` → all PASS.
 - [ ] **Step 3:** Commit: `feat(intake): run command with Logfire tracing`.
 
 ---
