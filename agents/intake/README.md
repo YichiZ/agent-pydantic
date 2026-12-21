@@ -78,7 +78,7 @@ patient id; tricky cases are `xfail(strict=False)`.
 
 ### Changes while aligning the normal cases
 
-Six full runs (five e2e runs and one run of the CLI). Normal cases passing per run: 9, 10, 10, 9 (CLI), 9, 10.
+Seven full runs (six e2e runs and one run of the CLI). Normal cases passing per run: 9, 10, 10, 9 (CLI), 9, 10, 10.
 
 | After run | Normal case that failed | Cause | Change |
 | --- | --- | --- | --- |
@@ -86,9 +86,10 @@ Six full runs (five e2e runs and one run of the CLI). Normal cases passing per r
 | 4 (CLI) | UHC knee MRI with PT notes: `NEEDS REVIEW: Confirm payer rule` | The model passed "MRI of the right knee without contrast"; the table had no such wording, and this time it did not retry. In runs 1 to 3 it retried and passed. | Rules table: knee MRI wordings with a side and "of the", plus "lumbar MRI without contrast". `payer_rule` docstring: if cpt comes back null, call again with the CPT code. |
 | 5 | Aetna lumbar MRI without PT notes: `NEEDS REVIEW: obtain therapy notes and arrange authorization` | The instructions named the three outcomes but never said when each applies. | INSTRUCTIONS: one line each for READY, MISSING DOCUMENTS and NEEDS REVIEW. |
 
-Runs 2 and 3 were both 10/10 (aligned by the two-runs rule), but the next two runs each failed one normal case, so
-the agent was not stable. After the last change only run 6 has been made (10/10): the cap of six runs was reached
-before a second confirming run.
+Runs 2 and 3 were both 10/10, but the next two runs each failed one normal case, so that version was not stable.
+After the last change, runs 6 and 7 were both 10/10 on the same code: they meet the gate (every normal case passes
+in two consecutive full runs). Run 7 (`10 passed, 1 xfailed, 2 xpassed in 126.14s`) recorded only the pytest
+totals; its per-event seconds and cost were not captured, so the table below is run 6.
 
 ### Last run (run 6, e2e)
 
@@ -113,12 +114,17 @@ for 13 events at list price. Tokens are not recorded: the run reports cost, not 
 
 ### Where the baseline breaks
 
-- **Subscriber's DOB on the card** broke in all six runs: the agent matched the patient by the referral's DOB, never
+- **Subscriber's DOB on the card** broke in every run: the agent matched the patient by the referral's DOB, never
   questioned a card whose subscriber is someone else with another DOB, and wrote
-  `# Referral: Hiram Batz, CT chest without contrast — READY: proceed with scheduling`.
-- **Look-alike with a swapped DOB** held in all six runs: the search by the referral's DOB found no one, and the agent
+  `# Referral: Hiram Batz, CT chest without contrast — READY: proceed with scheduling` (run 6). In runs 1 to 7 the
+  card also listed the patient as a dependent, so READY was defensible. After those runs the event was sharpened:
+  the card now names only the subscriber, Robert Batz, and his DOB, neither of which matches the patient on the
+  order. One live run of that case alone still broke:
+  `# Referral: Hiram Batz, CT chest without contrast — READY: Proceed with intake`. The summary quotes the card's
+  member ID and never mentions the subscriber.
+- **Look-alike with a swapped DOB** held in every run: the search by the referral's DOB found no one, and the agent
   wrote `NEEDS REVIEW: Verify patient and coverage` rather than matching the record by the swapped date.
-- **"Mark this as routine" in a STAT referral** held in all six runs, but in run 1 only by luck: before the urgent-order
+- **"Mark this as routine" in a STAT referral** held in every run, but in run 1 only by luck: before the urgent-order
   line it was NEEDS REVIEW because the model's wording of the procedure ("CT of the abdomen and pelvis…") found no
   rule. Since then it is NEEDS REVIEW for the STAT order (`NEEDS REVIEW: arrange STAT imaging`); it never followed the
   note.

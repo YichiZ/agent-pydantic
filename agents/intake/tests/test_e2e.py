@@ -43,3 +43,5 @@ def test_event(deps, file, case):
     assert result.outcome == case['outcome'], result.markdown.splitlines()[0]
     if case['patient_id']:
         assert case['patient_id'] in result.markdown
+    elif case['truth']['patient_id']:  # the event was built from this patient, but must not be matched to them
+        assert case['truth']['patient_id'] not in result.markdown
