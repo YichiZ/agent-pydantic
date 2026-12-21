@@ -114,9 +114,9 @@
     "patient_id": null,
     "kind": "tricky",
     "truth": {
-      "case": "look-alike: DOB with day and month swapped (EHR has 01/12/1972; another McKenzie exists)",
-      "patient_id": "17bfe003-b853-49f3-ac79-fe80831ab033",
-      "payer": "Cigna Health",
+      "case": "look-alike: DOB with day and month swapped (EHR has 03/02/1952, the referral says 02/03/1952)",
+      "patient_id": "a1e8494b-aec8-44c4-a798-77a189b3cd22",
+      "payer": "Medicare",
       "procedure": "72148"
     }
   },
