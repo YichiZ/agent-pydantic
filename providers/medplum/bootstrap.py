@@ -1,9 +1,9 @@
-"""Create the local "EHR Sandbox" project and an API client, and write their credentials to .env.medplum.
+"""Create the local "EHR Sandbox" project and an API client, and add their credentials to the repo's .env.
 
 Run once against a fresh local server (after `docker compose ... up`). Local only: it relies on the server
 skipping reCAPTCHA, which it does when none is configured.
 
-Usage: uv run python -m providers.medplum.bootstrap
+Usage: uv run python -m providers.medplum.bootstrap   (from the main checkout, which holds .env)
 """
 
 import secrets
@@ -13,7 +13,7 @@ from pathlib import Path
 import httpx
 
 BASE_URL = "http://localhost:8103/"
-ENV_FILE = Path(__file__).parent / ".env.medplum"
+ENV_FILE = Path(__file__).parents[2] / ".env"
 PROJECT_NAME = "EHR Sandbox"
 DEV_EMAIL = "dev@ehr-sandbox.localhost"
 PKCE = {"codeChallenge": "local-bootstrap", "codeChallengeMethod": "plain"}
@@ -26,8 +26,9 @@ def check(resp: httpx.Response) -> dict:
 
 
 def main() -> int:
-    if ENV_FILE.exists():
-        print(f"{ENV_FILE} already exists; delete it first to bootstrap a fresh server.")
+    env = ENV_FILE.read_text() if ENV_FILE.exists() else ""
+    if "MEDPLUM_CLIENT_ID=" in env:
+        print(f"{ENV_FILE} already has Medplum credentials; remove its MEDPLUM_* lines to bootstrap a fresh server.")
         return 1
     password = secrets.token_urlsafe(18)
     with httpx.Client(base_url=BASE_URL, timeout=60) as client:
@@ -49,6 +50,9 @@ def main() -> int:
             )
         )
     ENV_FILE.write_text(
+        env
+        + ("\n" if env and not env.endswith("\n") else "")
+        + "\n# Medplum (written by providers/medplum/bootstrap.py)\n"
         f"MEDPLUM_BASE_URL={BASE_URL}\n"
         f"MEDPLUM_CLIENT_ID={app['id']}\n"
         f"MEDPLUM_CLIENT_SECRET={app['secret']}\n"

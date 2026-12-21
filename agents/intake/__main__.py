@@ -7,6 +7,7 @@ from contextlib import nullcontext
 from pathlib import Path
 
 import logfire
+from dotenv import load_dotenv
 from pydantic import ValidationError
 
 from agents.intake.agent import OUTCOMES, Deps, Result, run_event
@@ -86,4 +87,5 @@ def main(argv: list[str] | None = None, deps: Deps | None = None, model=None) ->
 
 
 if __name__ == '__main__':
+    load_dotenv()  # the repo's .env (Medplum, Logfire); found by walking up, so worktrees use the main checkout's
     sys.exit(main())

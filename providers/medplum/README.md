@@ -8,7 +8,7 @@ A local [Medplum](https://www.medplum.com) FHIR R4 server loaded with synthetic 
 | FHIR API | http://localhost:8103/fhir/R4 |
 | Web app | http://localhost:3000 |
 | Project | `EHR Sandbox` |
-| Credentials | `providers/medplum/.env.medplum` (gitignored): `MEDPLUM_BASE_URL`, `MEDPLUM_CLIENT_ID`, `MEDPLUM_CLIENT_SECRET`, plus the web app login (`MEDPLUM_DEV_EMAIL`, `MEDPLUM_DEV_PASSWORD`) |
+| Credentials | the repo's `.env` (gitignored): `MEDPLUM_BASE_URL`, `MEDPLUM_CLIENT_ID`, `MEDPLUM_CLIENT_SECRET`, plus the web app login (`MEDPLUM_DEV_EMAIL`, `MEDPLUM_DEV_PASSWORD`) |
 
 ## Where the data comes from
 
@@ -17,7 +17,7 @@ Patient Records, FHIR R4", from [Synthea's downloads page](https://syntheticheal
 Synthea is an open-source simulator: it models each person's life, illnesses, visits and insurance from public
 health statistics, and writes the result as FHIR R4.
 
-The data files stay on your machine in `providers/medplum/.synthea/`, which is gitignored, like `.env.medplum`. Only
+The data files stay on your machine in `providers/medplum/.synthea/`, which is gitignored, like `.env`. Only
 the code and these steps are in git.
 
 ## 1. Start the server
@@ -27,7 +27,7 @@ docker compose -f providers/medplum/docker-compose.yml up -d --wait
 ```
 
 Data lives in the `medplum_medplum-postgres-data` Docker volume, so it survives restarts. `down -v` wipes it,
-including the project: delete `.env.medplum` and start again from step 3.
+including the project: remove the `MEDPLUM_*` lines from `.env` and start again from step 3.
 
 ## 2. Download the data
 
@@ -46,7 +46,8 @@ so a later download gives different patients than the counts below.
 
 ## 3. Create the project
 
-Creates the `EHR Sandbox` project, a dev login and an API client, and writes their credentials to `.env.medplum`:
+Creates the `EHR Sandbox` project, a dev login and an API client, and adds their credentials to the repo's `.env` (run it from the main checkout,
+which holds `.env`; it stops if `.env` already has them):
 
 ```bash
 uv run python -m providers.medplum.bootstrap
@@ -55,7 +56,7 @@ uv run python -m providers.medplum.bootstrap
 ## 4. Import
 
 ```bash
-uv run --env-file providers/medplum/.env.medplum python -m providers.medplum.load_synthea
+uv run python -m providers.medplum.load_synthea
 ```
 
 The loader sends the files to Medplum's FHIR API (`POST /fhir/R4`) as transaction bundles, the same way any app
@@ -98,8 +99,9 @@ name, so re-downloading a newer zip means updating those tests.
 ## Using it
 
 - **Web app:** sign in at http://localhost:3000 with `MEDPLUM_DEV_EMAIL` and `MEDPLUM_DEV_PASSWORD` from
-  `.env.medplum`.
-- **Code:** pass the credentials with `--env-file providers/medplum/.env.medplum`.
+  `.env`.
+- **Code:** the loader and the intake agent read `.env` themselves (python-dotenv), so no `--env-file` is needed.
+  From a worktree they find the main checkout's `.env` by walking up the folders.
 - **Useful searches:** `Patient?name=<family>&birthdate=<YYYY-MM-DD>`, `Coverage?beneficiary=Patient/<id>`,
   `Coverage?payor=Organization/<id>`, `Organization?type=pay`,
   `Practitioner?identifier=http://hl7.org/fhir/sid/us-npi|<npi>`. R4 has no search on `Coverage.period`, so check the

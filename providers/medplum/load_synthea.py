@@ -3,7 +3,7 @@
 Before upload, names lose Synthea's digits, and payer Organizations and Coverage are derived from claims
 (see synthea_transform.py). Safe to run twice.
 
-Usage: uv run --env-file providers/medplum/.env.medplum python -m providers.medplum.load_synthea [fhir_dir]
+Usage: uv run python -m providers.medplum.load_synthea [fhir_dir]   (reads the Medplum credentials from .env)
 """
 
 import json
@@ -12,6 +12,7 @@ import sys
 from pathlib import Path
 
 import httpx
+from dotenv import load_dotenv
 
 from providers.medplum.synthea_transform import (
     SYNTHEA_ID_SYSTEM,
@@ -117,4 +118,5 @@ def main() -> int:
 
 
 if __name__ == "__main__":
+    load_dotenv()  # the repo's .env, where bootstrap.py writes the Medplum credentials
     sys.exit(main())

@@ -84,7 +84,7 @@ ChatGPT subscription. For the intake agent, start Medplum first ([providers/medp
 then:
 
 ```bash
-uv run --env-file providers/medplum/.env.medplum python -m agents.intake run agents/intake/events/
+uv run python -m agents.intake run agents/intake/events/
 ```
 
 The tutor needs Supabase and an OpenAI key for embeddings; [its README](agents/tutor/README.md) covers setup, or try

@@ -55,7 +55,7 @@ Neither is in iteration 1, which takes JSON events as the stand-in input.
 - **The EHR is its own module, `providers/medplum/`** (merged in PR #73): Medplum 5.3.1 in Docker (FHIR at `http://localhost:8103/fhir/R4`, app at
   `http://localhost:3000`), a Medplum project "EHR Sandbox", and `python -m providers.medplum.load_synthea`.
 - Access to Medplum: plain FHIR REST with `httpx` and OAuth2 client credentials from a Medplum ClientApplication:
-  `MEDPLUM_BASE_URL`, `MEDPLUM_CLIENT_ID`, `MEDPLUM_CLIENT_SECRET` in `providers/medplum/.env.medplum` (gitignored).
+  `MEDPLUM_BASE_URL`, `MEDPLUM_CLIENT_ID`, `MEDPLUM_CLIENT_SECRET` in the repo's `.env` (gitignored).
   Moving to hosted Medplum later changes only `MEDPLUM_BASE_URL` and the client.
   Medplum has no Python SDK; a small client module wraps token refresh and the few searches the steps need.
 - **Iteration 1 only reads from Medplum.** Writing results back (a ServiceRequest for the referral, a Task for
