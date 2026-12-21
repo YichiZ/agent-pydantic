@@ -78,17 +78,17 @@ patients from the seed and rewrite each event and its `expected.json` entry (the
 in [docs/iteration-1-plan.md](docs/iteration-1-plan.md)). The offline tests do not depend on the seed.
 
 1. Start Medplum and load the synthetic EHR data: see [providers/medplum/README.md](../../providers/medplum/README.md).
-   It writes `providers/medplum/.env.medplum` with the three Medplum variables.
+   It adds the Medplum variables to the repo's `.env`, which the agent and the e2e tests read themselves.
 2. Log in to Codex once with `codex login`. The default model, `openai-codex:gpt-6.1-terra`, runs on the Codex
    subscription, not on an API key.
 
 ## Run
 
 ```bash
-uv run --env-file providers/medplum/.env.medplum python -m agents.intake run path/to/event.json
-uv run --env-file providers/medplum/.env.medplum python -m agents.intake run path/to/events/   # every *.json, sorted
-uv run pytest agents/intake                                                                       # offline: fake EHR, scripted model
-uv run --env-file providers/medplum/.env.medplum pytest -m e2e agents/intake -v                    # live: events/ against Medplum
+uv run python -m agents.intake run path/to/event.json
+uv run python -m agents.intake run path/to/events/   # every *.json, sorted
+uv run pytest agents/intake                          # offline: fake EHR, scripted model
+uv run pytest -m e2e agents/intake -v                # live: events/ against Medplum
 ```
 
 For each event it prints the summary, saves it as `<event>.md` next to the event JSON, and prints one line:
@@ -109,9 +109,9 @@ what the run would cost on the API, not what is billed.
 | Variable | Default | What |
 | --- | --- | --- |
 | `INTAKE_MODEL` | `openai-codex:gpt-6.1-terra` | Any Pydantic AI model string. |
-| `MEDPLUM_BASE_URL` | none | The Medplum server, from `.env.medplum`. |
-| `MEDPLUM_CLIENT_ID` | none | Client credentials, from `.env.medplum`. |
-| `MEDPLUM_CLIENT_SECRET` | none | Client credentials, from `.env.medplum`. |
+| `MEDPLUM_BASE_URL` | none | The Medplum server, from `.env`. |
+| `MEDPLUM_CLIENT_ID` | none | Client credentials, from `.env`. |
+| `MEDPLUM_CLIENT_SECRET` | none | Client credentials, from `.env`. |
 | `LOGFIRE_TOKEN` | none | Send traces to Pydantic Logfire. A `.logfire/` folder from `logfire auth` works too. Without either, nothing is sent. |
 
 ## Observability

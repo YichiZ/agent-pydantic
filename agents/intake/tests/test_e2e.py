@@ -1,6 +1,6 @@
 """Live: the real agent and model against the real local Medplum, over the referral events in agents/intake/events.
 
-Run with `uv run --env-file providers/medplum/.env.medplum pytest -m e2e agents/intake -v`. Tricky cases are xfail:
+Run with `uv run pytest -m e2e agents/intake -v`; the Medplum credentials come from the repo's .env. Tricky cases are xfail:
 they record where the baseline breaks. Each case is one Logfire span, `e2e {file}`, with its expected and actual
 outcome, when LOGFIRE_TOKEN or .logfire/ is present (run from the main checkout, which has .logfire/).
 """
@@ -16,15 +16,19 @@ import pytest
 from agents.intake import rules
 from agents.intake.__main__ import trace_to_logfire
 from agents.intake.agent import Deps, run_event
-from agents.intake.medplum import Medplum
+from agents.intake.medplum import Medplum, dotenv_medplum
 from agents.intake.models import load_event
+
+# Read at import, set only inside the live fixture: collection imports this module in offline runs too.
+MEDPLUM_ENV = dotenv_medplum()
 
 EVENTS = Path(__file__).parents[1] / 'events'
 EXPECTED = json.loads((Path(__file__).parent / 'expected.json').read_text())
 
 pytestmark = [
     pytest.mark.e2e,
-    pytest.mark.skipif(not os.environ.get('MEDPLUM_BASE_URL'), reason='needs MEDPLUM_BASE_URL (.env.medplum)'),
+    pytest.mark.skipif(not (os.environ.get('MEDPLUM_BASE_URL') or MEDPLUM_ENV.get('MEDPLUM_BASE_URL')),
+                       reason='needs MEDPLUM_BASE_URL in .env'),
     pytest.mark.skipif(not (Path.home() / '.codex' / 'auth.json').exists(), reason='needs `codex login`'),
 ]
 
@@ -32,8 +36,11 @@ pytestmark = [
 @pytest.fixture(scope='module')
 def deps():
     trace_to_logfire()  # same tracing as the CLI: sent when LOGFIRE_TOKEN or .logfire/ is present
-    with Medplum.from_env() as ehr:
-        yield Deps(ehr=ehr)
+    with pytest.MonkeyPatch.context() as env:
+        for name, value in MEDPLUM_ENV.items():
+            env.setenv(name, value)
+        with Medplum.from_env() as ehr:
+            yield Deps(ehr=ehr)
 
 
 CASES = [pytest.param(file, case, id=file.removesuffix('.json'),

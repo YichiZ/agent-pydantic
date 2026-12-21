@@ -12,7 +12,8 @@
 
 `agents/wip/browser/evals/.benchmark/` (the benchmark clone, pinned commit in the browser README) and
 `agents/wip/browser/evals/.reports/` (the judge's full reports) are gitignored. Their one home is the main checkout, not
-a worktree. `.env` is also only in the main checkout: pass it with `uv run --env-file <main checkout>/.env`.
+a worktree. `.env` is also only in the main checkout: pass it with `uv run --env-file <main checkout>/.env`. The intake agent
+and the Medplum loader find its `MEDPLUM_*` values themselves.
 
 When working in a worktree:
 
