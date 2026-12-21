@@ -21,7 +21,7 @@ from providers.medplum.synthea_transform import (
     prepare_patient_bundle,
 )
 
-DEFAULT_DIR = Path(__file__).parent / ".synthea" / "output" / "fhir"
+DEFAULT_DIR = Path(__file__).parent / ".synthea" / "sample"
 # Patient bundles reference practitioners and hospitals by identifier, so those load first.
 SHARED_PREFIXES = ("hospitalInformation", "practitionerInformation")
 
@@ -82,7 +82,7 @@ def main() -> int:
     fhir_dir = Path(sys.argv[1]) if len(sys.argv) > 1 else DEFAULT_DIR
     shared, patients = split_files(fhir_dir)
     if not patients:
-        print(f"No patient bundles in {fhir_dir}. Generate them first (see providers/medplum/README.md).")
+        print(f"No patient bundles in {fhir_dir}. Download the sample first (see providers/medplum/README.md).")
         return 1
     with httpx.Client(base_url=os.environ["MEDPLUM_BASE_URL"], timeout=600) as client:
         client.headers["authorization"] = f"Bearer {get_token(client)}"
