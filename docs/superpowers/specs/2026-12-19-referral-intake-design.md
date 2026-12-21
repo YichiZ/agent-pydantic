@@ -37,7 +37,7 @@ Neither is in iteration 1, which takes JSON events as the stand-in input.
 
 ```
                  ┌──────────────────────────────┐
-  FHIR R4 REST   │ Medplum (hosted, free tier)  │  the clinic's EHR, played by Medplum:
+  FHIR R4 REST   │ Medplum (local Docker)       │  the clinic's EHR, played by Medplum:
  ◄──────────────►│ Patient, Coverage,           │  patients, insurance, practitioners,
  (read in iter 1)│ Practitioner, Organization   │  loaded from Synthea FHIR bundles
                  └──────────────────────────────┘
@@ -52,8 +52,12 @@ Neither is in iteration 1, which takes JSON events as the stand-in input.
   Medplum is swapped for the clinic's own FHIR endpoint; the agent's code does not change shape.
 - **Supabase holds our system:** the jobs that track each Temporal process, every step's output, and the payer rules
   (our business knowledge, not the EHR's). Not used in iteration 1; it arrives with jobs and Temporal.
-- Access to Medplum: plain FHIR REST (`https://api.medplum.com/fhir/R4`) with `httpx` and OAuth2 client credentials
-  from a Medplum ClientApplication (`MEDPLUM_CLIENT_ID`, `MEDPLUM_CLIENT_SECRET` in the main checkout's `.env`).
+- **The EHR is its own module, `providers/medplum/`** (built in a separate session, branch
+  `claude/amazing-jemison-cb4d79`): Medplum 5.3.1 in Docker (FHIR at `http://localhost:8103/fhir/R4`, app at
+  `http://localhost:3000`), a Medplum project "EHR Sandbox", and `python -m providers.medplum.load_synthea`.
+- Access to Medplum: plain FHIR REST with `httpx` and OAuth2 client credentials from a Medplum ClientApplication:
+  `MEDPLUM_BASE_URL`, `MEDPLUM_CLIENT_ID`, `MEDPLUM_CLIENT_SECRET` in `providers/medplum/.env.medplum` (gitignored).
+  Moving to hosted Medplum later changes only `MEDPLUM_BASE_URL` and the client.
   Medplum has no Python SDK; a small client module wraps token refresh and the few searches the steps need.
 - **Iteration 1 only reads from Medplum.** Writing results back (a ServiceRequest for the referral, a Task for
   review) is a later iteration.
@@ -150,13 +154,17 @@ turned off and a test checks that no span carries page text or field values.
 
 ### Data
 
-- **EHR data in Medplum.** Synthea's FHIR R4 output for the same sample (the `synthea_sample_data_fhir_latest`
-  download, or a Synthea run with a fixed seed), loaded into a Medplum project by a load script that posts each
-  patient bundle as a FHIR transaction. The script strips Synthea's digits from names before upload and is safe to
-  run twice (it checks for an existing patient by Synthea id first).
-- **Check at load time:** Synthea's FHIR export may carry insurance inside its claims rather than as `Coverage`
-  resources. If the bundles have no `Coverage`, the load script creates one per payer period (from the claims, or
-  from the sample CSV's `payer_transitions.csv`), with the member ID and the payer `Organization`.
+- **EHR data in Medplum,** loaded by `providers/medplum/load_synthea.py`: a fresh Synthea run (seed `-s 42 -cs 42`,
+  `-p 50`, Massachusetts) gives 57 patients, 7 of them deceased. Hospital and practitioner bundles load first, then
+  one transaction per patient; a second run skips patients already loaded. Practitioners and the 155 hospital and
+  clinic Organizations carry NPI identifiers.
+- **Two gaps the agent needs filled (checked with the EHR session, 2026-12-20):**
+  - Names still carry Synthea's digits ("Aron520 Hammes673"); they must be stripped before load, or no referral
+    will ever match by name.
+  - Synthea's FHIR export has **no `Coverage` resources and no payer `Organization`s**. Payers appear only inside
+    `Claim.insurance` and `ExplanationOfBenefit`. A derivation step must create one payer `Organization` per payer
+    (Aetna, UnitedHealthcare, Medicare, …) and one `Coverage` per patient per payer period, with a member ID, and
+    must make sure some patients have Aetna, UnitedHealthcare and Medicare coverage active on the demo dates.
 
 ### How we know it works, and where it breaks
 
@@ -284,7 +292,7 @@ proposal; the live run of iteration 1 may change it.
 | Core approach | A | User |
 | Market | US clinics | User |
 | Workflow engine | Temporal | User, 2026-12-20 |
-| Data store | EHR data in Medplum (hosted free tier, FHIR R4); jobs, step outputs and payer rules in Supabase, schema `healthcare_intake` | User, 2026-12-20 |
+| Data store | EHR data in Medplum (local Docker now, hosted later; FHIR R4); jobs, step outputs and payer rules in Supabase, schema `healthcare_intake` | User, 2026-12-20 |
 | Jobs table | Tracks each Temporal process; statuses pending, in_progress, completed, failed, cancelled; every step's output recorded; the final Markdown kept | User, 2026-12-20 |
 | Seed data | Synthea FHIR bundles loaded into Medplum (replaces loading the CSVs into Supabase) | User, 2026-12-20 |
 | Build order | Iteration 1 as simple as possible; then PDFs, viewer, chat; failure modes after | User, 2026-12-20 |
