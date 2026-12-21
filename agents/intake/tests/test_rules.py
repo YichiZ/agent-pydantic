@@ -53,3 +53,8 @@ def test_table_covers_every_code():
         assert sum(1 for code in PROCEDURE_ALIASES.values() if code == cpt) >= 3
         for payer in ('aetna', 'unitedhealthcare', 'medicare'):
             assert (payer, cpt) in PAYER_RULES
+
+
+def test_knee_side_wordings():
+    for wording in ('MRI of the right knee without contrast', 'MRI left knee without contrast'):
+        assert payer_rule('UnitedHealthcare', wording)['cpt'] == '73721'

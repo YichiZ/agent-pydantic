@@ -105,7 +105,8 @@ def get_coverage(ctx: RunContext[Deps], patient_id: str) -> list[dict] | dict:
 
 def payer_rule(ctx: RunContext[Deps], payer: str, procedure: str) -> dict:
     """The payer's rule for a procedure (name or CPT code). Returns cpt, description, payer, rule_found,
-    requires_prior_auth and required_documents."""
+    requires_prior_auth and required_documents. The table knows a few wordings per procedure: if cpt comes back null
+    for an imaging exam whose CPT code you know, call again with the code."""
     return rules.payer_rule(payer, procedure)
 
 
