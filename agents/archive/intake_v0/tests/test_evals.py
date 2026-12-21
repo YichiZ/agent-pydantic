@@ -8,11 +8,11 @@ import pytest
 from pydantic_ai.messages import ModelResponse, ToolCallPart
 from pydantic_ai.models.function import FunctionModel
 
-from agents.intake import db
-from agents.intake.agent import agent
-from agents.intake.evals import run
-from agents.intake.evals.run import CaseFileError, EvalCase, Trial, compare, load_cases, outcome, summarize
-from agents.intake.tests.scripted import scripted_model
+from agents.archive.intake_v0 import db
+from agents.archive.intake_v0.agent import agent
+from agents.archive.intake_v0.evals import run
+from agents.archive.intake_v0.evals.run import CaseFileError, EvalCase, Trial, compare, load_cases, outcome, summarize
+from agents.archive.intake_v0.tests.scripted import scripted_model
 
 SEED = json.loads(db.SEED_PATH.read_text())
 CASES = load_cases()

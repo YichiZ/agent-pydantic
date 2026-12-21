@@ -217,7 +217,7 @@ def get_event(conn: psycopg.Connection, event_id: int) -> dict[str, Any] | None:
     return conn.execute('SELECT * FROM events WHERE id = %s', (event_id,)).fetchone()
 
 
-if __name__ == '__main__':  # python -m agents.intake.db: create the tables and load the seed tenants and clients
+if __name__ == '__main__':  # python -m agents.archive.intake_v0.db: create the tables and load the seed tenants and clients
     with connect() as connection:
         init(connection)
         seed(connection)

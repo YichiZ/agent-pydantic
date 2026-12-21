@@ -22,7 +22,7 @@ Built:
 
 Verified:
 
-- `uv run pytest -m services agents/intake` (7 tests) runs the pipeline on real Redis and Postgres, a real HTTP
+- `uv run pytest -m services agents/archive/intake_v0` (7 tests) runs the pipeline on real Redis and Postgres, a real HTTP
   server and a real Celery worker, with the model scripted (no LLM): a signed phone webhook and two mails end `done`
   with the right tenant and a `succeeded` job; a failed attempt and its retry are separate job rows; a bad mail goes
   to `bad/` and the mail after it is still stored. Three more run the eval runner on Postgres with the scripted
@@ -60,9 +60,9 @@ Differences from the design below, and why:
 Needs [uv](https://docs.astral.sh/uv/), Python 3.13, Docker, and Node 20+ for the status page.
 
 ```bash
-docker compose -f agents/intake/docker-compose.yml up -d --wait   # Redis :6379, Postgres :5432
-uv run python -m agents.intake.db                                 # tables + seed tenants and clients
-(cd agents/intake/web && npm install)
+docker compose -f agents/archive/intake_v0/docker-compose.yml up -d --wait   # Redis :6379, Postgres :5432
+uv run python -m agents.archive.intake_v0.db                                 # tables + seed tenants and clients
+(cd agents/archive/intake_v0/web && npm install)
 ```
 
 Settings, all from the environment: `DATABASE_URL` (default the compose Postgres), `REDIS_URL` (default
@@ -73,9 +73,9 @@ Settings, all from the environment: `DATABASE_URL` (default the compose Postgres
 ## Test
 
 ```bash
-uv run pytest agents/intake                     # offline: no services, no model
-uv run pytest -m services agents/intake         # the pipeline and the eval runner on the compose services; scripted model
-uv run --env-file .env pytest -m e2e agents/intake   # live model on two fixture events (costs money)
+uv run pytest agents/archive/intake_v0                     # offline: no services, no model
+uv run pytest -m services agents/archive/intake_v0         # the pipeline and the eval runner on the compose services; scripted model
+uv run --env-file .env pytest -m e2e agents/archive/intake_v0   # live model on two fixture events (costs money)
 ```
 
 The `services` test uses Redis database 15 and a Postgres database `intake_test`, and wipes both before and
@@ -89,16 +89,16 @@ each of steps 1 to 3 in its own terminal, from the repo root, after Setup. Step 
 ```bash
 # 1. Worker: prints "celery@... ready." and lists the tasks poll_gmail and resolve_tenant.
 #    In a worktree, pass the main checkout's .env: --env-file <main checkout>/.env
-uv run --env-file .env celery -A agents.intake worker --concurrency=2 -l info
+uv run --env-file .env celery -A agents.archive.intake_v0 worker --concurrency=2 -l info
 
 # 2. Ingest: logs "ingest on http://127.0.0.1:8000".
-PHONE_WEBHOOK_SECRET=dev-secret uv run python -m agents.intake.ingest
+PHONE_WEBHOOK_SECRET=dev-secret uv run python -m agents.archive.intake_v0.ingest
 
 # 3. Status page: open http://localhost:5173. Empty table, all counts 0.
-npm --prefix agents/intake/web run dev
+npm --prefix agents/archive/intake_v0/web run dev
 
 # 4. Send a signed fixture call.
-F=agents/intake/fixtures/phone/call_new_phone.json
+F=agents/archive/intake_v0/fixtures/phone/call_new_phone.json
 SIG=$(openssl dgst -sha256 -hmac dev-secret -hex < $F | awk '{print $NF}')
 curl -X POST localhost:8000/webhooks/phone -H "X-Webhook-Signature: $SIG" --data-binary @$F
 ```
@@ -106,15 +106,15 @@ curl -X POST localhost:8000/webhooks/phone -H "X-Webhook-Signature: $SIG" --data
 What you should see:
 
 1. curl prints `{"event_id": 1, "duplicate": false}`. The raw file is at `raw/phone/call_7f3a02.json`.
-2. The worker logs `Task agents.intake.tasks.resolve_tenant[...] received`, then `succeeded` a few seconds later.
+2. The worker logs `Task agents.archive.intake_v0.tasks.resolve_tenant[...] received`, then `succeeded` a few seconds later.
 3. Within 2 seconds the page shows the event: `new` or `working`, then `done` with tenant `t_cedar`, client
    `c_2001`, and the agent's evidence (the caller gave her name from a phone number nobody knew). Click the row for
    the full row, the raw event and its jobs.
 4. Sending the same curl again prints `"duplicate": true`; the page still has one row.
 
-The same through Gmail: copy `agents/intake/fixtures/gmail/*.json` into `gmail_inbox/`, then run the poll once
-with `uv run python -c "from agents.intake.tasks import poll_gmail; poll_gmail.delay()"` (or start
-`uv run celery -A agents.intake beat` and wait up to 5 minutes). The files move to `gmail_inbox/read/` and two
+The same through Gmail: copy `agents/archive/intake_v0/fixtures/gmail/*.json` into `gmail_inbox/`, then run the poll once
+with `uv run python -c "from agents.archive.intake_v0.tasks import poll_gmail; poll_gmail.delay()"` (or start
+`uv run celery -A agents.archive.intake_v0 beat` and wait up to 5 minutes). The files move to `gmail_inbox/read/` and two
 `gmail` events appear and resolve. A file that is not JSON with a safe `"id"` moves to `gmail_inbox/bad/`.
 
 For a bigger run, send the 5 calls in `fixtures/batch/phone/` the same way and copy the 5 mails in
@@ -311,7 +311,7 @@ Detail on the agent's steps (each tool call and model response) lives in Logfire
 event's `trace_id` finds it.
 
 **Worker health** (queue length, which worker runs what, task failure rates) would come from **Flower**, Celery's
-own dashboard. It is not a dependency yet: `uv add flower`, then `uv run celery -A agents.intake flower`. The
+own dashboard. It is not a dependency yet: `uv add flower`, then `uv run celery -A agents.archive.intake_v0 flower`. The
 status page is about events; Flower is about workers.
 
 Add later, if needed: live step-by-step progress inside one agent run (stream tool calls to the page), and actions
@@ -373,11 +373,11 @@ set up yet:
 
 | Service | Command | Replicas |
 |---|---|---|
-| ingest | `python -m agents.intake.ingest` | 1–2 |
-| worker | `celery -A agents.intake worker` | N |
-| beat | `celery -A agents.intake beat` | exactly 1 |
+| ingest | `python -m agents.archive.intake_v0.ingest` | 1–2 |
+| worker | `celery -A agents.archive.intake_v0 worker` | N |
+| beat | `celery -A agents.archive.intake_v0 beat` | exactly 1 |
 | status page | static build of `web/`, or served by ingest | 1 |
-| flower | `celery -A agents.intake flower` | 1, internal only |
+| flower | `celery -A agents.archive.intake_v0 flower` | 1, internal only |
 | Redis, Postgres | managed | 1 each |
 
 ## Evals
@@ -446,7 +446,7 @@ and mails; Sonnet 5.5 also scores 82/82 on it, at $0.0127 and 4.5 s per event. S
 [evals/realistic/README.md](evals/realistic/README.md).
 
 ```bash
-uv run --env-file <main checkout>/.env python -m agents.intake.evals   # calls the model: costs money
+uv run --env-file <main checkout>/.env python -m agents.archive.intake_v0.evals   # calls the model: costs money
 ```
 
 `--case ID...` runs some cases only; `--save` writes the summary to `evals/baseline.json`, and later runs print the
@@ -461,7 +461,7 @@ or error (the agent raised). Outcomes are compared with the baseline as shares o
 outcomes, accuracy, pass^k, the count of each outcome, accuracy by category, and mean seconds and mean cost per
 event. Time is `time.perf_counter()` around the agent call; cost is `result.usage.cost` (priced by
 `genai-prices`), and a model with no price prints "cost not measured". Any wrong tenant exits 1; a bad case file
-exits 2. `uv run pytest -m services agents/intake` runs it end to end with the scripted model.
+exits 2. `uv run pytest -m services agents/archive/intake_v0` runs it end to end with the scripted model.
 
 Baseline (2026-12-08, 27 cases, 27 trials; the run cost about $0.28):
 

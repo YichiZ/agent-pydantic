@@ -13,7 +13,7 @@ from typing import Any
 from pydantic import BaseModel, Field
 from pydantic_ai import Agent, ModelRetry, RunContext
 
-from agents.intake import db
+from agents.archive.intake_v0 import db
 
 MODEL = os.environ.get('INTAKE_MODEL', 'anthropic:claude-sonnet-5-5')
 INSTRUCTIONS = """\

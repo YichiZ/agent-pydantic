@@ -39,11 +39,11 @@ along with the wins.
   (44–97%). These sets are small: they catch regressions, they do not prove reliability. Playwright tests cover the
   web app.
 
-### 📥 Intake: client events in, the right client out
+### 📥 Intake v0 (archived): client events in, the right client out
 
-[README](agents/intake/README.md) · [Design](agents/intake/docs/implementation-plan.md)
+[README](agents/archive/intake_v0/README.md) · [Design](agents/archive/intake_v0/docs/implementation-plan.md)
 
-<img src="agents/intake/docs/status-page.jpg" alt="The intake status page listing events and their tenants" width="720">
+<img src="agents/archive/intake_v0/docs/status-page.jpg" alt="The intake status page listing events and their tenants" width="720">
 
 - Signed phone webhooks and emails come in, every raw event is stored, and Celery workers on Redis run an agent that
   matches each event to one of 600 look-alike clients. If two clients fit, it says so instead of guessing.
@@ -51,7 +51,7 @@ along with the wins.
 - Evidence: 7 service tests on real Redis, Postgres, HTTP and a Celery worker; 10 of 10 hand-checked events right
   with the real model at 3 to 5 s each; 82/82 on a synthetic set that is now saturated.
 - Next: retries with backoff, a sweep for stuck events, and auth on the status page
-  ([status](agents/intake/README.md#status)).
+  ([status](agents/archive/intake_v0/README.md#status)).
 
 ## Benchmarks
 
@@ -94,12 +94,12 @@ numbers.
 | | Agent | What it does | Stack |
 |---|---|---|---|
 | 📚 | [**tutor**](agents/tutor/README.md) | A study partner for your own PDFs and saved web pages, with page-level citations, quizzes and a web app. | Supabase, React, Daytona |
-| 📥 | [**intake**](agents/intake/README.md) | Ingests phone webhooks and emails and works out which client each belongs to; says so when two fit. | Celery, Redis, Postgres, Vite |
 | 🌐 | [**browser**](agents/browser/README.md) | Browses the web in a real Chromium; run on all 200 BU Bench tasks. | Playwright, `pydantic-ai-harness` |
 | 📈 | [**revenuebench**](agents/revenuebench/README.md) | A one-tool shell agent for RevBench's 36 sales tasks, run by Harbor in Docker. | Harbor, Docker |
 | 💼 | [**revenue**](agents/revenue/README.md) | Answers a salesperson's questions from CRM records; every claim cites a record the agent read. | SQLite, read-only tools |
 | 🧭 | [**chat_topic_clustering**](agents/chat_topic_clustering/README.md) | Clusters chat conversations into named topics, with semantic search over HTTP. | pgvector, k-means, FastAPI |
 | 🗄️ | [collections](agents/archive/collections/README.md) *(archived)* | An accounts-receivable agent with an event-driven eval set. | Pydantic Evals |
+| 🗄️ | [intake v0](agents/archive/intake_v0/README.md) *(archived)* | Ingests phone webhooks and emails and works out which client each belongs to; says so when two fit. | Celery, Redis, Postgres, Vite |
 
 </details>
 
