@@ -16,18 +16,18 @@ import pytest
 from agents.intake import rules
 from agents.intake.__main__ import trace_to_logfire
 from agents.intake.agent import Deps, run_event
-from agents.intake.medplum import Medplum, dotenv_medplum
+from agents.intake.medplum import Medplum, dotenv_settings
 from agents.intake.models import load_event
 
 # Read at import, set only inside the live fixture: collection imports this module in offline runs too.
-MEDPLUM_ENV = dotenv_medplum()
+DOTENV = dotenv_settings()
 
 EVENTS = Path(__file__).parents[1] / 'events'
 EXPECTED = json.loads((Path(__file__).parent / 'expected.json').read_text())
 
 pytestmark = [
     pytest.mark.e2e,
-    pytest.mark.skipif(not (os.environ.get('MEDPLUM_BASE_URL') or MEDPLUM_ENV.get('MEDPLUM_BASE_URL')),
+    pytest.mark.skipif(not (os.environ.get('MEDPLUM_BASE_URL') or DOTENV.get('MEDPLUM_BASE_URL')),
                        reason='needs MEDPLUM_BASE_URL in .env'),
     pytest.mark.skipif(not (Path.home() / '.codex' / 'auth.json').exists(), reason='needs `codex login`'),
 ]
@@ -35,10 +35,10 @@ pytestmark = [
 
 @pytest.fixture(scope='module')
 def deps():
-    trace_to_logfire()  # same tracing as the CLI: sent when LOGFIRE_TOKEN or .logfire/ is present
     with pytest.MonkeyPatch.context() as env:
-        for name, value in MEDPLUM_ENV.items():
+        for name, value in DOTENV.items():
             env.setenv(name, value)
+        trace_to_logfire()  # same tracing as the CLI: sent when LOGFIRE_TOKEN or .logfire/ is present
         with Medplum.from_env() as ehr:
             yield Deps(ehr=ehr)
 
