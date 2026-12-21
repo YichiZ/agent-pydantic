@@ -11,7 +11,7 @@ import logfire
 from pydantic import ValidationError
 
 from agents.intake.agent import OUTCOMES, Deps, Result, run_event
-from agents.intake.medplum import Medplum, dotenv_medplum
+from agents.intake.medplum import Medplum, dotenv_settings
 from agents.intake.models import load_event
 
 
@@ -87,5 +87,5 @@ def main(argv: list[str] | None = None, deps: Deps | None = None, model=None) ->
 
 
 if __name__ == '__main__':
-    os.environ.update(dotenv_medplum())  # the Medplum credentials from the repo's .env
+    os.environ.update(dotenv_settings())  # Medplum credentials and LOGFIRE_TOKEN from the repo's .env
     sys.exit(main())

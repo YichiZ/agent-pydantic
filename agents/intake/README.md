@@ -112,7 +112,7 @@ what the run would cost on the API, not what is billed.
 | `MEDPLUM_BASE_URL` | none | The Medplum server, from `.env`. |
 | `MEDPLUM_CLIENT_ID` | none | Client credentials, from `.env`. |
 | `MEDPLUM_CLIENT_SECRET` | none | Client credentials, from `.env`. |
-| `LOGFIRE_TOKEN` | none | Send traces to Pydantic Logfire. A `.logfire/` folder from `logfire auth` works too. Without either, nothing is sent. |
+| `LOGFIRE_TOKEN` | none | Send traces to Pydantic Logfire. Read from the repo's `.env` like the Medplum values, so worktree runs are traced too. A `.logfire/` folder from `logfire auth` works as well. Without either, nothing is sent. |
 
 ## Observability
 
