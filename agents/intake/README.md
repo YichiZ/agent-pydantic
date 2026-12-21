@@ -62,13 +62,16 @@ what the run would cost on the API, not what is billed.
 | `MEDPLUM_BASE_URL` | none | The Medplum server, from `.env.medplum`. |
 | `MEDPLUM_CLIENT_ID` | none | Client credentials, from `.env.medplum`. |
 | `MEDPLUM_CLIENT_SECRET` | none | Client credentials, from `.env.medplum`. |
-| `LOGFIRE_TOKEN` | none | Send traces to Pydantic Logfire. Without it, nothing is sent. |
+| `LOGFIRE_TOKEN` | none | Send traces to Pydantic Logfire. A `.logfire/` folder from `logfire auth` works too. Without either, nothing is sent. |
 
 ## Observability
 
 Each event runs inside one Logfire span, `intake {event_id}`, with the model calls, each tool call and its result,
 and each Medplum request beneath it: prompt, tool calls, FHIR searches, summary, tokens and cost. Content is
 recorded in full because the data is synthetic.
+
+The e2e tests trace the same way. Each case is one more span, `e2e {file}`, around the event's span, with `kind`
+(normal or tricky), `expected`, `outcome` and `aligned`. In Logfire, `aligned = false` lists the cases that missed.
 
 ## Live results
 
