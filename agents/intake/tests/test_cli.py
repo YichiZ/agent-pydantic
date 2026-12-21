@@ -1,5 +1,6 @@
 import json
 import warnings
+from pathlib import Path
 
 import pytest
 from opentelemetry.instrumentation.httpx import HTTPXClientInstrumentor
@@ -96,7 +97,8 @@ def test_run_reports_medplum_error(tmp_path, capsys, monkeypatch):
     errors = [line for line in capsys.readouterr().out.splitlines() if '  ERROR  ' in line]
     assert code == 1
     assert len(errors) == 2
-    assert all('MEDPLUM_BASE_URL' in line for line in errors)
+    assert all(line.endswith('  ERROR  RuntimeError: Missing environment variable: ' + ', '.join(ENV_VARS))
+               for line in errors)
 
 
 def test_run_reports_model_error(tmp_path, capsys):
@@ -110,3 +112,24 @@ def test_run_reports_model_error(tmp_path, capsys):
     lines = capsys.readouterr().out.splitlines()
     assert code == 1
     assert f'{tmp_path / "a.json"}  ERROR  RuntimeError: rate limited retry later' in lines
+
+
+def test_run_reports_save_error(tmp_path, capsys, monkeypatch):
+    write_event(tmp_path, 'a', 'fax-1')
+    write_event(tmp_path, 'b', 'fax-2')
+    real_write = Path.write_text
+
+    def write_text(self, *args, **kwargs):
+        if self.name == 'a.md':
+            raise PermissionError('read-only')
+        return real_write(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, 'write_text', write_text)
+    code = main(['run', str(tmp_path)], deps=deps(), model=scripted_model([], READY))
+
+    lines = capsys.readouterr().out.splitlines()
+    assert code == 1
+    assert f'{tmp_path / "a.json"}  ERROR  PermissionError: read-only' in lines
+    assert not any(line.startswith('fax-1  READY') for line in lines)
+    assert (tmp_path / 'b.md').read_text() == READY
+    assert lines[-1].startswith('2 events  READY 1  ERROR 1')

@@ -39,11 +39,11 @@ def money(cost: float | None) -> str:
 def run_file(file: Path, deps: Deps, model) -> Result | None:
     try:
         result = run_event(load_event(file), deps, model=model)
-    except Exception as e:  # a bad file, or a model or EHR failure, ends this event, not the run
+        print(result.markdown)
+        file.with_suffix('.md').write_text(result.markdown)
+    except Exception as e:  # a bad file, a model or EHR failure, or a failed save ends this event, not the run
         print(f'{file}  ERROR  {one_line(e)}')
         return None
-    print(result.markdown)
-    file.with_suffix('.md').write_text(result.markdown)
     print(f'{result.event_id}  {result.outcome}  {result.seconds:.1f}s  {money(result.cost_usd)}  '
           f'{result.tool_calls} tool calls')
     return result
@@ -73,7 +73,7 @@ def main(argv: list[str] | None = None, deps: Deps | None = None, model=None) ->
             ehr = Medplum.from_env()
         except RuntimeError as e:
             for file in files:
-                print(f'{file}  ERROR  {e}')
+                print(f'{file}  ERROR  {one_line(e)}')
             print(totals([None] * len(files)))
             return 1
         deps, owned = Deps(ehr=ehr), ehr
