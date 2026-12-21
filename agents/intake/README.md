@@ -28,14 +28,14 @@ summary. Reading, extracting and deciding have no code of their own; they happen
 
 | # | Step | Who | What happens for 0812 |
 |---|---|---|---|
-| 1 | Event arrives | Code | A 3-page fax. p1 is the order (patient, DOB 03/05/1982, MRI L-spine w/o contrast, Dx M54.50, Priority: Routine, Dr. Gabriel Reilly). p2 is the Aetna card (member ID AET938368902). p3 is a PT note: 8 weeks of PT, no improvement. `models.load_event()` validates it: known fields only, a timezone on `received_at`, `fax` or `email`, at least one page. |
+| 1 | Event arrives | Code | A 3-page fax. p1 is the order (patient, DOB 03/05/1982, MRI L-spine w/o contrast, Dx M54.50, Priority: Routine, Dr. Gabriel Reilly). p2 is the Aetna card (member ID AET938368902). p3 is a PT note: 8 weeks of PT, no improvement. `models.load_event()` validates it: known fields only, a timezone on `received_at`, a `source` of `fax` or `email`, at least one page. |
 | 2 | Prompt built | Code | `agent.prompt()` puts a header and each page in `<page n="N">` tags. The fixed instructions give the steps, the date rules, the summary layout and the three outcomes. |
 | 3 | Read and extract | Model | Pulls out name, DOB, exam, diagnosis, priority, payer, member ID and the PT evidence. The DOB is US format: 03/05/1982 is 5 March, so `1982-03-05`. |
-| 4 | Find the patient | Tool | `search_patients("Willard Erdman", "1982-03-05")` runs `Patient?name=Erdman&birthdate=1982-03-05` on Medplum and returns one patient, `021491e7-…`. The model checks the full name. |
+| 4 | Find the patient | Tool | `search_patients("Willard Erdman", "1982-03-05")` runs `Patient?name=Erdman&birthdate=1982-03-05` on Medplum and returns one patient, `021491e7-…`. The search matches on the last name and birth date only; the prompt doesn't ask the model to compare full names. |
 | 5 | Check coverage | Tool | `get_coverage("021491e7-…")` runs `Coverage?beneficiary=Patient/…&_include=Coverage:payor` and returns every plan with payer, member ID, start and end. The model finds Aetna active on the received date. |
 | 6 | Look up the payer rule | Tool | `payer_rule("Aetna", "MRI L-spine w/o contrast")` maps the wording to CPT 72148 and finds Aetna's rule in `rules.py`: prior auth required, with conservative therapy notes. |
 | 7 | Find the documents | Model | Finds the PT note on p3: "conservative therapy has not resolved symptoms". |
-| 8 | Decide | Model | Patient matched, coverage active, rule found, every document present, and nothing urgent or unclear, so `READY`. Here READY means "ready to submit prior auth", not "schedule now". Without p3 it would be `MISSING DOCUMENTS` (case 0835). |
+| 8 | Decide | Model | Patient matched, coverage active, rule found, every document present, and nothing urgent or unclear, so `READY`. For 0812, READY means "ready to submit prior auth", not "schedule now". Without the PT note it would be `MISSING DOCUMENTS`, as in case 0835 (another patient's Aetna lumbar MRI, sent with no PT notes). |
 | 9 | Write the summary | Model, then code | The model writes the Markdown below. `outcome_of()` reads the outcome from the title, and the CLI saves it as `fax-2026-12-21-0812.md` next to the event. |
 
 The summary looks like this (the wording changes from run to run):
@@ -43,8 +43,10 @@ The summary looks like this (the wording changes from run to run):
 ```markdown
 # Referral: Willard Erdman, MRI lumbar spine without contrast — READY: submit prior auth to Aetna
 
+**Next action:** Submit prior auth to Aetna for CPT 72148, with the PT note on p3.
+
 ## Patient
-Matched Willard Erdman, DOB 1982-03-05, Medplum Patient/021491e7-910a-4086-b8d8-a225ef1fd9a5.
+Matched Willard Erdman, DOB 1982-03-05, Medplum `Patient/021491e7-910a-4086-b8d8-a225ef1fd9a5`.
 - Name — p1: "Patient: Willard Erdman"
 - DOB — p1: "DOB: 03/05/1982"
 - Member ID — p2: "AET938368902"
@@ -52,6 +54,7 @@ Matched Willard Erdman, DOB 1982-03-05, Medplum Patient/021491e7-910a-4086-b8d8-
 ## Order
 - Procedure: CPT 72148, MRI lumbar spine without contrast — p1: "MRI L-spine w/o contrast"
 - Diagnosis — p1: "M54.50 low back pain x 3 months, radiating to left leg"
+- Ordering provider: Dr. Gabriel Reilly, NPI 9999984591 — p1
 
 ## Coverage
 Aetna, active on 2026-12-21.
@@ -63,8 +66,8 @@ Required by Aetna for 72148.
 
 `test_happy_path_steps` checks this flow step by step, three times (`tests/test_e2e.py`):
 steps 4 to 6 through recorded tool calls, step 7 through the p3 citation, and step 9 by checking that every quote is
-on the page it cites. It does not check the diagnosis, the NPI, the priority, that the member ID matches the card, or
-the number of tool calls.
+on the page it cites. Quotes are only checked where the summary has them: nothing requires a diagnosis or member ID line. It does not check
+the NPI, the priority, that the card's member ID matches the one in Medplum, or the number of tool calls.
 
 ## Setup
 
