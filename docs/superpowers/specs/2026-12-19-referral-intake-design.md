@@ -1,6 +1,6 @@
 # Referral intake agent: design
 
-Status: draft for approval, revised 2026-12-20. Replaces the tenant-resolution prototype in `agents/intake/`.
+Status: draft for approval, revised 2026-12-20 (Medplum as the EHR). Replaces the tenant-resolution prototype in `agents/intake/`.
 Earlier thinking: the Google Doc "Healthcare Intake Agent — Design Doc" (Dec 2026). Where they differ, this page wins.
 
 ## Intent
@@ -32,6 +32,31 @@ chat ─► read-only tools (find a job, show its summary, list held jobs, find 
   second Pydantic AI agent answers only from the tables, citing the job and the page quote it read.
 
 Neither is in iteration 1. Iteration 1 builds the core they share, with JSON events as the stand-in input.
+
+## Where the data lives (user, 2026-12-20)
+
+```
+                 ┌──────────────────────────────┐
+  FHIR R4 REST   │ Medplum (hosted, free tier)  │  the clinic's EHR, played by Medplum:
+ ◄──────────────►│ Patient, Coverage,           │  patients, insurance, practitioners,
+ (read in iter 1)│ Practitioner, Organization   │  loaded from Synthea FHIR bundles
+                 └──────────────────────────────┘
+ workflow ───────►┌──────────────────────────────┐
+  (psycopg)      │ Supabase, healthcare_intake  │  our system: jobs, job_steps,
+                 │ jobs, job_steps, payer_rules │  payer rules
+                 └──────────────────────────────┘
+```
+
+- **Medplum is the clinic's EHR.** It holds what an EHR holds (patients, their coverage, practitioners and payer
+  organizations) and the agent reaches it only through FHIR R4, the standard Epic and Athena expose. For the pilot,
+  Medplum is swapped for the clinic's own FHIR endpoint; the agent's code does not change shape.
+- **Supabase holds our system:** the jobs that track each Temporal process, every step's output, and the payer rules
+  (our business knowledge, not the EHR's).
+- Access to Medplum: plain FHIR REST (`https://api.medplum.com/fhir/R4`) with `httpx` and OAuth2 client credentials
+  from a Medplum ClientApplication (`MEDPLUM_CLIENT_ID`, `MEDPLUM_CLIENT_SECRET` in the main checkout's `.env`).
+  Medplum has no Python SDK; a small client module wraps token refresh and the few searches the steps need.
+- **Iteration 1 only reads from Medplum.** Writing results back (a ServiceRequest for the referral, a Task for
+  review) is a later iteration.
 
 ## Iteration 1: the simplest flow that works
 
@@ -78,12 +103,14 @@ output. An email is the same event with `source: "email"`.
    (conservative therapy notes). Each field carries `page` and `quote`, or `illegible`. The prompt says to mark a
    field `illegible` rather than guess. It runs as a plain Temporal activity that loads the pages by `job_id` and
    writes its result to `job_steps`, so Temporal only ever sees ids.
-2. **Match (code).** Exact DOB plus a close name match (normalised, Jaro-Winkler above a threshold) among
-   `patients`. Exactly one hit is `matched`; none or several is `needs_review`.
-3. **Coverage (code).** The matched patient's plan active on the received date, from `coverage`.
-4. **Rules (code).** A small alias table maps the procedure as written to a CPT code ("MRI L-spine w/o contrast" →
-   72148). `payer_rules (payer_id, cpt_code, requires_prior_auth, required_documents[])` says whether prior auth is
-   needed and which documents it needs.
+2. **Match (code).** A FHIR search in Medplum for patients with the referral's DOB (`Patient?birthdate=…`), then a
+   close name match on the results (normalised, Jaro-Winkler above a threshold). Exactly one hit is `matched`; none
+   or several is `needs_review`.
+3. **Coverage (code).** A FHIR search for the matched patient's coverage (`Coverage?beneficiary=Patient/…`); the one
+   whose period contains the received date, with its payer organization.
+4. **Rules (code).** A small alias table in code maps the procedure as written to a CPT code ("MRI L-spine w/o
+   contrast" → 72148). `payer_rules (payer_name, cpt_code, requires_prior_auth, required_documents[])` in Supabase
+   says whether prior auth is needed and which documents it needs; the payer is the coverage's payer organization.
 5. **Decide (code).** First match wins:
 
    | Rule | Decision |
@@ -109,7 +136,7 @@ output. An email is the same event with `source: "email"`.
 | Decision | `ready` |
 
 ## Patient
-Matched **Maria Garcia**, DOB 1961-04-07, chart `bd1d…`.
+Matched **Maria Garcia**, DOB 1961-04-07, Medplum `Patient/bd1d…`.
 - Name — p1: "Patient: Maria Garcia"
 - DOB — p1: "DOB: 04/07/1961"
 - Member ID — p5: "Member ID: AET-55102"
@@ -130,7 +157,8 @@ Required by Aetna for 72148.
 ### The job (Temporal + Supabase)
 
 Schema **`healthcare_intake`** in the shared Supabase project, created by `init_db` the way `agents/tutor/db.py`
-creates `tutor`. Tests run against a local Postgres.
+creates `tutor`. It holds `jobs`, `job_steps` and `payer_rules`; no patient data is copied into it, only what a step
+recorded about the job (a step's output names the Medplum ids it used). Tests run against a local Postgres.
 
 ```
 healthcare_intake.jobs
@@ -159,9 +187,17 @@ healthcare_intake.job_steps
 
 ### Data
 
-A seed script loads the Synthea sample CSVs (`~/Documents/temp/synthea_sample_data_csv_latest`: 118 patients, 10
-payers, providers, coverage history) into `patients`, `payers`, `coverage` and `providers`, with the digits stripped
-from names. `payer_rules` and the procedure alias table are hand-written: about 5 imaging CPT codes for 3 payers.
+- **EHR data in Medplum.** Synthea's FHIR R4 output for the same sample (the `synthea_sample_data_fhir_latest`
+  download, or a Synthea run with a fixed seed), loaded into a Medplum project by a load script that posts each
+  patient bundle as a FHIR transaction. The script strips Synthea's digits from names before upload and is safe to
+  run twice (it checks for an existing patient by Synthea id first).
+- **Check at load time:** Synthea's FHIR export may carry insurance inside its claims rather than as `Coverage`
+  resources. If the bundles have no `Coverage`, the load script creates one per payer period (from the claims, or
+  from the sample CSV's `payer_transitions.csv`), with the member ID and the payer `Organization`.
+- **Ours, in Supabase:** `payer_rules`, hand-written: about 5 imaging CPT codes for 3 payers that have patients
+  covered on the demo dates (Aetna, UnitedHealthcare, Medicare). The procedure alias table lives in code.
+- **Tests never call Medplum.** Unit and workflow tests use a fake FHIR client returning recorded search results; one
+  `services` test checks the real searches against the Medplum project.
 
 ### How we know it works
 
@@ -179,14 +215,16 @@ The tenant-resolution agent, its Celery and Redis pipeline, its evals and its we
 
 ### Left to the builder
 
-Module layout, exact fields, the name-match threshold, the Markdown template, which model runs extraction.
+Module layout, exact fields, the name-match threshold, the Markdown template, which model runs extraction, the
+Medplum project name, and how the FHIR client caches its token.
 
 ## Later iterations: PDFs, viewer and chat, then one group of failure modes at a time
 
 PDFs, then the viewer, then chat (user, 2026-12-20). After that, each iteration starts by adding the failing cases to the eval, shows
 the failure, then fixes it. Order is a proposal.
 
-1. **PDFs in.** A `pdf_to_event()` front step: store the PDF in Supabase Storage keyed by its hash; text per page
+1. **PDFs in.** A `pdf_to_event()` front step: store the PDF where an EHR keeps documents, as a Medplum `Binary`
+   with a `DocumentReference`, keyed by its hash; text per page
    from the PDF's text layer (`pypdf`), or, for scanned pages and faxes, page image (PyMuPDF) through Tesseract OCR;
    build the same JSON event with a link to the stored file and submit it. Nothing after submit changes. OCR text,
    not the model, is what quotes are checked against. Test data: the generated referrals drawn as PDFs, some degraded
@@ -194,7 +232,8 @@ the failure, then fixes it. Order is a proposal.
 2. **See it: read-only viewer.** Job list, the pages with cited quotes highlighted, the summary, the step timeline.
    Vite and React in `web/intake/` over read-only FastAPI endpoints, like `web/tutor/`.
 3. **Chat (read-only).** The second input. A Pydantic AI agent with a few read-only tools over `healthcare_intake`
-   (find jobs by patient or status, get a job's summary and steps, list held jobs, look up a patient). Every claim in
+   (find jobs by patient or status, get a job's summary and steps, list held jobs) plus one FHIR read tool for
+   Medplum (look up a patient and their coverage). Every claim in
    an answer cites a job, and a page and quote where one exists; code rejects an answer that cites something no tool
    returned this turn. When the tables don't hold the answer, it says so. Page text read through a tool is data, never
    instructions. Actions (approve, request documents) wait for the long-waits iteration.
@@ -213,7 +252,10 @@ the failure, then fixes it. Order is a proposal.
    policies; steps that already succeeded aren't re-run or re-paid; guarded status transitions; reconciler on a
    Temporal Schedule; connection pool; no PHI in Temporal history or Logfire, with a test; crash drills (`kill -9`
    mid-step, terminated workflow, start failure); replay test.
-8. **Measure it properly.** Event generator with a manifest answer key and injected defects; generator wording kept
+8. **Write back to the EHR.** The referral as a FHIR `ServiceRequest` on the matched patient, linked to its
+   `DocumentReference`; a held referral as a `Task` for the coordinator, with the reason. Write-backs are
+   idempotent (a conditional create keyed by the job id), and the job records the Medplum ids it created.
+9. **Measure it properly.** Event generator with a manifest answer key and injected defects; generator wording kept
    apart from the alias tables, held-out templates; 20 to 30 hand-written referrals; tune and test splits;
    never-events graded against the manifest with N and the upper bound; cost-weighted error; risk-coverage curve;
    pass^3; buyer numbers (coordinator minutes, share cleared, time to next action).
@@ -226,8 +268,9 @@ the failure, then fixes it. Order is a proposal.
 - Hosted link: Temporal Cloud, hosted worker, Supabase Auth, Amplify, a daily cost cap.
 - A larger Synthea population.
 - A second workflow on the same engine: denial and underpayment recovery.
-- Before a shadow pilot: BAAs with every vendor that touches PHI, a separate Supabase project, a column for the
-  coordinator's actual decision.
+- Before a shadow pilot: swap Medplum for the clinic's FHIR API (Epic or Athena, with SMART Backend Services auth);
+  BAAs with every vendor that touches PHI (Medplum's free tier is for prototyping; a BAA needs a paid tier or
+  self-hosting); a separate Supabase project; a column for the coordinator's actual decision.
 
 ## Approaches considered
 
@@ -236,6 +279,14 @@ the failure, then fixes it. Order is a proposal.
 | A | **Model reads, code decides.** The model extracts fields with citations; code matches, checks coverage and rules, and decides. | More hand-written code; every safety claim can be made provable step by step | **Yes** (user, 2026-12-19) |
 | B | One agent with tools does everything | Faster to build; weak answer to "how do you know it never picks the wrong patient?" | No |
 | C | Infrastructure first | The healthcare correctness stays thin | No |
+
+**Data layer** (user, 2026-12-20):
+
+| | Approach | Trade-off | Chosen |
+|---|---|---|---|
+| A | **Medplum plays the EHR; jobs in Supabase** | Two stores and a network call per lookup; each holds what it is for, and the pilot swaps one FHIR server for another | **Yes** |
+| B | Medplum for everything, each job a FHIR `Task` | One store; drops the Supabase jobs table, step outputs squeezed into FHIR extensions | No |
+| C | Synthea data in Supabase tables, no Medplum | Simplest to run; loses the "speaks FHIR, plugs into an EHR" story | No (the earlier plan) |
 
 ## Decisions taken in conversation
 
@@ -246,11 +297,12 @@ the failure, then fixes it. Order is a proposal.
 | Core approach | A | User |
 | Market | US clinics | User |
 | Workflow engine | Temporal | User, 2026-12-20 |
-| Data store | Supabase, schema `healthcare_intake` | User, 2026-12-20 |
+| Data store | EHR data in Medplum (hosted free tier, FHIR R4); jobs, step outputs and payer rules in Supabase, schema `healthcare_intake` | User, 2026-12-20 |
 | Jobs table | Tracks each Temporal process; statuses pending, in_progress, completed, failed, cancelled; every step's output recorded; the final Markdown kept | User, 2026-12-20 |
-| Seed data | Synthea sample CSVs | User, 2026-12-20 |
+| Seed data | Synthea FHIR bundles loaded into Medplum (replaces loading the CSVs into Supabase) | User, 2026-12-20 |
 | Build order | Iteration 1 as simple as possible; then PDFs, viewer, chat; failure modes after | User, 2026-12-20 |
 | Inputs | Two: PDF (referrals in) and chat (information out); not in iteration 1 | User, 2026-12-20 |
 | Specialty | Outpatient imaging (MRI, CT) | Proposed, not objected to |
 | Markdown rendered by code, not the model | | Design call |
+| Iteration 1 reads from Medplum only; write-back is a later iteration | | Design call, to keep iteration 1 minimal |
 | Viewer moved from iteration 1 to the first later iteration | | Design call, to keep iteration 1 minimal |
