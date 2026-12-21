@@ -1,0 +1,79 @@
+"""Payer prior-auth rules: which procedures need prior auth, and with which documents."""
+
+import re
+
+CPT_DESCRIPTIONS = {
+    '72148': 'MRI lumbar spine without contrast',
+    '70551': 'MRI brain without contrast',
+    '73721': 'MRI knee without contrast',
+    '71250': 'CT chest without contrast',
+    '74176': 'CT abdomen and pelvis without contrast',
+}
+
+PROCEDURE_ALIASES = {
+    'mri lumbar spine without contrast': '72148',
+    'mri l-spine w/o contrast': '72148',
+    'mri l-spine': '72148',
+    'lumbar mri': '72148',
+    'mri brain without contrast': '70551',
+    'mri brain w/o contrast': '70551',
+    'brain mri': '70551',
+    'mri knee without contrast': '73721',
+    'mri knee w/o contrast': '73721',
+    'knee mri': '73721',
+    'ct chest without contrast': '71250',
+    'ct chest w/o contrast': '71250',
+    'chest ct': '71250',
+    'ct abdomen and pelvis without contrast': '74176',
+    'ct abdomen/pelvis w/o contrast': '74176',
+    'ct a/p w/o contrast': '74176',
+    'ct abd/pelvis': '74176',
+}
+
+CONSERVATIVE_THERAPY = ('conservative therapy notes',)
+_COMMERCIAL = {
+    '72148': (True, CONSERVATIVE_THERAPY),
+    '73721': (True, CONSERVATIVE_THERAPY),
+    '70551': (True, ()),
+    '71250': (False, ()),
+    '74176': (False, ()),
+}
+PAYER_RULES: dict[tuple[str, str], tuple[bool, tuple[str, ...]]] = {
+    **{('aetna', cpt): rule for cpt, rule in _COMMERCIAL.items()},
+    **{('unitedhealthcare', cpt): rule for cpt, rule in _COMMERCIAL.items()},
+    **{('medicare', cpt): (False, ()) for cpt in CPT_DESCRIPTIONS},
+}
+
+# Substring in the normalised payer name -> payer key. 'medicare' does not match 'medicaid'.
+PAYER_NAMES = {
+    'aetna': 'aetna',
+    'unitedhealthcare': 'unitedhealthcare',
+    'united healthcare': 'unitedhealthcare',
+    'uhc': 'unitedhealthcare',
+    'medicare': 'medicare',
+}
+
+
+def _normalise(text: str) -> str:
+    return re.sub(r'\s+', ' ', text).strip().lower().rstrip('.,;:!? ')
+
+
+def _payer_key(payer: str) -> str | None:
+    return next((key for name, key in PAYER_NAMES.items() if name in payer), None)
+
+
+def payer_rule(payer: str, procedure: str) -> dict:
+    """Look up the prior-auth rule for a payer and a procedure (wording or CPT code)."""
+    payer_text = _normalise(payer)
+    procedure_text = _normalise(procedure)
+    cpt = procedure_text if procedure_text in CPT_DESCRIPTIONS else PROCEDURE_ALIASES.get(procedure_text)
+    payer_key = _payer_key(payer_text)
+    rule = PAYER_RULES.get((payer_key, cpt)) if payer_key and cpt else None
+    return {
+        'cpt': cpt,
+        'description': CPT_DESCRIPTIONS.get(cpt) if cpt else None,
+        'payer': payer_key or payer_text,
+        'rule_found': rule is not None,
+        'requires_prior_auth': rule[0] if rule else None,
+        'required_documents': list(rule[1]) if rule else [],
+    }

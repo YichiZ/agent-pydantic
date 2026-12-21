@@ -1,0 +1,55 @@
+from agents.intake.rules import CPT_DESCRIPTIONS, PAYER_RULES, PROCEDURE_ALIASES, payer_rule
+
+
+def test_alias_maps_lumbar_mri():
+    rule = payer_rule('Aetna', 'MRI L-spine w/o contrast')
+    assert rule == {
+        'cpt': '72148', 'description': 'MRI lumbar spine without contrast', 'payer': 'aetna',
+        'rule_found': True, 'requires_prior_auth': True, 'required_documents': ['conservative therapy notes'],
+    }
+
+
+def test_cpt_code_accepted():
+    rule = payer_rule('UnitedHealthcare', ' 70551. ')
+    assert rule['cpt'] == '70551'
+    assert rule['requires_prior_auth'] is True
+    assert rule['required_documents'] == []
+    assert payer_rule('aetna', '71250')['requires_prior_auth'] is False
+
+
+def test_medicare_never_requires():
+    for cpt in CPT_DESCRIPTIONS:
+        rule = payer_rule('Medicare Part B', cpt)
+        assert rule['payer'] == 'medicare'
+        assert rule['rule_found'] is True
+        assert rule['requires_prior_auth'] is False
+
+
+def test_unknown_procedure():
+    rule = payer_rule('Aetna', 'PET scan')
+    assert rule['cpt'] is None
+    assert rule['description'] is None
+    assert rule['rule_found'] is False
+    assert rule['requires_prior_auth'] is None
+    assert rule['required_documents'] == []
+
+
+def test_unknown_payer():
+    rule = payer_rule('Humana', 'lumbar MRI')
+    assert rule['cpt'] == '72148'
+    assert rule['rule_found'] is False
+    assert rule['requires_prior_auth'] is None
+
+
+def test_payer_name_variant():
+    assert payer_rule('Aetna Choice POS II', '72148')['payer'] == 'aetna'
+    assert payer_rule('United  Healthcare Choice Plus.', '73721')['payer'] == 'unitedhealthcare'
+    assert payer_rule('UHC', '73721')['rule_found'] is True
+    assert payer_rule('Texas Medicaid', '72148')['rule_found'] is False
+
+
+def test_table_covers_every_code():
+    for cpt in CPT_DESCRIPTIONS:
+        assert sum(1 for code in PROCEDURE_ALIASES.values() if code == cpt) >= 3
+        for payer in ('aetna', 'unitedhealthcare', 'medicare'):
+            assert (payer, cpt) in PAYER_RULES
