@@ -10,9 +10,9 @@ from typing import Literal
 import pytest
 from pydantic import BaseModel, ConfigDict
 
-from agents.intake.evals import run
-from agents.intake.evals.realistic import make_seed
-from agents.intake.evals.run import EvalCase, load_cases
+from agents.archive.intake_v0.evals import run
+from agents.archive.intake_v0.evals.realistic import make_seed
+from agents.archive.intake_v0.evals.run import EvalCase, load_cases
 
 PATHS = run.split_paths('realistic')
 SEED = json.loads(PATHS.seed.read_text())

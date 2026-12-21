@@ -1,10 +1,10 @@
 """Run the intake agent on every case in `cases.json`, score each answer, and compare with `baseline.json`.
 
-    uv run --env-file <main checkout>/.env python -m agents.intake.evals              # 15 cases, one trial
-    uv run --env-file <main checkout>/.env python -m agents.intake.evals --trials 3   # pass^3
-    uv run --env-file <main checkout>/.env python -m agents.intake.evals --case call_b02 msg_b03
-    uv run --env-file <main checkout>/.env python -m agents.intake.evals --save       # make this run baseline.json
-    uv run --env-file <main checkout>/.env python -m agents.intake.evals --split realistic  # 600-client seed
+    uv run --env-file <main checkout>/.env python -m agents.archive.intake_v0.evals              # 15 cases, one trial
+    uv run --env-file <main checkout>/.env python -m agents.archive.intake_v0.evals --trials 3   # pass^3
+    uv run --env-file <main checkout>/.env python -m agents.archive.intake_v0.evals --case call_b02 msg_b03
+    uv run --env-file <main checkout>/.env python -m agents.archive.intake_v0.evals --save       # make this run baseline.json
+    uv run --env-file <main checkout>/.env python -m agents.archive.intake_v0.evals --split realistic  # 600-client seed
 
 Calls the real model (costs money). Uses the Postgres database `intake_eval` on DATABASE_URL's server, created and
 seeded at start and dropped at the end. Exits 1 if any trial named the wrong tenant, 2 if the case file is bad.
@@ -27,8 +27,8 @@ from psycopg.conninfo import make_conninfo
 from pydantic import BaseModel, ConfigDict, TypeAdapter, ValidationError
 from pydantic_evals import Case, Dataset
 
-from agents.intake import db
-from agents.intake.agent import Deps, agent, prompt
+from agents.archive.intake_v0 import db
+from agents.archive.intake_v0.agent import Deps, agent, prompt
 
 HERE = Path(__file__).resolve().parent
 CASES_PATH = HERE / 'cases.json'
@@ -56,7 +56,7 @@ class EvalCase(BaseModel):
 
     id: str
     source: Literal['phone', 'gmail']
-    path: str  # the raw event, relative to agents/intake/fixtures
+    path: str  # the raw event, relative to agents/archive/intake_v0/fixtures
     tenant_id: str | None  # None: the event belongs to no tenant
     client_id: str | None
     category: Category
@@ -289,7 +289,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 
 def parse_args(argv: Sequence[str] | None, case_ids: Sequence[str]) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(prog='python -m agents.intake.evals', description=__doc__.splitlines()[0])
+    parser = argparse.ArgumentParser(prog='python -m agents.archive.intake_v0.evals', description=__doc__.splitlines()[0])
     parser.add_argument('--split', choices=SPLITS, default='default', help='which cases and seed; default default')
     parser.add_argument('--trials', type=positive_int, default=1, help='trials per case (k in pass^k); default 1')
     parser.add_argument('--case', nargs='+', choices=case_ids, metavar='ID', help='these cases only')

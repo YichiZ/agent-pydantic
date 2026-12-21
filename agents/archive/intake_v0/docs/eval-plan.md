@@ -1,7 +1,7 @@
 # Intake agent: eval plan
 
 Measures how well the agent resolves an event to its tenant and client, and what each event costs in time and
-money. Status: built (`agents/intake/evals/`); not yet run live, so there is no baseline yet.
+money. Status: built (`agents/archive/intake_v0/evals/`); not yet run live, so there is no baseline yet.
 
 Differences from the plan: a trial where the agent raises is a fifth outcome, `error`, counted in accuracy's
 denominator; a bad case file exits 2.
@@ -25,7 +25,7 @@ category, and mean seconds and mean cost per event. Any **wrong tenant** makes t
 
 ## Dataset
 
-`agents/intake/evals/cases.json`, one entry per case: `source`, raw fixture path, expected `tenant_id` and
+`agents/archive/intake_v0/evals/cases.json`, one entry per case: `source`, raw fixture path, expected `tenant_id` and
 `client_id`, and a `category`:
 
 - `known_contact`: phone or email on file
@@ -42,7 +42,7 @@ README's Evals section has the categories, limits and baseline.
 
 ## Runner
 
-`uv run --env-file <main checkout>/.env python -m agents.intake.evals [--trials k] [--case ID...] [--save]`
+`uv run --env-file <main checkout>/.env python -m agents.archive.intake_v0.evals [--trials k] [--case ID...] [--save]`
 
 - `pydantic_evals` `Dataset`, one `Case` per event, `repeat=k`, `max_concurrency` 4. Same shape as
   `agents/archive/collections/evals/`.
@@ -57,7 +57,7 @@ README's Evals section has the categories, limits and baseline.
 
 ## Results
 
-- `agents/intake/evals/baseline.json`, committed: model, k, accuracy, outcome counts, by category, mean
+- `agents/archive/intake_v0/evals/baseline.json`, committed: model, k, accuracy, outcome counts, by category, mean
   seconds, mean cost. `--save` writes it; later runs print the change from it.
 - A short "Evals" table in the intake README with the latest baseline.
 

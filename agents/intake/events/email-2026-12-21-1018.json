@@ -1,0 +1,20 @@
+{
+  "event_id": "email-2026-12-21-1018",
+  "source": "email",
+  "received_at": "2026-12-21T10:18:00-05:00",
+  "sender": {
+    "fax": null,
+    "email": "referrals@harbor-ortho.example"
+  },
+  "recipient": "Northside Imaging",
+  "pages": [
+    {
+      "page": 1,
+      "text": "Harbor Orthopedic Associates\n90 Wharf Rd, Salem MA\n\nDecember 18, 2026\n\nTo: Northside Imaging, Scheduling\nRe: Imaging referral for Rosalind Petrakis (DOB 03/14/1982)\n\nDear colleagues,\n\nPlease schedule Ms. Petrakis for a CT of the chest without contrast. Diagnosis: R91.8 abnormal chest x-ray findings.\nUrgency: routine.\nInsurance: Aetna, member ID AET550193827. A copy of the card is attached.\n\nOrdering physician: Jules Emard, MD (NPI 9999990390)\n\nThank you,\nJules Emard, MD"
+    },
+    {
+      "page": 2,
+      "text": "INSURANCE CARD (front, copy)\nAetna\nMember: ROSALIND PETRAKIS\nMember ID: AET550193827\nGroup: 0882145\n"
+    }
+  ]
+}

@@ -6,8 +6,8 @@ at realistic scale and realistic wording, so a score has headroom and a clue has
 have for real. The first baseline below shows it still has no headroom for Sonnet 5.5.
 
 ```bash
-uv run --env-file <main checkout>/.env python -m agents.intake.evals --split realistic   # calls the model: costs money
-uv run pytest agents/intake/tests/test_realistic.py                                     # offline label checks
+uv run --env-file <main checkout>/.env python -m agents.archive.intake_v0.evals --split realistic   # calls the model: costs money
+uv run pytest agents/archive/intake_v0/tests/test_realistic.py                                     # offline label checks
 ```
 
 `--split realistic` uses this folder's `cases.json` and `baseline.json` and seeds `intake_eval` from
@@ -85,7 +85,7 @@ The call style is from CallCenterEN (AIxBlock,
 [paper](https://arxiv.org/abs/2507.02958)), file `auto_insurance_customer_service_inbound.zip` (3,500 PII-redacted
 transcripts), licensed CC BY-NC 4.0. The calls here are new text written in that style, not excerpts. Under that
 license the split is for non-commercial use. The download lives only in the main checkout under
-`agents/intake/evals/.datasets/`, which git ignores. Mails use no dataset.
+`agents/archive/intake_v0/evals/.datasets/`, which git ignores. Mails use no dataset.
 
 Most CallCenterEN auto-insurance calls are lead-generation quote calls rather than service calls to an existing
 carrier. That is why the split has quote calls from people who are not clients yet, and why most of its service

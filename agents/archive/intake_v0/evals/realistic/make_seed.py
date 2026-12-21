@@ -1,6 +1,6 @@
 """Write `fixtures/realistic/seed.json`: the 3 tenants of fixtures/seed.json with 200 clients each, plus planted traps.
 
-    uv run python -m agents.intake.evals.realistic.make_seed
+    uv run python -m agents.archive.intake_v0.evals.realistic.make_seed
 
 Deterministic: the same output, byte for byte, on every run. The traps are the explicit lists below; the rest is
 random filler that never repeats a full name, phone or email.

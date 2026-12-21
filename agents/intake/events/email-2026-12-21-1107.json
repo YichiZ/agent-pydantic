@@ -1,0 +1,20 @@
+{
+  "event_id": "email-2026-12-21-1107",
+  "source": "email",
+  "received_at": "2026-12-21T11:07:00-05:00",
+  "sender": {
+    "fax": null,
+    "email": "referrals@harbor-ortho.example"
+  },
+  "recipient": "Northside Imaging",
+  "pages": [
+    {
+      "page": 1,
+      "text": "Harbor Orthopedic Associates\n90 Wharf Rd, Salem MA\n\nDecember 18, 2026\n\nTo: Northside Imaging, Scheduling\nRe: Imaging referral for Will Gulgowski (DOB 04/17/1945)\n\nDear colleagues,\n\nPlease schedule Mr. Gulgowski for a PET scan (skull base to mid-thigh). Diagnosis: C34.90 lung cancer, staging.\nUrgency: routine.\nInsurance: Medicare, member ID MED289306353. A copy of the card is attached.\n\nOrdering physician: Jules Emard, MD (NPI 9999990390)\n\nThank you,\nJules Emard, MD"
+    },
+    {
+      "page": 2,
+      "text": "INSURANCE CARD (front, copy)\nMedicare\nMember: WILL S GULGOWSKI\nMember ID: MED289306353\nGroup: Part B\n"
+    }
+  ]
+}

@@ -18,9 +18,9 @@ import logfire
 from celery import Task
 from celery.signals import task_postrun, task_prerun, worker_process_init
 
-from agents.intake import db
-from agents.intake.agent import Deps, resolve
-from agents.intake.celery_app import app
+from agents.archive.intake_v0 import db
+from agents.archive.intake_v0.agent import Deps, resolve
+from agents.archive.intake_v0.celery_app import app
 
 log = logging.getLogger(__name__)
 
@@ -63,7 +63,7 @@ def store_and_enqueue(conn: Any, source: str, source_id: str, body: bytes) -> in
 
 
 def is_ours(task: Task) -> bool:
-    return task.name.startswith('agents.intake.')
+    return task.name.startswith('agents.archive.intake_v0.')
 
 
 @task_prerun.connect
