@@ -17,6 +17,22 @@ later a **shadow-mode pilot** with a real clinic. **The model reads; code decide
 is the happy path end to end. Each later iteration takes on one group of failure modes, so every step of the story
 ("here is what broke, here is how I fixed it, here is the number that proves it") is real.
 
+## Two inputs, one core (user, 2026-12-20)
+
+The finished system has two inputs, both on top of the same core:
+
+```
+PDF  ─► pdf_to_event() ─► event JSON ─► workflow ─► jobs, job_steps, output_md
+                                                         ▲
+chat ─► read-only tools (find a job, show its summary, list held jobs, find a patient)
+```
+
+- **PDF** brings referrals in: a fax or emailed PDF becomes the same JSON event the core takes.
+- **Chat** gets information out: a coordinator asks ("Why is the Garcia referral held?", "What needs me today?") and a
+  second Pydantic AI agent answers only from the tables, citing the job and the page quote it read.
+
+Neither is in iteration 1. Iteration 1 builds the core they share, with JSON events as the stand-in input.
+
 ## Iteration 1: the simplest flow that works
 
 ```
@@ -165,9 +181,9 @@ The tenant-resolution agent, its Celery and Redis pipeline, its evals and its we
 
 Module layout, exact fields, the name-match threshold, the Markdown template, which model runs extraction.
 
-## Later iterations: PDFs, then one group of failure modes at a time
+## Later iterations: PDFs, viewer and chat, then one group of failure modes at a time
 
-PDFs come first (user, 2026-12-20). After that, each iteration starts by adding the failing cases to the eval, shows
+PDFs, then the viewer, then chat (user, 2026-12-20). After that, each iteration starts by adding the failing cases to the eval, shows
 the failure, then fixes it. Order is a proposal.
 
 1. **PDFs in.** A `pdf_to_event()` front step: store the PDF in Supabase Storage keyed by its hash; text per page
@@ -177,22 +193,27 @@ the failure, then fixes it. Order is a proposal.
    with fax noise (Augraphy). New dependencies: PyMuPDF, `pytesseract`.
 2. **See it: read-only viewer.** Job list, the pages with cited quotes highlighted, the summary, the step timeline.
    Vite and React in `web/intake/` over read-only FastAPI endpoints, like `web/tutor/`.
-3. **Trust what was read.** Quote must be on its page; value parsed from the quote by code; quote label must fit the
+3. **Chat (read-only).** The second input. A Pydantic AI agent with a few read-only tools over `healthcare_intake`
+   (find jobs by patient or status, get a job's summary and steps, list held jobs, look up a patient). Every claim in
+   an answer cites a job, and a page and quote where one exists; code rejects an answer that cites something no tool
+   returned this turn. When the tables don't hold the answer, it says so. Page text read through a tool is data, never
+   instructions. Actions (approve, request documents) wait for the long-waits iteration.
+4. **Trust what was read.** Quote must be on its page; value parsed from the quote by code; quote label must fit the
    field; patient fields from one patient block (subscriber and family members are traps); code scans for urgent
    terms so injected text can't downgrade urgency; CPT and ICD-10 only from tables or as written, with contrast and
    laterality checked; NPI check digit; ICD-10 and a signed, dated order required for `ready`.
-4. **Never the wrong patient.** Scored record linkage (Fellegi-Sunter, consider Splink); look-alike patients in the
+5. **Never the wrong patient.** Scored record linkage (Fellegi-Sunter, consider Splink); look-alike patients in the
    seed; transposed and swapped DOBs never auto-match; never match on member ID alone (dependents share it); clean
    new patients become "register new patient", near misses go to review; versioned thresholds.
-5. **Real payer rules.** Line of business and benefit manager (eviCore, Carelon) in the rules; rules versioned by
+6. **Real payer rules.** Line of business and benefit manager (eviCore, Carelon) in the rules; rules versioned by
    date with a January change; who owns the prior auth (on file, office getting it, we submit) as a `next_action`;
    red flags go to review; secondary insurance, workers' comp, auto and self-pay held; more than one referral in an
    event held; deceased patients held.
-6. **Durable under failure.** Same event twice returns the same job (event hash for changed duplicates); safe start
+7. **Durable under failure.** Same event twice returns the same job (event hash for changed duplicates); safe start
    policies; steps that already succeeded aren't re-run or re-paid; guarded status transitions; reconciler on a
    Temporal Schedule; connection pool; no PHI in Temporal history or Logfire, with a test; crash drills (`kill -9`
    mid-step, terminated workflow, start failure); replay test.
-7. **Measure it properly.** Event generator with a manifest answer key and injected defects; generator wording kept
+8. **Measure it properly.** Event generator with a manifest answer key and injected defects; generator wording kept
    apart from the alias tables, held-out templates; 20 to 30 hand-written referrals; tune and test splits;
    never-events graded against the manifest with N and the upper bound; cost-weighted error; risk-coverage curve;
    pass^3; buyer numbers (coordinator minutes, share cleared, time to next action).
@@ -201,7 +222,7 @@ the failure, then fixes it. Order is a proposal.
 
 - Fax webhook and email poll feeding `pdf_to_event()`.
 - Long waits: coordinator decisions and missing documents as Temporal updates, with a `waiting` status.
-- Actions in the viewer; grounded chat over the jobs.
+- Actions in the viewer and in chat, once jobs can wait for a person.
 - Hosted link: Temporal Cloud, hosted worker, Supabase Auth, Amplify, a daily cost cap.
 - A larger Synthea population.
 - A second workflow on the same engine: denial and underpayment recovery.
@@ -228,7 +249,8 @@ the failure, then fixes it. Order is a proposal.
 | Data store | Supabase, schema `healthcare_intake` | User, 2026-12-20 |
 | Jobs table | Tracks each Temporal process; statuses pending, in_progress, completed, failed, cancelled; every step's output recorded; the final Markdown kept | User, 2026-12-20 |
 | Seed data | Synthea sample CSVs | User, 2026-12-20 |
-| Build order | Iteration 1 as simple as possible; PDFs next; failure modes in later iterations | User, 2026-12-20 |
+| Build order | Iteration 1 as simple as possible; then PDFs, viewer, chat; failure modes after | User, 2026-12-20 |
+| Inputs | Two: PDF (referrals in) and chat (information out); not in iteration 1 | User, 2026-12-20 |
 | Specialty | Outpatient imaging (MRI, CT) | Proposed, not objected to |
 | Markdown rendered by code, not the model | | Design call |
 | Viewer moved from iteration 1 to the first later iteration | | Design call, to keep iteration 1 minimal |
