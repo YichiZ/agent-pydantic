@@ -10,8 +10,8 @@ scan, why, and who sent them. A coordinator reads each one, finds the patient, c
 whether the payer needs prior authorization and whether the clinical notes for it are attached, and only then can the
 patient be scheduled. Referrals that sit in that queue leak: the patient books somewhere else.
 
-The goal is a flagship project for **interview demos** (AI engineering roles at mostly US-market companies), and
-later a **shadow-mode pilot** with a real clinic. Where it ends up: **the model reads; code decides.**
+The goal is a working intake system for US clinics, run first on synthetic data and then as a **shadow-mode pilot**
+with a real clinic. Where it ends up: **the model reads; code decides.**
 
 **How we get there (user, 2026-12-20): start as simple as possible and harden one iteration at a time.** Iteration 1
 is a plain agent with tools, the baseline. Each later iteration takes on one group of failure modes, so every step of the story
@@ -264,13 +264,13 @@ proposal; the live run of iteration 1 may change it.
 |---|---|---|---|
 | A | **Medplum plays the EHR; jobs in Supabase** | Two stores and a network call per lookup; each holds what it is for, and the pilot swaps one FHIR server for another | **Yes** |
 | B | Medplum for everything, each job a FHIR `Task` | One store; drops the Supabase jobs table, step outputs squeezed into FHIR extensions | No |
-| C | Synthea data in Supabase tables, no Medplum | Simplest to run; loses the "speaks FHIR, plugs into an EHR" story | No (the earlier plan) |
+| C | Synthea data in Supabase tables, no Medplum | Simplest to run; loses the FHIR interface a real EHR would need | No (the earlier plan) |
 
 ## Decisions taken in conversation
 
 | Decision | Choice | By |
 |---|---|---|
-| First audience | Interview demos; clinic shadow pilot next | User |
+| Path | Synthetic data first; clinic shadow pilot next | User |
 | Input | Fax and email, arriving as a JSON event | User |
 | Core approach | A | User |
 | Market | US clinics | User |
