@@ -15,3 +15,8 @@ verify_jwt = false
 
 [functions.tutor-index]
 verify_jwt = true
+
+# Generic OTLP/HTTP relay to Logfire for sandboxes that can't reach it. Callers send their own Logfire write token,
+# not a Supabase JWT; the function forwards only tokens whose SHA-256 is in OTEL_RELAY_ALLOWED_SHA256.
+[functions.otel-relay]
+verify_jwt = false
