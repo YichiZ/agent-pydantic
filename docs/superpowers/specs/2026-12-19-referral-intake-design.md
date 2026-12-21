@@ -136,8 +136,17 @@ Required by Aetna for 72148.
 ### Running it
 
 `python -m agents.intake run <event.json | folder>`: runs each event, prints the summary, saves it as
-`<event>.md` next to the event, and prints one line per event with the outcome, seconds and cost. Logfire traces
-show each tool call.
+`<event>.md` next to the event, and prints one line per event with the outcome, seconds and cost.
+
+### Observability: Pydantic Logfire (user, 2026-12-20)
+
+Logfire is the one observability tool, from iteration 1 on, set up the way the repo's other agents do it:
+`logfire.configure(send_to_logfire='if-token-present', service_name='intake', console=False)`,
+`logfire.instrument_pydantic_ai()` for the agent's model calls and tool calls, and `logfire.instrument_httpx()` for
+the Medplum requests. Each event runs inside one span, `intake {event_id}`, so a trace shows the whole referral:
+prompt, each tool call with its FHIR search and result, the summary, tokens and cost. Without `LOGFIRE_TOKEN` it
+sends nothing. Iteration 1 records full content because the data is synthetic; before real PHI, content capture is
+turned off and a test checks that no span carries page text or field values.
 
 ### Data
 
@@ -283,5 +292,6 @@ proposal; the live run of iteration 1 may change it.
 | Jobs and Temporal first among the later iterations (the viewer needs jobs to show) | | Design call |
 | Inputs | Two: PDF (referrals in) and chat (information out); not in iteration 1 | User, 2026-12-20 |
 | Specialty | Outpatient imaging (MRI, CT) | Proposed, not objected to |
+| Observability | Pydantic Logfire, from iteration 1 | User, 2026-12-20 |
 | Markdown rendered by code, not the model | From the "code decides" iteration on; the iteration 1 agent writes it | Design call |
 | Iteration 1 reads from Medplum only; write-back is a later iteration | | Design call |
