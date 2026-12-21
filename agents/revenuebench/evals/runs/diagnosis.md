@@ -104,3 +104,24 @@ What changed:
 
 Next round should make the final review a concrete action rather than a reminder, and state that every option the
 customer asked for stays on the table with its own dates.
+
+### Round 2 (`02fee48`, jobs `2026-12-08__15-22-48` and `2026-12-08__15-28-04`)
+
+Written from the 4 dev tasks' verdicts in habits round 1 and its second draw (job `2026-12-08__15-02-52`). What kept
+recurring there:
+- Every run ended on a one-sentence patch after a late message; the "review before you stop" reminder was never acted on.
+- Customer files still carried CRM changes, approval routing and event notes.
+- A requested option was dropped instead of kept with its own dates and validity.
+- Counts from an export were still off, by a few rows each time.
+- Facts the files settle (owners, who signs) were still written as "to confirm"; ranges were given by one end only.
+
+Changes: the final review is now a required sequence of last commands (inbox, `cat` every output, show every CRM
+record touched, re-read the request); counts must come from a script that prints how many rows each rule removes;
+every requested option stays with its own dates; customer-facing and internal content go in separate files; structured
+CRM fields (stage, close date, next step with a date) must follow the facts; ranges give both ends.
+
+Result on all 36 tasks (one trial each): mean 0.69 → 0.72, all-pass 1 → 3. The review step took: in all 36 trials the
+last commands print the outputs and run `inbox`, and in 28 they show the CRM records. On the 4 dev tasks the scores
+went slightly down (0.65 → 0.62), and build-scoping-pricing-proposal still fails both critical items on its count.
+Across all tasks, 10 moved up by more than 0.05 and 8 moved down, so with one trial per task most of the change is
+within run-to-run noise. Full table in [README.md](README.md).
