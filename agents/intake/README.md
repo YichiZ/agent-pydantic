@@ -110,7 +110,10 @@ layouts: a fax order form and an emailed letter, all received 2026-12-21). `test
 expected outcome, the Medplum patient id the summary must name (null when no match should be made), whether it is
 normal or tricky, and the truth it was built from. It lives in `tests/`, not `events/`, so the run command does not
 read it as an event. `tests/test_e2e.py` (marked `e2e`) runs the real agent on each and checks the outcome and the
-patient id; tricky cases are `xfail(strict=False)`.
+patient id; tricky cases are `xfail(strict=False)`. `test_happy_path_steps` runs the happy-path case (`fax-2026-12-21-0812`, Aetna
+lumbar MRI with PT notes) three times and checks each step, not just the outcome: the patient search returned the
+patient, coverage was read for that patient, the Aetna 72148 rule was looked up, the summary names 72148 and Aetna,
+cites the PT note on p3, and every `pN: "quote"` is on that page. It passed 3 of 3 on 2026-12-21, before and after the review fixes.
 
 **Model** `openai-codex:gpt-6.1-terra` (Codex subscription, $0 billed; cost below is list price). **Date** 2026-12-20.
 **Medplum** local, seed checked the same day.
