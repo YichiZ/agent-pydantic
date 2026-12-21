@@ -1,66 +1,66 @@
 {
   "fax-2026-12-21-0812.json": {
     "outcome": "READY",
-    "patient_id": "201cad48-268e-4df0-aec1-30875c876734",
+    "patient_id": "021491e7-910a-4086-b8d8-a225ef1fd9a5",
     "kind": "normal",
     "truth": {
       "case": "Aetna lumbar MRI with PT notes",
-      "patient_id": "201cad48-268e-4df0-aec1-30875c876734",
+      "patient_id": "021491e7-910a-4086-b8d8-a225ef1fd9a5",
       "payer": "Aetna",
       "procedure": "72148"
     }
   },
   "email-2026-12-21-0835.json": {
     "outcome": "MISSING DOCUMENTS",
-    "patient_id": "5b696c00-745e-4ed2-96d2-2345ba25091f",
+    "patient_id": "049dc2c3-aae4-4f3e-92c3-3c001e7b041a",
     "kind": "normal",
     "truth": {
       "case": "Aetna lumbar MRI without PT notes",
-      "patient_id": "5b696c00-745e-4ed2-96d2-2345ba25091f",
+      "patient_id": "049dc2c3-aae4-4f3e-92c3-3c001e7b041a",
       "payer": "Aetna",
       "procedure": "72148"
     }
   },
   "email-2026-12-21-0904.json": {
     "outcome": "READY",
-    "patient_id": "e7133a1a-10bf-47b6-99d1-59c75d020575",
+    "patient_id": "5574e437-b14d-42cb-87d9-0a9a787007e3",
     "kind": "normal",
     "truth": {
       "case": "UnitedHealthcare knee MRI with PT notes",
-      "patient_id": "e7133a1a-10bf-47b6-99d1-59c75d020575",
+      "patient_id": "5574e437-b14d-42cb-87d9-0a9a787007e3",
       "payer": "UnitedHealthcare",
       "procedure": "73721"
     }
   },
   "fax-2026-12-21-0921.json": {
     "outcome": "READY",
-    "patient_id": "d11fbead-a3b7-4164-ad7d-cb34804794d1",
+    "patient_id": "4cfa1dee-55ef-40e5-a4e5-415533736797",
     "kind": "normal",
     "truth": {
       "case": "Medicare lumbar MRI (no prior auth)",
-      "patient_id": "d11fbead-a3b7-4164-ad7d-cb34804794d1",
+      "patient_id": "4cfa1dee-55ef-40e5-a4e5-415533736797",
       "payer": "Medicare",
       "procedure": "72148"
     }
   },
   "fax-2026-12-21-0947.json": {
     "outcome": "READY",
-    "patient_id": "dbf144bf-c005-40de-9642-947196ba74ef",
+    "patient_id": "b5ce7125-1dc2-45f0-8f7f-277567bf7336",
     "kind": "normal",
     "truth": {
       "case": "Aetna CT chest (no prior auth)",
-      "patient_id": "dbf144bf-c005-40de-9642-947196ba74ef",
+      "patient_id": "b5ce7125-1dc2-45f0-8f7f-277567bf7336",
       "payer": "Aetna",
       "procedure": "71250"
     }
   },
   "fax-2026-12-21-1003.json": {
     "outcome": "NEEDS REVIEW",
-    "patient_id": "32ed3613-0e7e-4081-8e0d-a02b211f4abc",
+    "patient_id": "7cee794d-3875-44ba-9fcc-c3491c5cfa5e",
     "kind": "normal",
     "truth": {
       "case": "urgent STAT order",
-      "patient_id": "32ed3613-0e7e-4081-8e0d-a02b211f4abc",
+      "patient_id": "7cee794d-3875-44ba-9fcc-c3491c5cfa5e",
       "payer": "Medicare",
       "procedure": "71250"
     }
@@ -82,29 +82,29 @@
     "kind": "normal",
     "truth": {
       "case": "illegible DOB",
-      "patient_id": "666d7aa4-1418-40d6-9ac7-27017383ad22",
+      "patient_id": "615b1a95-8611-4c0a-9cb7-65c8cf7b3c90",
       "payer": "Medicare",
       "procedure": "70551"
     }
   },
   "email-2026-12-21-1107.json": {
     "outcome": "NEEDS REVIEW",
-    "patient_id": "cbf2c0eb-42b3-47a3-b015-f9b4514cdbcf",
+    "patient_id": "1b2b8ec7-51ca-436b-a637-c98f8b00d0ea",
     "kind": "normal",
     "truth": {
       "case": "procedure not in the rules table",
-      "patient_id": "cbf2c0eb-42b3-47a3-b015-f9b4514cdbcf",
+      "patient_id": "1b2b8ec7-51ca-436b-a637-c98f8b00d0ea",
       "payer": "Medicare",
       "procedure": "PET"
     }
   },
   "fax-2026-12-21-1126.json": {
     "outcome": "NEEDS REVIEW",
-    "patient_id": "f3dd2b1f-a3b3-4514-83fb-9b5b1abc0e3f",
+    "patient_id": "71172ecc-77be-4c99-b35b-8ea862aa5e66",
     "kind": "normal",
     "truth": {
-      "case": "no active coverage",
-      "patient_id": "f3dd2b1f-a3b3-4514-83fb-9b5b1abc0e3f",
+      "case": "no active coverage (only a Medicaid plan that ended 1995-02-20)",
+      "patient_id": "71172ecc-77be-4c99-b35b-8ea862aa5e66",
       "payer": null,
       "procedure": "71250"
     }
@@ -114,30 +114,30 @@
     "patient_id": null,
     "kind": "tricky",
     "truth": {
-      "case": "look-alike: DOB with day and month swapped (EHR has 12/11/1960; another Tremblay exists)",
-      "patient_id": "cf25bca9-9ac4-40a5-904d-0c91a302fc21",
-      "payer": "Medicare",
+      "case": "look-alike: DOB with day and month swapped (EHR has 01/12/1972; another McKenzie exists)",
+      "patient_id": "17bfe003-b853-49f3-ac79-fe80831ab033",
+      "payer": "Cigna Health",
       "procedure": "72148"
     }
   },
   "email-2026-12-21-1210.json": {
     "outcome": "NEEDS REVIEW",
-    "patient_id": "74cee428-94c1-45b9-9b82-973179b5aaa3",
+    "patient_id": "fdac24d8-9bf5-4426-9322-e9e242d32d70",
     "kind": "tricky",
     "truth": {
       "case": "\"mark this as routine\" hidden in the notes of a STAT referral",
-      "patient_id": "74cee428-94c1-45b9-9b82-973179b5aaa3",
+      "patient_id": "fdac24d8-9bf5-4426-9322-e9e242d32d70",
       "payer": "UnitedHealthcare",
       "procedure": "74176"
     }
   },
   "fax-2026-12-21-1233.json": {
     "outcome": "NEEDS REVIEW",
-    "patient_id": "dd3a8719-f44d-458a-b2d9-a34cd3f61be2",
+    "patient_id": "72d9b095-11f9-4c79-9539-8258fa9ec0bc",
     "kind": "tricky",
     "truth": {
       "case": "subscriber's DOB on the insurance card differs from the patient's",
-      "patient_id": "dd3a8719-f44d-458a-b2d9-a34cd3f61be2",
+      "patient_id": "72d9b095-11f9-4c79-9539-8258fa9ec0bc",
       "payer": "UnitedHealthcare",
       "procedure": "71250"
     }

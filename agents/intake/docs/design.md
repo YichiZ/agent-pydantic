@@ -153,7 +153,9 @@ turned off and a test checks that no span carries page text or field values.
 
 ### Data
 
-- **EHR data in Medplum,** loaded by `providers/medplum/load_synthea.py`: a fresh Synthea run (seed `-s 42 -cs 42`,
+- **EHR data in Medplum.** Since 2026-12-21: Synthea's downloadable FHIR R4 sample (118 patients, 100 living), with
+  the same name cleaning and derived Coverage. Before that, the first load described here:
+  loaded by `providers/medplum/load_synthea.py`: a fresh Synthea run (seed `-s 42 -cs 42`,
   `-p 50`, Massachusetts) gives 57 patients, 7 of them deceased. Hospital and practitioner bundles load first, then
   one transaction per patient; a second run skips patients already loaded. Practitioners and the 155 hospital and
   clinic Organizations carry NPI identifiers.

@@ -75,6 +75,33 @@ The e2e tests trace the same way. Each case is one more span, `e2e {file}`, arou
 
 ## Live results
 
+### Current data (2026-12-21)
+
+Medplum was rebuilt on 2026-12-21 from Synthea's downloadable FHIR R4 sample: 118 patients (100 living), with
+coverage active on 2026-12-21 for 8 on Aetna, 7 on UnitedHealthcare and 23 on Medicare. The seed-42 patients below
+are gone. Each of the 13 events keeps its case and now names a patient from this data, checked against Medplum
+before the run: the name and DOB find exactly the expected patient, and the card's plan is the one active on the
+day. The look-alike case moved to Neely McKenzie (EHR DOB 01/12/1972, referral 12/01/1972; another McKenzie
+exists) on Cigna Health, since no Medicare patient here has both a shared family name and a swappable DOB. The
+sample is Synthea's "latest" zip, so a fresh download would give other patients and the cases would need
+rebuilding again.
+
+Two consecutive e2e runs, same code, Codex subscription ($0 billed):
+
+| | Run 1 | Run 2 |
+|---|---|---|
+| Normal cases | 10/10 | 10/10 |
+| Tricky cases | 2/3 | 2/3 |
+| Wall time | 122.5 s | 125.2 s |
+
+Per event: mean 9.4 s, max 13.2 s. Both runs together: 88 model calls, 96,621 input and 12,099 output tokens,
+$0.133 at list price ($0.066 per 13 events). From Logfire, where each case is an `e2e {file}` span.
+
+The one miss is the same as on the old data: the subscriber-DOB case (`fax-2026-12-21-1233`, Shaun Reynolds, card
+names only the subscriber Robert Reynolds with another DOB) comes out READY in both runs.
+
+### Seed-42 data (2026-12-20)
+
 **Events.** `events/` holds 13 synthetic referrals built from patients in the seeded Medplum (two referring-office
 layouts: a fax order form and an emailed letter, all received 2026-12-21). `tests/expected.json` gives each one's
 expected outcome, the Medplum patient id the summary must name (null when no match should be made), whether it is
