@@ -103,6 +103,7 @@ numbers.
 | 🌐 | [**browser**](agents/browser/README.md) | Browses the web in a real Chromium; run on all 200 BU Bench tasks. | Playwright, `pydantic-ai-harness` |
 | 📈 | [**revenuebench**](agents/revenuebench/README.md) | A one-tool shell agent for RevBench's 36 sales tasks, run by Harbor in Docker. | Harbor, Docker |
 | 💼 | [**revenue**](agents/revenue/README.md) | Answers a salesperson's questions from CRM records; every claim cites a record the agent read. | SQLite, read-only tools |
+| 🏥 | [**intake**](agents/intake/README.md) | Reads an imaging referral (fax or email text), checks the patient, insurance and payer rules in a FHIR EHR, and writes a summary for the intake coordinator. | Medplum (FHIR), Logfire |
 | 🧭 | [**chat_topic_clustering**](agents/chat_topic_clustering/README.md) | Clusters chat conversations into named topics, with semantic search over HTTP. | pgvector, k-means, FastAPI |
 | 🗄️ | [collections](agents/archive/collections/README.md) *(archived)* | An accounts-receivable agent with an event-driven eval set. | Pydantic Evals |
 | 🗄️ | [intake v0](agents/archive/intake_v0/README.md) *(archived)* | Ingests phone webhooks and emails and works out which client each belongs to; says so when two fit. | Celery, Redis, Postgres, Vite |
