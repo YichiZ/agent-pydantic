@@ -11,9 +11,9 @@ import sys
 from pathlib import Path
 
 import httpx
+from dotenv import dotenv_values, find_dotenv
 
 BASE_URL = "http://localhost:8103/"
-ENV_FILE = Path(__file__).parents[2] / ".env"
 PROJECT_NAME = "EHR Sandbox"
 DEV_EMAIL = "dev@ehr-sandbox.localhost"
 PKCE = {"codeChallenge": "local-bootstrap", "codeChallengeMethod": "plain"}
@@ -26,10 +26,15 @@ def check(resp: httpx.Response) -> dict:
 
 
 def main() -> int:
-    env = ENV_FILE.read_text() if ENV_FILE.exists() else ""
-    if "MEDPLUM_CLIENT_ID=" in env:
-        print(f"{ENV_FILE} already has Medplum credentials; remove its MEDPLUM_* lines to bootstrap a fresh server.")
+    found = find_dotenv(usecwd=True)  # walks up from here, so a worktree finds the main checkout's .env
+    if not found:
+        print("No .env found: run from the repo, after `cp .env.example .env` in the main checkout.")
         return 1
+    env_file = Path(found)
+    if dotenv_values(env_file).get("MEDPLUM_CLIENT_ID"):
+        print(f"{env_file} already has Medplum credentials; remove its MEDPLUM_* lines to bootstrap a fresh server.")
+        return 1
+    env = env_file.read_text()
     password = secrets.token_urlsafe(18)
     with httpx.Client(base_url=BASE_URL, timeout=60) as client:
         user = {"firstName": "Dev", "lastName": "Sandbox", "email": DEV_EMAIL, "password": password}
@@ -49,7 +54,7 @@ def main() -> int:
                 headers={"authorization": f"Bearer {token['access_token']}"},
             )
         )
-    ENV_FILE.write_text(
+    env_file.write_text(
         env
         + ("\n" if env and not env.endswith("\n") else "")
         + "\n# Medplum (written by providers/medplum/bootstrap.py)\n"
@@ -60,8 +65,8 @@ def main() -> int:
         f"MEDPLUM_DEV_EMAIL={DEV_EMAIL}\n"
         f"MEDPLUM_DEV_PASSWORD={password}\n"
     )
-    ENV_FILE.chmod(0o600)
-    print(f"Project {PROJECT_NAME!r} ({project_id}) ready; credentials in {ENV_FILE}.")
+    env_file.chmod(0o600)
+    print(f"Project {PROJECT_NAME!r} ({project_id}) ready; credentials in {env_file}.")
     return 0
 
 

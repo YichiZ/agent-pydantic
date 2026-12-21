@@ -3,11 +3,18 @@
 import os
 
 import httpx
+from dotenv import dotenv_values, find_dotenv
 
 ENV_VARS = ('MEDPLUM_BASE_URL', 'MEDPLUM_CLIENT_ID', 'MEDPLUM_CLIENT_SECRET')
 PAGE_SIZE = 10
 COVERAGE_PAGE_SIZE = 100  # every coverage period a Synthea patient has fits in one page
 
+
+def dotenv_medplum() -> dict[str, str]:
+    """The MEDPLUM_* values from the repo's .env (found by walking up from here, so a worktree finds the main
+    checkout's), minus any already set. Only these: the rest of .env holds paid API keys and other services."""
+    return {k: v for k, v in dotenv_values(find_dotenv()).items()
+            if k.startswith('MEDPLUM_') and v and k not in os.environ}
 
 class MedplumError(Exception):
     """A non-2xx response from Medplum."""

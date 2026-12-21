@@ -1,17 +1,17 @@
 """`python -m agents.intake run PATH [PATH ...]`: run the intake agent over event files or folders of them."""
 
 import argparse
+import os
 import sys
 from collections import Counter
 from contextlib import nullcontext
 from pathlib import Path
 
 import logfire
-from dotenv import load_dotenv
 from pydantic import ValidationError
 
 from agents.intake.agent import OUTCOMES, Deps, Result, run_event
-from agents.intake.medplum import Medplum
+from agents.intake.medplum import Medplum, dotenv_medplum
 from agents.intake.models import load_event
 
 
@@ -87,5 +87,5 @@ def main(argv: list[str] | None = None, deps: Deps | None = None, model=None) ->
 
 
 if __name__ == '__main__':
-    load_dotenv()  # the repo's .env (Medplum, Logfire); found by walking up, so worktrees use the main checkout's
+    os.environ.update(dotenv_medplum())  # the Medplum credentials from the repo's .env
     sys.exit(main())
