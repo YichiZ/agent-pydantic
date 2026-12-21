@@ -19,6 +19,53 @@ reads the coverage, applies the rule and writes the summary itself. Nothing in c
 baseline: running it over ordinary and tricky referrals shows where it breaks, and each later iteration moves one
 decision out of the model and into code.
 
+## Main flow, step by step
+
+The happy path is [`events/fax-2026-12-21-0812.json`](events/fax-2026-12-21-0812.json): Willard Erdman, an Aetna
+lumbar MRI with physical therapy notes attached, outcome `READY`. Steps 1 and 2 are plain Python. Steps 3 to 9 are one
+agent run: the model asks for a tool, Python runs it and hands back the result, and so on until the model returns the
+summary. Reading, extracting and deciding have no code of their own; they happen in the model.
+
+| # | Step | Who | What happens for 0812 |
+|---|---|---|---|
+| 1 | Event arrives | Code | A 3-page fax. p1 is the order (patient, DOB 03/05/1982, MRI L-spine w/o contrast, Dx M54.50, Priority: Routine, Dr. Gabriel Reilly). p2 is the Aetna card (member ID AET938368902). p3 is a PT note: 8 weeks of PT, no improvement. `models.load_event()` validates it: known fields only, a timezone on `received_at`, `fax` or `email`, at least one page. |
+| 2 | Prompt built | Code | `agent.prompt()` puts a header and each page in `<page n="N">` tags. The fixed instructions give the steps, the date rules, the summary layout and the three outcomes. |
+| 3 | Read and extract | Model | Pulls out name, DOB, exam, diagnosis, priority, payer, member ID and the PT evidence. The DOB is US format: 03/05/1982 is 5 March, so `1982-03-05`. |
+| 4 | Find the patient | Tool | `search_patients("Willard Erdman", "1982-03-05")` runs `Patient?name=Erdman&birthdate=1982-03-05` on Medplum and returns one patient, `021491e7-…`. The model checks the full name. |
+| 5 | Check coverage | Tool | `get_coverage("021491e7-…")` runs `Coverage?beneficiary=Patient/…&_include=Coverage:payor` and returns every plan with payer, member ID, start and end. The model finds Aetna active on the received date. |
+| 6 | Look up the payer rule | Tool | `payer_rule("Aetna", "MRI L-spine w/o contrast")` maps the wording to CPT 72148 and finds Aetna's rule in `rules.py`: prior auth required, with conservative therapy notes. |
+| 7 | Find the documents | Model | Finds the PT note on p3: "conservative therapy has not resolved symptoms". |
+| 8 | Decide | Model | Patient matched, coverage active, rule found, every document present, and nothing urgent or unclear, so `READY`. Here READY means "ready to submit prior auth", not "schedule now". Without p3 it would be `MISSING DOCUMENTS` (case 0835). |
+| 9 | Write the summary | Model, then code | The model writes the Markdown below. `outcome_of()` reads the outcome from the title, and the CLI saves it as `fax-2026-12-21-0812.md` next to the event. |
+
+The summary looks like this (the wording changes from run to run):
+
+```markdown
+# Referral: Willard Erdman, MRI lumbar spine without contrast — READY: submit prior auth to Aetna
+
+## Patient
+Matched Willard Erdman, DOB 1982-03-05, Medplum Patient/021491e7-910a-4086-b8d8-a225ef1fd9a5.
+- Name — p1: "Patient: Willard Erdman"
+- DOB — p1: "DOB: 03/05/1982"
+- Member ID — p2: "AET938368902"
+
+## Order
+- Procedure: CPT 72148, MRI lumbar spine without contrast — p1: "MRI L-spine w/o contrast"
+- Diagnosis — p1: "M54.50 low back pain x 3 months, radiating to left leg"
+
+## Coverage
+Aetna, active on 2026-12-21.
+
+## Prior authorization
+Required by Aetna for 72148.
+- [x] Conservative therapy notes — p3: "conservative therapy has not resolved symptoms"
+```
+
+`test_happy_path_steps` checks this flow step by step, three times (`tests/test_e2e.py`):
+steps 4 to 6 through recorded tool calls, step 7 through the p3 citation, and step 9 by checking that every quote is
+on the page it cites. It does not check the diagnosis, the NPI, the priority, that the member ID matches the card, or
+the number of tool calls.
+
 ## Setup
 
 The e2e cases pin Medplum's patient ids: `tests/expected.json` names the patient each event must match, and the
