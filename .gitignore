@@ -53,3 +53,7 @@ agents/tutor/data
 
 # macOS
 .DS_Store
+
+# Medplum provider: Synthea jar and generated patients, local Medplum credentials
+providers/medplum/.synthea/
+providers/medplum/.env.medplum
