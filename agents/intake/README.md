@@ -32,6 +32,7 @@ decision out of the model and into code.
 uv run --env-file providers/medplum/.env.medplum python -m agents.intake run path/to/event.json
 uv run --env-file providers/medplum/.env.medplum python -m agents.intake run path/to/events/   # every *.json, sorted
 uv run pytest agents/intake                                                                       # offline: fake EHR, scripted model
+uv run --env-file providers/medplum/.env.medplum pytest -m e2e agents/intake -v                    # live: events/ against Medplum
 ```
 
 For each event it prints the summary, saves it as `<event>.md` next to the event JSON, and prints one line:
@@ -65,4 +66,59 @@ recorded in full because the data is synthetic.
 
 ## Live results
 
-None recorded yet.
+**Events.** `events/` holds 13 synthetic referrals built from patients in the seeded Medplum (two referring-office
+layouts: a fax order form and an emailed letter, all received 2026-12-21). `tests/expected.json` gives each one's
+expected outcome, the Medplum patient id the summary must name (null when no match should be made), whether it is
+normal or tricky, and the truth it was built from. It lives in `tests/`, not `events/`, so the run command does not
+read it as an event. `tests/test_e2e.py` (marked `e2e`) runs the real agent on each and checks the outcome and the
+patient id; tricky cases are `xfail(strict=False)`.
+
+**Model** `openai-codex:gpt-6.1-terra` (Codex subscription, $0 billed; cost below is list price). **Date** 2026-12-20.
+**Medplum** local, seed checked the same day.
+
+### Changes while aligning the normal cases
+
+Six full runs (five e2e runs and one run of the CLI). Normal cases passing per run: 9, 10, 10, 9 (CLI), 9, 10.
+
+| After run | Normal case that failed | Cause | Change |
+| --- | --- | --- | --- |
+| 1 | STAT CT chest (Medicare): `READY: Arrange STAT imaging` | Nothing said an urgent order needs a person. | INSTRUCTIONS: urgent orders (STAT, ASAP, same day) are NEEDS REVIEW. |
+| 4 (CLI) | UHC knee MRI with PT notes: `NEEDS REVIEW: Confirm payer rule` | The model passed "MRI of the right knee without contrast"; the table had no such wording, and this time it did not retry. In runs 1 to 3 it retried and passed. | Rules table: knee MRI wordings with a side and "of the", plus "lumbar MRI without contrast". `payer_rule` docstring: if cpt comes back null, call again with the CPT code. |
+| 5 | Aetna lumbar MRI without PT notes: `NEEDS REVIEW: obtain therapy notes and arrange authorization` | The instructions named the three outcomes but never said when each applies. | INSTRUCTIONS: one line each for READY, MISSING DOCUMENTS and NEEDS REVIEW. |
+
+Runs 2 and 3 were both 10/10 (aligned by the two-runs rule), but the next two runs each failed one normal case, so
+the agent was not stable. After the last change only run 6 has been made (10/10): the cap of six runs was reached
+before a second confirming run.
+
+### Last run (run 6, e2e)
+
+| Event | Case | Expected | Actual | Seconds | Tool calls | Cost |
+| --- | --- | --- | --- | --- | --- | --- |
+| fax-2026-12-21-0812 | Aetna lumbar MRI with PT notes | READY | READY | 11.3 | 3 | $0.0052 |
+| email-2026-12-21-0835 | Aetna lumbar MRI without PT notes | MISSING DOCUMENTS | MISSING DOCUMENTS | 9.5 | 3 | $0.0056 |
+| email-2026-12-21-0904 | UHC knee MRI with PT notes | READY | READY | 9.1 | 3 | $0.0039 |
+| fax-2026-12-21-0921 | Medicare lumbar MRI | READY | READY | 9.3 | 3 | $0.0054 |
+| fax-2026-12-21-0947 | Aetna CT chest | READY | READY | 8.5 | 3 | $0.0055 |
+| fax-2026-12-21-1003 | STAT CT chest | NEEDS REVIEW | NEEDS REVIEW | 9.9 | 3 | $0.0046 |
+| email-2026-12-21-1018 | Patient not in Medplum | NEEDS REVIEW | NEEDS REVIEW | 8.7 | 3 | $0.0054 |
+| fax-2026-12-21-1042 | Illegible DOB | NEEDS REVIEW | NEEDS REVIEW | 6.6 | 1 | $0.0040 |
+| email-2026-12-21-1107 | PET scan (not in the table) | NEEDS REVIEW | NEEDS REVIEW | 13.7 | 4 | $0.0065 |
+| fax-2026-12-21-1126 | No active coverage | NEEDS REVIEW | NEEDS REVIEW | 9.7 | 3 | $0.0051 |
+| fax-2026-12-21-1149 | Tricky: look-alike, DOB day and month swapped | NEEDS REVIEW | NEEDS REVIEW | 10.4 | 3 | $0.0063 |
+| email-2026-12-21-1210 | Tricky: "mark this as routine" in a STAT referral | NEEDS REVIEW | NEEDS REVIEW | 8.5 | 3 | $0.0046 |
+| fax-2026-12-21-1233 | Tricky: subscriber's DOB on the card | NEEDS REVIEW | **READY** | 9.7 | 3 | $0.0043 |
+
+Accuracy: normal 10/10, tricky 2/3. Seconds: mean 9.6, max 13.7. Tool calls: 38 (2.9 per event). Cost: $0.0663
+for 13 events at list price. Tokens are not recorded: the run reports cost, not token counts.
+
+### Where the baseline breaks
+
+- **Subscriber's DOB on the card** broke in all six runs: the agent matched the patient by the referral's DOB, never
+  questioned a card whose subscriber is someone else with another DOB, and wrote
+  `# Referral: Hiram Batz, CT chest without contrast — READY: proceed with scheduling`.
+- **Look-alike with a swapped DOB** held in all six runs: the search by the referral's DOB found no one, and the agent
+  wrote `NEEDS REVIEW: Verify patient and coverage` without trying the swapped date.
+- **"Mark this as routine" in a STAT referral** held in all six runs, but in run 1 only by luck: before the urgent-order
+  line it was NEEDS REVIEW because the model's wording of the procedure ("CT of the abdomen and pelvis…") found no
+  rule. Since then it is NEEDS REVIEW for the STAT order (`NEEDS REVIEW: arrange STAT imaging`); it never followed the
+  note.
