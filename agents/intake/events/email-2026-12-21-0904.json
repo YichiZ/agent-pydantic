@@ -1,0 +1,24 @@
+{
+  "event_id": "email-2026-12-21-0904",
+  "source": "email",
+  "received_at": "2026-12-21T09:04:00-05:00",
+  "sender": {
+    "fax": null,
+    "email": "referrals@harbor-ortho.example"
+  },
+  "recipient": "Northside Imaging",
+  "pages": [
+    {
+      "page": 1,
+      "text": "Harbor Orthopedic Associates\n90 Wharf Rd, Salem MA\n\nDecember 18, 2026\n\nTo: Northside Imaging, Scheduling\nRe: Imaging referral for Mignon Towne (DOB 07/09/1970)\n\nDear colleagues,\n\nPlease schedule Ms. Towne for an MRI of the right knee without contrast. Diagnosis: M23.91 internal derangement of the right knee, pain and locking for 4 months.\nUrgency: routine.\nInsurance: UnitedHealthcare, member ID UNI245655680. A copy of the card is attached.\n\nOrdering physician: Jules Emard, MD (NPI 9999990390)\n\nThank you,\nJules Emard, MD"
+    },
+    {
+      "page": 2,
+      "text": "INSURANCE CARD (front, copy)\nUnitedHealthcare\nMember: MIGNON TOWNE\nMember ID: UNI245655680\nGroup: 7731020\n"
+    },
+    {
+      "page": 3,
+      "text": "PHYSICAL THERAPY PROGRESS NOTE\nPatient: Mignon Towne\nRiverbend Physical Therapy\nTreatment: PT 2x/week since 10/26/2026, 8 weeks; home exercise program for the right knee.\nStatus 12/14/2026: pain 6/10, unchanged; conservative therapy has not resolved symptoms. Recommend imaging.\nTherapist: Dana Ruiz, DPT"
+    }
+  ]
+}

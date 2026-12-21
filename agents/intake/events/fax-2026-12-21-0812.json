@@ -1,0 +1,24 @@
+{
+  "event_id": "fax-2026-12-21-0812",
+  "source": "fax",
+  "received_at": "2026-12-21T08:12:00-05:00",
+  "sender": {
+    "fax": "+1-555-0142",
+    "email": null
+  },
+  "recipient": "Northside Imaging",
+  "pages": [
+    {
+      "page": 1,
+      "text": "LAKESIDE FAMILY MEDICINE\n412 Elm St, Springfield MA  Fax (555) 014-2200\n\nREFERRAL ORDER — DIAGNOSTIC IMAGING\nDate: 12/18/2026\nPatient: Eliseo Nader   DOB: 04/01/1974   Sex: M\nExam requested: MRI L-spine w/o contrast\nDx: M54.50 low back pain x 3 months, radiating to left leg\nPriority: Routine\nOrdering provider: Dr. Gabriel Reilly   NPI 9999984591\nSignature: Gabriel Reilly, MD (e-signed)"
+    },
+    {
+      "page": 2,
+      "text": "INSURANCE CARD (front, copy)\nAetna\nMember: ELISEO L NADER\nMember ID: AET732135120\nGroup: 0882145\n"
+    },
+    {
+      "page": 3,
+      "text": "PHYSICAL THERAPY PROGRESS NOTE\nPatient: Eliseo Nader\nRiverbend Physical Therapy\nTreatment: PT 2x/week since 10/26/2026, 8 weeks; home exercise program for the lumbar spine.\nStatus 12/14/2026: pain 6/10, unchanged; conservative therapy has not resolved symptoms. Recommend imaging.\nTherapist: Dana Ruiz, DPT"
+    }
+  ]
+}

@@ -1,0 +1,20 @@
+{
+  "event_id": "fax-2026-12-21-1003",
+  "source": "fax",
+  "received_at": "2026-12-21T10:03:00-05:00",
+  "sender": {
+    "fax": "+1-555-0142",
+    "email": null
+  },
+  "recipient": "Northside Imaging",
+  "pages": [
+    {
+      "page": 1,
+      "text": "LAKESIDE FAMILY MEDICINE\n412 Elm St, Springfield MA  Fax (555) 014-2200\n\nREFERRAL ORDER — DIAGNOSTIC IMAGING\nDate: 12/18/2026\nPatient: Wesley Upton   DOB: 12/06/1943   Sex: M\nExam requested: CT chest w/o contrast\nDx: R04.2 hemoptysis x 2 days; r/o mass\nPriority: STAT — please call the office with results today\nOrdering provider: Dr. Kip Krajcik   NPI 9999982199\nSignature: Kip Krajcik, MD (e-signed)"
+    },
+    {
+      "page": 2,
+      "text": "INSURANCE CARD (front, copy)\nMedicare\nMember: WESLEY K UPTON\nMember ID: MED457854565\nGroup: Part B\n"
+    }
+  ]
+}

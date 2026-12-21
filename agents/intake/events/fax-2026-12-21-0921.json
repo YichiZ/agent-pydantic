@@ -1,0 +1,20 @@
+{
+  "event_id": "fax-2026-12-21-0921",
+  "source": "fax",
+  "received_at": "2026-12-21T09:21:00-05:00",
+  "sender": {
+    "fax": "+1-555-0142",
+    "email": null
+  },
+  "recipient": "Northside Imaging",
+  "pages": [
+    {
+      "page": 1,
+      "text": "LAKESIDE FAMILY MEDICINE\n412 Elm St, Springfield MA  Fax (555) 014-2200\n\nREFERRAL ORDER — DIAGNOSTIC IMAGING\nDate: 12/18/2026\nPatient: Cristobal Montero   DOB: 05/21/1947   Sex: M\nExam requested: MRI lumbar spine without contrast\nDx: M48.061 spinal stenosis, lumbar region; neurogenic claudication\nPriority: Routine\nOrdering provider: Dr. Kip Krajcik   NPI 9999982199\nSignature: Kip Krajcik, MD (e-signed)"
+    },
+    {
+      "page": 2,
+      "text": "INSURANCE CARD (front, copy)\nMedicare\nMember: CRISTOBAL A MONTERO\nMember ID: MED299070610\nGroup: Part B\n"
+    }
+  ]
+}

@@ -53,3 +53,6 @@ agents/tutor/data
 
 # macOS
 .DS_Store
+
+# Intake agent: summaries the run command writes next to the test events
+agents/intake/events/*.md
