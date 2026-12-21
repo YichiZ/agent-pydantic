@@ -1,6 +1,5 @@
 """The agent's one tool: run a shell command in the task container and return what came back as text."""
 
-import asyncio
 
 from harbor.environments.base import BaseEnvironment
 
@@ -12,7 +11,7 @@ WORKDIR = '/app'
 async def run_command(environment: BaseEnvironment, command: str, timeout_sec: int = COMMAND_TIMEOUT_SEC) -> str:
     try:
         result = await environment.exec(command, cwd=WORKDIR, timeout_sec=timeout_sec)
-    except asyncio.TimeoutError:
+    except TimeoutError:
         return f'command timed out after {timeout_sec}s'
     except RuntimeError as error:
         # Harbor's Docker environment reports its own timeout as RuntimeError('Command timed out after N seconds').

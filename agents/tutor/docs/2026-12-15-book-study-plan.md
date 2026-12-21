@@ -1,7 +1,5 @@
 # Book Study Bot Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
-
 **Goal:** A terminal study partner for the user's *AI Engineering* PDF: grounded Q&A with citations, quizzes graded
 against the book, and per-section weak-spot memory.
 
@@ -12,7 +10,7 @@ tools. Quiz attempts are keyed on the stable section path.
 
 **Tech Stack:** Python 3.13, Pydantic AI (`Agent`, `Embedder`), psycopg 3 + pgvector, tiktoken, pypdf, pytest.
 
-**Spec:** `docs/superpowers/specs/2026-12-15-book-study-design.md`
+**Spec:** [2026-12-15-book-study-design.md](2026-12-15-book-study-design.md)
 
 ## Global Constraints
 

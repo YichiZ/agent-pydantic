@@ -6,7 +6,16 @@ logs once; a denied write raises `PolicyDenied` and leaves the store as it was.
 
 from decimal import Decimal
 
-from agents.archive.collections.data_model import CollectionsDb, Credit, CreditApproval, CreditStatus, Dispute, DisputeCategory, DisputeStatus, next_id
+from agents.archive.collections.data_model import (
+    CollectionsDb,
+    Credit,
+    CreditApproval,
+    CreditStatus,
+    Dispute,
+    DisputeCategory,
+    DisputeStatus,
+    next_id,
+)
 from agents.archive.collections.errors import InvalidArgumentError
 from agents.archive.collections.ledger import balance
 from agents.archive.collections.policy import (

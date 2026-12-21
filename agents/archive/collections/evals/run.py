@@ -30,7 +30,15 @@ from agents.archive.collections.evals.clerk import haiku_clerk
 from agents.archive.collections.evals.judge import sonnet_judge
 from agents.archive.collections.evals.projection import diff_text
 from agents.archive.collections.evals.runner import DEFAULT_CONCURRENCY, run_tasks
-from agents.archive.collections.evals.scoreboard import Grid, TrialResult, compare_grid, format_grid, grid, load_baseline, save_baseline
+from agents.archive.collections.evals.scoreboard import (
+    Grid,
+    TrialResult,
+    compare_grid,
+    format_grid,
+    grid,
+    load_baseline,
+    save_baseline,
+)
 from agents.archive.collections.evals.tasks import TaskFileError, load_splits, load_tasks
 from agents.archive.collections.evals.trace import trial_lines
 from agents.archive.collections.evals.trace_color import COLOR_MODES, use_color

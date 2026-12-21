@@ -1,7 +1,5 @@
 # Tutor on the Web Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
-
 **Goal:** A signed-in web app where several people chat with the tutor per project and resume chats, with the agent in
 a Daytona sandbox woken by Supabase Edge Functions.
 
@@ -14,7 +12,7 @@ first. The front end is a Vite app with shadcn AI Elements, deployed on Amplify 
 (Supabase CLI 2.90); Vite + React + TypeScript + Tailwind + shadcn CLI + supabase-js, npm, vitest; Daytona; AWS
 Amplify.
 
-**Spec:** `docs/superpowers/specs/2026-12-18-tutor-web-design.md`
+**Spec:** [2026-12-18-tutor-web-design.md](2026-12-18-tutor-web-design.md)
 
 ## Global Constraints
 

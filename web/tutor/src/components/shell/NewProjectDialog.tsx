@@ -27,7 +27,7 @@ export function NewProject({ sb, usage, templates, onDone, onCancel }: {
   const links = useLinks([], usage)
   const running = uploads.running || links.running
   const allowance = usage?.projects
-  const none = !!allowance && left(allowance) === 0 && !created
+  const none = !!allowance && left(allowance) === 0 && !created  // never for unlimited: left is Infinity
 
   async function create(e: FormEvent) {
     e.preventDefault()
@@ -77,7 +77,7 @@ export function NewProject({ sb, usage, templates, onDone, onCancel }: {
       {allowance && (
         <p className={cn('text-xs tabular-nums', none ? 'text-red-pencil' : 'text-graphite')}>
           {none && allowance.resets_on
-            ? limitMessage({ limit: 'projects', used: allowance.used, max: allowance.max, resets_on: allowance.resets_on })
+            ? limitMessage({ limit: 'projects', used: allowance.used, max: allowance.max ?? 0, resets_on: allowance.resets_on })
             : projectsLeft(allowance)}
         </p>
       )}

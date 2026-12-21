@@ -15,7 +15,8 @@ from fastapi.testclient import TestClient
 from pydantic_ai import models
 from pydantic_ai.models.test import TestModel
 
-from agents.tutor import db, indexing, ingest, store as stores
+from agents.tutor import db, indexing, ingest
+from agents.tutor import store as stores
 from agents.tutor.agent_token import agent_token
 from agents.tutor.ingest import OutlineEntry
 from agents.tutor.server import app
@@ -243,6 +244,17 @@ def test_create_project_uses_the_monthly_allowance(conn):
     assert call(conn, uid, "SELECT tutor.my_usage()")["projects"]["used"] == 2
     conn.execute("DELETE FROM projects WHERE user_id = %s", (uid,))  # deleting gives no slot back
     assert call(conn, uid, "SELECT tutor.create_project('Fourth')")["error"] == "limit"
+
+
+def test_premium_creates_projects_without_a_monthly_limit(conn):
+    free, paid = user(conn), user(conn, "b@test")
+    conn.execute("UPDATE auth.users SET raw_app_meta_data = '{\"plan\": \"premium\"}' WHERE id = %s", (paid,))
+    for uid in (free, paid):
+        for name in ("One", "Two"):
+            assert "id" in call(conn, uid, "SELECT tutor.create_project(%s)", (name,))
+    assert call(conn, free, "SELECT tutor.create_project('Three')")["error"] == "limit"
+    assert "id" in call(conn, paid, "SELECT tutor.create_project('Three')")
+    assert call(conn, paid, "SELECT tutor.my_usage()")["projects"]["used"] == 3
 
 
 @pytest.mark.parametrize("name", ["", "   ", "x" * 81])

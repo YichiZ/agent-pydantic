@@ -3,7 +3,9 @@ import { PATHS } from '@/lib/route'
 import { Header } from './landing/Header'
 import { HeroDemo } from './landing/HeroDemo'
 import { HowItWorks } from './landing/HowItWorks'
-import { Evidence, Faq, FinalCta, Footer, WontDo } from './landing/sections'
+import { Learn } from './landing/Learn'
+import { Tour } from './landing/Tour'
+import { Evidence, Faq, FinalCta, Footer, FreePlan } from './landing/sections'
 import { Container } from './landing/ui'
 import { CTA, QUIET } from './landing/styles'
 import './landing/landing.css'
@@ -20,13 +22,14 @@ function Hero() {
             A tutor that has read every page.
           </h1>
           <p className="mt-6 max-w-[44ch] text-[17px] leading-[1.6] text-graphite sm:text-[18px]">
-            Ask anything about the books and courses in your study project. Every claim comes cited to the page, and
-            anything from outside the sources is labeled. Then get quizzed on the sections you keep missing.
+            Put your PDFs and web links in a project and ask about them. Every answer cites the section it came from.
+            Then get quizzed one question at a time, or learn a chapter until you can teach it back.
           </p>
           <div className="mt-9 flex flex-wrap items-center gap-2">
             <Link to={PATHS.signup} className={CTA}>Create your account</Link>
             <Link to={PATHS.login} className={QUIET}>Log in</Link>
           </div>
+          <p className="mt-5 text-[14.5px] text-graphite">Free. Your first project comes with the Agentic System Design course.</p>
         </div>
         <div className="lg:col-span-7 lg:pl-4">
           <HeroDemo />
@@ -36,16 +39,18 @@ function Hero() {
   )
 }
 
-/** The public front page: what Tutor does, why quizzing works, and the way in. */
+/** The public front page: what Tutor does, Learn, why quizzing works, the free plan, and the way in. */
 export function Landing() {
   return (
     <div className="min-h-svh overflow-x-clip bg-paper font-sans text-ink">
       <Header />
       <main id="main">
         <Hero />
-        <Evidence />
         <HowItWorks />
-        <WontDo />
+        <Learn />
+        <Tour />
+        <Evidence />
+        <FreePlan />
         <Faq />
         <FinalCta />
       </main>

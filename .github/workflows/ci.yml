@@ -14,6 +14,24 @@ jobs:
         with:
           python-version: "3.13"
       - run: uv sync
+      - run: uv run ruff check agents
       - run: uv run playwright install --with-deps chromium
       # Offline suite: scripted models, no API keys. Tests that need Postgres skip without it.
       - run: uv run pytest -q
+
+  web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web/tutor
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/tutor/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build

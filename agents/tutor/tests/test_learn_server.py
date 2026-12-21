@@ -14,8 +14,18 @@ from agents.tutor import store as stores
 from agents.tutor.learn_agent import learn_agent
 from agents.tutor.tests.conftest import project, user
 from agents.tutor.tests.test_projects import as_user, chunk
-from agents.tutor.tests.test_server import (busy_until, chat_rows, client, never, rest_url, store_kind,  # noqa: F401
-                                            tools_then, turn, turn_rows, used_up)
+from agents.tutor.tests.test_server import (  # noqa: F401
+    busy_until,
+    chat_rows,
+    client,
+    never,
+    rest_url,
+    store_kind,
+    tools_then,
+    turn,
+    turn_rows,
+    used_up,
+)
 
 PDF_OUTLINE = ["1. Basics › Tokens", "1. Basics › Sampling", "1. Basics › Attention", "1. Basics › Caching"]
 

@@ -1,6 +1,6 @@
 import argparse
-from collections.abc import Sequence
 import asyncio
+from collections.abc import Sequence
 
 from agents.chat_topic_clustering import db
 

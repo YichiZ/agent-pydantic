@@ -3,13 +3,21 @@ from types import SimpleNamespace
 
 import pytest
 from pydantic_ai import ModelRetry
-from pydantic_ai.messages import (ModelRequest, ModelResponse, TextPart, ToolCallPart, ToolReturnPart,
-                                  UserPromptPart)
+from pydantic_ai.messages import ModelRequest, ModelResponse, TextPart, ToolCallPart, ToolReturnPart, UserPromptPart
 from pydantic_ai.models.function import FunctionModel
 
 from agents.tutor import db, ingest
-from agents.tutor.agent import (KEEP_MESSAGES, Deps, _format, keep_recent, record_grade, split_suggestions, start_quiz,
-                                study_agent, without_suggestions)
+from agents.tutor.agent import (
+    KEEP_MESSAGES,
+    Deps,
+    _format,
+    keep_recent,
+    record_grade,
+    split_suggestions,
+    start_quiz,
+    study_agent,
+    without_suggestions,
+)
 from agents.tutor.db import record_attempt
 from agents.tutor.store import Hit
 from agents.tutor.tests.conftest import project, source_id

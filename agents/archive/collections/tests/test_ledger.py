@@ -16,7 +16,6 @@ from agents.archive.collections.data_model import (
 )
 from agents.archive.collections.ledger import amount_due, balance, is_overdue, open_invoices, payer_family, unapplied
 
-
 # Rules the data obeys (agents/archive/collections/db/README.md), checked through the ledger.
 
 def test_invoice_is_paid_exactly_when_its_balance_is_zero(db):

@@ -36,7 +36,7 @@ PORT = 8000
 # (role tutor_agent, token from `tutor agent-token`).
 REQUIRED_ENV = ("OPENAI_API_KEY", "TUTOR_SECRET", "TUTOR_CHAT_MODEL", "SUPABASE_URL", "SUPABASE_ANON_KEY",
                 "TUTOR_AGENT_TOKEN")
-OPTIONAL_ENV = ("TUTOR_DAILY_LIMIT",)  # forwarded when set
+OPTIONAL_ENV = ("TUTOR_DAILY_LIMIT", "LOGFIRE_TOKEN", "LOGFIRE_RELAY_URL")  # forwarded when set
 NO_CODEX = ("TUTOR_CHAT_MODEL is an openai-codex: model, but there is no Codex login in the sandbox; "
             "set an openai: model (billed to OPENAI_API_KEY), e.g. openai:gpt-6.1-terra")
 AUTO_STOP_MINUTES = 15
