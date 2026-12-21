@@ -48,7 +48,7 @@ dev = [
 ]
 
 [tool.pytest.ini_options]
-testpaths = ["agents"]
+testpaths = ["agents", "providers"]
 pythonpath = ["."]
 addopts = "-m 'not e2e and not services'"  # offline by default; `-m e2e` runs live tests, `-m services` the pipeline
 markers = [
