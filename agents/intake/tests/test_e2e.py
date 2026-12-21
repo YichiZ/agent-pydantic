@@ -58,6 +58,7 @@ def test_event(deps, file, case):
 
 HAPPY = 'fax-2026-12-21-0812.json'  # Aetna lumbar MRI with PT notes: the one READY case that takes every step
 QUOTE = re.compile(r'\bp(\d+): ["“]([^"”]+)["”]')  # the model writes straight or curly quotes
+CHECKED = re.compile(r'\s*[-*] \[[xX]\]')
 
 
 class Recorder:
@@ -85,7 +86,12 @@ def test_happy_path_steps(deps, monkeypatch, trial):
     ehr = Recorder(deps.ehr)
     rule_calls = []
     lookup = rules.payer_rule
-    monkeypatch.setattr(rules, 'payer_rule', lambda *a: rule_calls.append(lookup(*a)) or rule_calls[-1])
+
+    def spy(*args):  # returns its own result: tool calls can run in parallel threads
+        rule = lookup(*args)
+        rule_calls.append(rule)
+        return rule
+    monkeypatch.setattr(rules, 'payer_rule', spy)
     with logfire.span('e2e {file} trial {trial}', file=HAPPY, trial=trial):
         result = run_event(event, Deps(ehr=ehr))
     md = result.markdown
@@ -100,9 +106,10 @@ def test_happy_path_steps(deps, monkeypatch, trial):
 
     assert patient in md
     assert '72148' in md and 'aetna' in md.lower()
-    assert any(line.startswith('- [x]') and 'p3:' in line for line in md.splitlines()), 'PT note on p3 not cited'
+    assert any(CHECKED.match(line) and 'p3:' in line for line in md.splitlines()), 'PT note on p3 not cited'
     pages = {p.page: squash(p.text) for p in event.pages}
     quotes = QUOTE.findall(md)
     assert quotes, 'no quotes'
     for page, quote in quotes:
-        assert squash(quote) in pages.get(int(page), ''), f'p{page} does not contain "{quote}"'
+        for piece in filter(None, map(str.strip, re.split(r'…|\.\.\.', quote))):  # a shortened quote
+            assert squash(piece) in pages.get(int(page), ''), f'p{page} does not contain "{quote}"'
