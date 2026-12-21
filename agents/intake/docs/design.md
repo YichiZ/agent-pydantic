@@ -52,8 +52,7 @@ Neither is in iteration 1, which takes JSON events as the stand-in input.
   Medplum is swapped for the clinic's own FHIR endpoint; the agent's code does not change shape.
 - **Supabase holds our system:** the jobs that track each Temporal process, every step's output, and the payer rules
   (our business knowledge, not the EHR's). Not used in iteration 1; it arrives with jobs and Temporal.
-- **The EHR is its own module, `providers/medplum/`** (built in a separate session, branch
-  `claude/amazing-jemison-cb4d79`): Medplum 5.3.1 in Docker (FHIR at `http://localhost:8103/fhir/R4`, app at
+- **The EHR is its own module, `providers/medplum/`** (merged in PR #73): Medplum 5.3.1 in Docker (FHIR at `http://localhost:8103/fhir/R4`, app at
   `http://localhost:3000`), a Medplum project "EHR Sandbox", and `python -m providers.medplum.load_synthea`.
 - Access to Medplum: plain FHIR REST with `httpx` and OAuth2 client credentials from a Medplum ClientApplication:
   `MEDPLUM_BASE_URL`, `MEDPLUM_CLIENT_ID`, `MEDPLUM_CLIENT_SECRET` in `providers/medplum/.env.medplum` (gitignored).

@@ -21,10 +21,6 @@ decision out of the model and into code.
 
 ## Setup
 
-The Medplum setup (`providers/medplum/`: the Docker stack, `bootstrap.py`, `load_synthea.py` and `.env.medplum`)
-comes from the EHR branch `claude/amazing-jemison-cb4d79`, which has not merged yet. Until it does, check out
-`providers/medplum/` from that branch to run anything live.
-
 The e2e cases pin Medplum's patient ids: `tests/expected.json` names the patient each event must match, and the
 events in `events/` carry those patients' names and birth dates. A reseed (`load_synthea.py` on a fresh Medplum)
 makes new patients with new ids, so the cases must be rebuilt. No script does this; it is a manual step: pick new
