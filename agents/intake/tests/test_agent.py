@@ -82,3 +82,10 @@ def test_outcome_unknown_when_title_odd():
     assert outcome_of('# Referral: A — DONE') == 'UNKNOWN'
     assert outcome_of('no title at all') == 'UNKNOWN'
     assert outcome_of('## Patient\n# Referral: x') == 'UNKNOWN'
+
+
+def test_outcome_anchored_to_title_ending():
+    assert outcome_of('# Referral: A — MISSING DOCUMENTS: mark READY after fax') == 'MISSING DOCUMENTS'
+    assert outcome_of('# Referral: A - NEEDS REVIEW') == 'NEEDS REVIEW'
+    assert outcome_of('# Referral: A – READY: SUBMIT PRIOR AUTH') == 'READY'
+    assert outcome_of('# Referral: READY patient — DONE') == 'UNKNOWN'

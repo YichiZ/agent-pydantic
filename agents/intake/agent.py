@@ -19,6 +19,8 @@ from agents.intake.models import Event
 MODEL = os.environ.get('INTAKE_MODEL', 'openai-codex:gpt-6.1-terra')
 TOOLS = ('search_patients', 'get_coverage', 'payer_rule')
 OUTCOMES = ('READY', 'NEEDS REVIEW', 'MISSING DOCUMENTS')
+# The title ends ' — <OUTCOME>' or ' — <OUTCOME>: <action>'; em dash, en dash or hyphen.
+TITLE_ENDING = re.compile(rf' [—–-] ({"|".join(OUTCOMES)})(?::.*)?$')
 
 INSTRUCTIONS = """\
 You handle imaging referrals that arrive by fax or email for a clinic's intake coordinator.
@@ -122,8 +124,8 @@ def prompt(event: Event) -> str:
 
 def outcome_of(markdown: str) -> str:
     title = next((line for line in markdown.splitlines() if line.startswith('# ')), '')
-    found = re.findall('|'.join(OUTCOMES), title)
-    return found[-1] if found else 'UNKNOWN'
+    match = TITLE_ENDING.search(title.rstrip())
+    return match[1] if match else 'UNKNOWN'
 
 
 def _cost(responses: list[ModelResponse]) -> float | None:
