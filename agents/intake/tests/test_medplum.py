@@ -102,7 +102,7 @@ def test_get_coverage_reads_payer_from_include():
     [request] = server.fhir_requests()
     assert request.url.path == '/fhir/R4/Coverage'
     assert dict(request.url.params) == {
-        'beneficiary': 'Patient/p1', '_include': 'Coverage:payor', '_count': '10'}
+        'beneficiary': 'Patient/p1', '_include': 'Coverage:payor', '_count': '100'}
 
 
 def test_refreshes_token_on_401():

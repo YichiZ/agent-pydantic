@@ -165,7 +165,7 @@ turned off and a test checks that no span carries page text or field values.
   - Synthea's FHIR export has **no `Coverage` resources and no payer `Organization`s**. Payers appear only inside
     `Claim.insurance` and `ExplanationOfBenefit`. A derivation step must create one payer `Organization` per payer
     (Aetna, UnitedHealthcare, Medicare, …) and one `Coverage` per patient per payer period, with a member ID, and
-    must make sure some patients have Aetna, UnitedHealthcare and Medicare coverage active on the demo dates.
+    must make sure some patients have Aetna, UnitedHealthcare and Medicare coverage active on the test dates.
 
 ### How we know it works, and where it breaks
 

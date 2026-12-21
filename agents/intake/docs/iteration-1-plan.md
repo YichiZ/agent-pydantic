@@ -8,7 +8,7 @@
 
 **Tech Stack:** Python 3.13, uv, Pydantic AI 2.75, httpx, Logfire, Medplum (FHIR R4, local Docker from `providers/medplum/`).
 
-**Spec:** `docs/superpowers/specs/2026-12-19-referral-intake-design.md`, section "Iteration 1: events and one agent" and "Observability". No Temporal, Supabase, jobs table, PDFs or code-made decisions.
+**Spec:** `agents/intake/docs/design.md`, section "Iteration 1: events and one agent" and "Observability". No Temporal, Supabase, jobs table, PDFs or code-made decisions.
 
 ## Global Constraints
 
@@ -74,7 +74,7 @@
 - Produces:
   - `class Medplum`: `__init__(self, base_url: str, client_id: str, client_secret: str, transport: httpx.BaseTransport | None = None)`; `from_env() -> Medplum` (classmethod; raises `RuntimeError` naming the missing variable); `close()`; context manager.
   - `search_patients(self, name: str, birthdate: str) -> list[dict]`: `GET fhir/R4/Patient?name=<name>&birthdate=<YYYY-MM-DD>&_count=10`; each result `{'id', 'name' (given + family joined), 'birthdate', 'deceased': bool}`. A name with several words searches by family name (last word) and returns all hits for the agent to compare.
-  - `get_coverage(self, patient_id: str) -> list[dict]`: `GET fhir/R4/Coverage?beneficiary=Patient/<id>&_include=Coverage:payor&_count=10`; each `{'id', 'payer' (the included Organization's name, else payor display), 'member_id' (subscriberId), 'status', 'start', 'end'}`.
+  - `get_coverage(self, patient_id: str) -> list[dict]`: `GET fhir/R4/Coverage?beneficiary=Patient/<id>&_include=Coverage:payor&_count=100`; each `{'id', 'payer' (the included Organization's name, else payor display), 'member_id' (subscriberId), 'status', 'start', 'end'}`.
   - Token: fetched lazily on first request; on a 401 it fetches a new one and retries once. `MedplumError(Exception)` for any other non-2xx, with status and the first OperationOutcome text.
 
 - [ ] **Step 1: Failing tests** (a `MockTransport` handler that serves the token, Patient and Coverage bundles, and counts calls): `test_search_patients_shapes_results`, `test_search_patients_caps_results` (handler returns 15 entries → 10 returned, `_count=10` in the query), `test_get_coverage_reads_payer_from_include`, `test_refreshes_token_on_401` (first FHIR call 401 → second token fetched → result returned), `test_other_errors_raise_medplum_error`, `test_from_env_names_missing_variable(monkeypatch)`.

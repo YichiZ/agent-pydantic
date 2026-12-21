@@ -6,6 +6,7 @@ import httpx
 
 ENV_VARS = ('MEDPLUM_BASE_URL', 'MEDPLUM_CLIENT_ID', 'MEDPLUM_CLIENT_SECRET')
 PAGE_SIZE = 10
+COVERAGE_PAGE_SIZE = 100  # every coverage period a Synthea patient has fits in one page
 
 
 class MedplumError(Exception):
@@ -102,7 +103,7 @@ class Medplum:
     def get_coverage(self, patient_id: str) -> list[dict]:
         """Every Coverage for the patient, with the payer's name; the caller decides which plan is active."""
         bundle = self._get('fhir/R4/Coverage', {
-            'beneficiary': f'Patient/{patient_id}', '_include': 'Coverage:payor', '_count': PAGE_SIZE})
+            'beneficiary': f'Patient/{patient_id}', '_include': 'Coverage:payor', '_count': COVERAGE_PAGE_SIZE})
         orgs = {f'Organization/{o["id"]}': o.get('name') for o in _resources(bundle, 'include')
                 if o.get('resourceType') == 'Organization'}
         return [_coverage(r, orgs) for r in _resources(bundle, 'match') if r.get('resourceType') == 'Coverage']
