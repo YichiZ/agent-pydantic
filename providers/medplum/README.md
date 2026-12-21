@@ -1,55 +1,73 @@
 # Medplum (local EHR)
 
-A local [Medplum](https://www.medplum.com) FHIR R4 server loaded with [Synthea](https://synthetichealth.github.io/synthea/)
-synthetic patients. Agents read and write it over plain FHIR with `httpx`.
+A local [Medplum](https://www.medplum.com) FHIR R4 server loaded with synthetic patients from
+[Synthea](https://synthetichealth.github.io/synthea/). Agents read and write it over plain FHIR with `httpx`.
 
 | | |
 |---|---|
 | FHIR API | http://localhost:8103/fhir/R4 |
 | Web app | http://localhost:3000 |
 | Project | `EHR Sandbox` |
-| Credentials | `providers/medplum/.env.medplum` (gitignored): `MEDPLUM_BASE_URL`, `MEDPLUM_CLIENT_ID`, `MEDPLUM_CLIENT_SECRET`, plus a web app login |
+| Credentials | `providers/medplum/.env.medplum` (gitignored): `MEDPLUM_BASE_URL`, `MEDPLUM_CLIENT_ID`, `MEDPLUM_CLIENT_SECRET`, plus the web app login (`MEDPLUM_DEV_EMAIL`, `MEDPLUM_DEV_PASSWORD`) |
 
-## Start
+## Where the data comes from
+
+All patients are synthetic; none is a real person. The data is Synthea's ready-made sample, "100 Sample Synthetic
+Patient Records, FHIR R4", from [Synthea's downloads page](https://synthetichealth.github.io/synthea/downloads.html).
+Synthea is an open-source simulator: it models each person's life, illnesses, visits and insurance from public
+health statistics, and writes the result as FHIR R4.
+
+The data files stay on your machine in `providers/medplum/.synthea/`, which is gitignored, like `.env.medplum`. Only
+the code and these steps are in git.
+
+## 1. Start the server
 
 ```bash
 docker compose -f providers/medplum/docker-compose.yml up -d --wait
 ```
 
-On a fresh server, create the project and API client once. This writes `.env.medplum`:
+Data lives in the `medplum_medplum-postgres-data` Docker volume, so it survives restarts. `down -v` wipes it,
+including the project: delete `.env.medplum` and start again from step 3.
+
+## 2. Download the data
+
+From the repo root (36 MB zipped, about 470 MB unzipped):
+
+```bash
+mkdir -p providers/medplum/.synthea/sample \
+  && curl -L -o providers/medplum/.synthea/sample.zip \
+    https://synthetichealth.github.io/synthea-sample-data/downloads/latest/synthea_sample_data_fhir_latest.zip \
+  && unzip -q providers/medplum/.synthea/sample.zip -d providers/medplum/.synthea/sample
+```
+
+This gives one FHIR JSON file per patient, plus one for hospitals and one for practitioners. Each patient file is a
+FHIR transaction Bundle holding that person's whole history. Synthea regenerates the "latest" zip from time to time,
+so a later download gives different patients than the counts below.
+
+## 3. Create the project
+
+Creates the `EHR Sandbox` project, a dev login and an API client, and writes their credentials to `.env.medplum`:
 
 ```bash
 uv run python -m providers.medplum.bootstrap
 ```
 
-Data lives in the `medplum_medplum-postgres-data` volume, so it survives restarts. `down -v` wipes it, including the
-project and client: delete `.env.medplum` and bootstrap again.
-
-## Generate patients
-
-Synthea needs Java 17; this runs it in a container. The seed is fixed, so the same patients come out every time.
-Keep `-s 42 -cs 42 -p 50`: the intake agent's tests use these patients by name.
-
-From the repo root:
-
-```bash
-mkdir -p providers/medplum/.synthea && (cd providers/medplum/.synthea \
-  && gh release download master-branch-latest -R synthetichealth/synthea -p synthea-with-dependencies.jar \
-  && docker run --rm -v "$PWD":/work -w /work eclipse-temurin:17-jre java -jar synthea-with-dependencies.jar \
-    -s 42 -cs 42 -p 50 --exporter.baseDirectory=/work/output \
-    --exporter.csv.export=false --exporter.ccda.export=false Massachusetts)
-```
-
-`-p 50` asks for 50 living patients; the run also keeps the ones who died during the simulation (57 in total).
-
-## Load
+## 4. Import
 
 ```bash
 uv run --env-file providers/medplum/.env.medplum python -m providers.medplum.load_synthea
 ```
 
-Hospitals and practitioners load first, because patient bundles point to them by identifier, then payers, then one
-transaction per patient. Re-running skips patients already on the server. About 3 minutes for 57 patients.
+The loader sends the files to Medplum's FHIR API (`POST /fhir/R4`) as transaction bundles, the same way any app
+writes to an EHR. Each bundle is all-or-nothing:
+
+1. The hospital and practitioner files, because patient files point to them by identifier (e.g. a doctor's NPI).
+2. One bundle with the payer Organizations (see below).
+3. One transaction per patient: the Patient and their whole history (encounters, conditions, labs, notes, claims),
+   plus the derived Coverage.
+
+Re-running skips anything already loaded, so it is safe to run twice. A first load takes about 9 minutes: every
+patient is a lifetime of care, about 1,300 records each, 156,000 in all.
 
 Before upload, [synthea_transform.py](synthea_transform.py) makes the data look like a clinic's:
 
@@ -63,17 +81,34 @@ Before upload, [synthea_transform.py](synthea_transform.py) makes the data look 
 
 ## What the data has
 
-Seed 42 gives 57 patients (50 living), 3,219 encounters, 20,775 observations, 3,219 clinical notes
-(DocumentReference), claims and EOBs, 155 practitioners with NPIs, 9 payers and 111 Coverage resources. Living patients
-with coverage active on 2026-12-21: Aetna 3, UnitedHealthcare 4, Medicare 5.
+The zip loaded on 2026-12-20:
 
-Useful searches: `Patient?name=Kiehn&birthdate=2012-04-01`, `Coverage?beneficiary=Patient/<id>`,
-`Coverage?payor=Organization/<id>`, `Organization?type=pay`, `Practitioner?identifier=http://hl7.org/fhir/sid/us-npi|<npi>`.
-R4 has no search on `Coverage.period`, so check the period yourself.
+| | |
+|---|---|
+| Patients | 118 (100 living) |
+| Encounters | 6,886 |
+| Observations (labs, vitals) | 64,460 |
+| Clinical notes (DocumentReference) | 6,886 |
+| Payers / Coverage | 9 / 290 |
+| Living patients with coverage active on 2026-12-21 | Medicare 23, Humana 17, Medicaid 15, Anthem 12, Aetna 8, UnitedHealthcare 7, Blue Cross Blue Shield 6, Dual Eligible 5, Cigna Health 5 |
 
-Known gaps: the clinical note text (base64 in `DocumentReference`) and the mother's-maiden-name extension still
-carry Synthea's digits (`Aron520`). If `bootstrap` fails partway, the dev user already exists: `down -v` and run it
-again.
+It also has claims and EOBs, and practitioners with NPIs. The intake agent's tests use some of these patients by
+name, so re-downloading a newer zip means updating those tests.
 
-The default per-minute FHIR quota is raised in `docker-compose.yml`: one patient bundle is thousands of writes.
-Hosted Medplum's free tier can't raise it.
+## Using it
+
+- **Web app:** sign in at http://localhost:3000 with `MEDPLUM_DEV_EMAIL` and `MEDPLUM_DEV_PASSWORD` from
+  `.env.medplum`.
+- **Code:** pass the credentials with `--env-file providers/medplum/.env.medplum`.
+- **Useful searches:** `Patient?name=<family>&birthdate=<YYYY-MM-DD>`, `Coverage?beneficiary=Patient/<id>`,
+  `Coverage?payor=Organization/<id>`, `Organization?type=pay`,
+  `Practitioner?identifier=http://hl7.org/fhir/sid/us-npi|<npi>`. R4 has no search on `Coverage.period`, so check the
+  period yourself.
+
+## Notes
+
+- Known gaps: the clinical note text (base64 in `DocumentReference`) and the mother's-maiden-name extension still
+  carry Synthea's digits (`Aron520`).
+- If `bootstrap` fails partway, its dev user already exists: `down -v` and start again.
+- `docker-compose.yml` raises the default per-minute FHIR quota, because one patient bundle is thousands of writes.
+  Hosted Medplum's free tier can't raise it.
