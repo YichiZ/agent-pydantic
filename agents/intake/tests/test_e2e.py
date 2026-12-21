@@ -41,7 +41,8 @@ CASES = [pytest.param(file, case, id=file.removesuffix('.json'),
 
 @pytest.mark.parametrize(('file', 'case'), CASES)
 def test_event(deps, file, case):
-    with logfire.span('e2e {file}', file=file, kind=case['kind'], expected=case['outcome']) as span:
+    with logfire.span('e2e {file}', file=file, kind=case['kind'], expected=case['outcome'],
+                      aligned=False) as span:  # stays false if run_event raises
         result = run_event(load_event(EVENTS / file), deps)
         span.set_attributes({'outcome': result.outcome, 'aligned': result.outcome == case['outcome']})
     print(f'\n{result.event_id}  {result.outcome}  {result.seconds:.1f}s  {result.cost_usd}  {result.tool_calls} tool calls')
