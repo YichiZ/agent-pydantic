@@ -102,13 +102,27 @@ def broken(_messages, _info):
     raise RuntimeError('rate limited')
 
 
-def test_a_failed_rerun_removes_the_old_summary(tmp_path):
+@pytest.mark.parametrize('before', ['', 'Here is the summary.\n\n'])
+def test_a_failed_rerun_removes_the_old_summary(tmp_path, before):
     write_event(tmp_path, 'a', 'fax-1')
-    assert main(['run', str(tmp_path)], deps=deps(), model=scripted_model(LOOKUPS, READY)) == 0
+    assert main(['run', str(tmp_path)], deps=deps(), model=scripted_model(LOOKUPS, before + READY)) == 0
+    assert (tmp_path / 'a.md').exists()
 
     assert main(['run', str(tmp_path)], deps=deps(), model=FunctionModel(broken)) == 1
 
     assert not (tmp_path / 'a.md').exists()
+
+
+def test_missing_ehr_settings_remove_old_summaries(tmp_path, monkeypatch):
+    for name in ('a', 'b'):
+        write_event(tmp_path, name, name)
+        (tmp_path / f'{name}.md').write_text(READY)
+    for name in ENV_VARS:
+        monkeypatch.delenv(name, raising=False)
+
+    assert main(['run', str(tmp_path)]) == 1
+
+    assert not list(tmp_path.glob('*.md'))
 
 
 @pytest.mark.parametrize(('given', 'name', 'text'), [('notes.pdf', 'notes.md', '# My notes'), ('a.md', 'a.md', READY)])

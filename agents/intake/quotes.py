@@ -24,9 +24,9 @@ NOT_STARTED = re.compile(
     r'\b(?:plan\w*|refer\w*|order\w*|rec|recommend\w*|request\w*|schedul\w*|prescri\w*|authoriz\w*|approv\w*'
     r'|discuss\w*|offer\w*|advis\w*|will|to (?:start|begin|attend)|declined|refused|held|until|ended|discharged)\b'
     rf'|\b(?:no|not|never|without|off|stopped) (?:any )?{TREATMENT}', re.IGNORECASE)
-# After a start date: " - 10/20/2026", "to 10/20", "until Oct 20". `full` only if a year follows the numbers.
+# After a start date: " - 10/20/2026", "up to 10/20", "until Oct 20". `full` only if a year follows the numbers.
 TO_DATE = re.compile(
-    r'\s*(?:[-–—]|(?:to|through|thru|until)\b)\s*'
+    r'\s*(?:[-–—]+|(?:up to|to|through|thru|until)\b)\s*'
     r'(?P<end>\d{1,4}\s*[/.-]\s*\d{1,2}(?P<full>\s*[/.-]\s*\d{2})?'
     r'|(?:\d{1,2}\s+)?(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+\d)', re.IGNORECASE)
 SENTENCE_END = r'[.!?]\s+(?=[A-Z])|;'
@@ -62,10 +62,10 @@ def _started(before: str, after: str, last: date | None) -> bool:
     before = re.split(SENTENCE_END, before)[-1]
     headings = list(HEADING.finditer(before))
     before = before[headings[-1].start():] if headings else before
-    after = re.split(rf'{SENTENCE_END}|\S+:\s', after, maxsplit=1)[0]
-    to = TO_DATE.match(after)
+    to = TO_DATE.match(after)  # before the split: "09/08/2026 - 09/20/2026: 3 visits"
     if to and (last or to['full']) and not (last and _date(last).match(after, to.start('end'))):
         return False
+    after = re.split(rf'{SENTENCE_END}|\S+:\s', after, maxsplit=1)[0]
     after = after.partition(',')[0]  # "PT 09/08/2026, will continue at home" did start
     # The topic is the last one named before the date: "PT for back pain since" dates the pain. Else the first after it.
     # With a range, any treatment named before it will do: "PT for back pain 09/08/2026 - 10/20/2026".

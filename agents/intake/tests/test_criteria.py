@@ -290,7 +290,8 @@ def test_start_date_must_be_about_treatment(line, status):
     'PT 09/08/2026 - 10/20/2026, will continue home exercise program',
     'Completed PT 09/08/2026 to 10/20/2026 without relief of pain',
     'Completed 6 weeks of formal PT for low back pain 09/08/2026 - 10/20/2026',
-    'PT 09/08/2026-10/20/2026', 'PT Sept 8, 2026 - Oct 20, 2026'])
+    'PT 09/08/2026-10/20/2026', 'PT Sept 8, 2026 - Oct 20, 2026', 'Dates of care: 09/08/2026 - 10/20/2026: 9 visits',
+    'PT 09/08/2026 -- 10/20/2026', 'PT 09/08/2026 up to 10/20/2026'])
 def test_a_range_ends_the_course_on_its_own_end(line):
     start, own_end = day(date(2026, 9, 8), line), day(date(2026, 10, 20), line)
     visit = day(date(2026, 11, 17), 'Visit: 11/17/2026', 3)

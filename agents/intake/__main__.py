@@ -19,6 +19,7 @@ from agents.intake.agent import Deps, Result, run_event
 from agents.intake.medplum import Medplum, dotenv_settings
 from agents.intake.models import OUTCOMES
 from agents.intake.pdf import load_event, sha256
+from agents.intake.ready import outcome_of
 
 HOST = '127.0.0.1'  # the viewer has no login, so it is never served to other machines
 PORT = 8010
@@ -93,7 +94,7 @@ def remove_summary(file: Path) -> None:
     """Remove the summary of an earlier run, which may say READY. Only a summary: the path may be a typing mistake."""
     saved = file.with_suffix('.md')
     try:
-        if saved != file and saved.is_file() and saved.read_text().startswith('# Referral:'):
+        if saved != file and saved.is_file() and outcome_of(saved.read_text()) != 'UNKNOWN':
             saved.unlink()
     except (OSError, ValueError) as e:
         print(f'{saved}  not removed, and may be out of date: {one_line(e)}')
@@ -157,6 +158,7 @@ def main(argv: list[str] | None = None, deps: Deps | None = None, model=None,
         except RuntimeError as e:
             for file in files:
                 print(f'{file}  ERROR  {one_line(e)}')
+                remove_summary(file)
             print(totals([None] * len(files)))
             return 1
         deps, owned = Deps(ehr=ehr), ehr

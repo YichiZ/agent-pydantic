@@ -59,8 +59,9 @@ The last step matters most. Without it, the model could ignore the verdict.
 - Each date or length must appear in its own quote, and no course may end after the referral arrived. The sentence with
   the start date must be about treatment: "back pain since 09/01/2026" and "PT ordered 09/01/2026" are not a start. A
   length must be whole, not the 6 of "4-6 weeks". One bad date or length makes the length of that course unknown.
-- **If a date range follows the start date, the course ends when that range ends.** "PT 09/08/2026 - 09/20/2026" is 13
-  days. If the model gives a visit on 11/17/2026 as the end, code refuses the start and asks for the range's own end.
+- **If the start date begins a range, the course ends when that range ends.** A range is a dash, "to", "up to"
+  or "through", then a date. "PT 09/08/2026 - 09/20/2026" is 13 days. If the model gives a visit on 11/17/2026 as the
+  end, code refuses the start and asks for the range's own end.
 - "Continue for 4 more weeks" is a plan, not treatment.
 - A course still running ends on the date of the note that describes it.
 - Warning signs are the exception: if the fax mentions none, the list is empty. Otherwise every fax would be unknown.
@@ -200,7 +201,10 @@ that is not on its page, a date that is not in its quote, a changed answer after
 - **Attendance is not checked by number.** Neither policy sets a number of visits, so we do not invent one; the summary
   quotes the visits. A note saying "1 of 12 visits, no improvement" would pass.
 - **An end date from another place is not checked for meaning.** If no range follows the start date, a visit date can
-  stand for the end, even if the page says that treatment stopped earlier.
+  stand for the end, even if the page says that treatment stopped earlier. Code does not see these as ranges: two dates
+  with no dash between them, "PT start: … End: …", and a weekday before the end date.
+- **A dash followed by other numbers goes to a person:** "PT 09/08/2026 - 10/12 visits attended" looks like a range.
+  "PT 09/08/2026 until 10/20/2026" goes to a person too, because code refuses a start date with "until" near it.
 - **A certification period looks like dates of care.** "Certification: PT 09/08/2026 - 12/07/2026" can pass as treatment.
 - **"PT for low back pain since 09/08/2026" goes to a person,** because the date may be when the pain began.
 - **The one correction may also change other facts.** Code does not compare the two calls.
@@ -223,7 +227,7 @@ that is not on its page, a date that is not in its quote, a changed answer after
 | `agent.py` | A new step in the instructions; uses the tool and the READY check |
 | `citations.py` | Also finds a quote's place in the page's text |
 | `models.py` | The outcomes and the title's ending, moved from `agent.py` |
-| `__main__.py` | A failed run removes the event's old summary, which could still say READY |
+| `__main__.py` | A run that ends in an error removes the event's old summary, which could still say READY |
 | `tests/` | Offline tests, two changed answers, four new faxes |
 
 The agent's instructions change, so approving this design approves that too. The viewer needs no change. Moving the
