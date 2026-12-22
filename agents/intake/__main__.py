@@ -1,4 +1,5 @@
-"""`python -m agents.intake run PATH [PATH ...]`: run the intake agent over event files or folders of them."""
+"""`python -m agents.intake run PATH [PATH ...]`: run the intake agent over event files (JSON or PDF) or folders
+of JSON events."""
 
 import argparse
 import os
@@ -13,6 +14,7 @@ from pydantic import ValidationError
 from agents.intake.agent import OUTCOMES, Deps, Result, run_event
 from agents.intake.medplum import Medplum, dotenv_settings
 from agents.intake.models import load_event
+from agents.intake.pdf import pdf_to_event
 
 
 def trace_to_logfire() -> None:
@@ -39,9 +41,10 @@ def money(cost: float | None) -> str:
 
 def run_file(file: Path, deps: Deps, model) -> Result | None:
     try:
-        result = run_event(load_event(file), deps, model=model)
+        is_pdf = file.suffix.lower() == '.pdf'
+        result = run_event(pdf_to_event(file) if is_pdf else load_event(file), deps, model=model)
         print(result.markdown)
-        file.with_suffix('.md').write_text(result.markdown)
+        file.with_suffix('.pdf.md' if is_pdf else '.md').write_text(result.markdown)  # PDF and JSON runs both kept
     except Exception as e:  # a bad file, a model or EHR failure, or a failed save ends this event, not the run
         print(f'{file}  ERROR  {one_line(e)}')
         return None
@@ -63,7 +66,7 @@ def totals(results: list[Result | None]) -> str:
 def main(argv: list[str] | None = None, deps: Deps | None = None, model=None) -> int:
     parser = argparse.ArgumentParser(prog='python -m agents.intake', description='Run the referral intake agent.')
     commands = parser.add_subparsers(dest='command', required=True)
-    run = commands.add_parser('run', help='run each event file, or every *.json in a folder')
+    run = commands.add_parser('run', help='run each event file (.json or .pdf), or every *.json in a folder')
     run.add_argument('paths', nargs='+', type=Path)
     args = parser.parse_args(argv)
     trace_to_logfire()

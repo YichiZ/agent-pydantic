@@ -10,6 +10,7 @@ from pydantic_ai.models.function import FunctionModel
 from agents.intake.__main__ import main
 from agents.intake.agent import Deps
 from agents.intake.medplum import ENV_VARS, MedplumError
+from agents.intake.models import load_event
 from agents.intake.tests.fakes import FakeEhr, scripted_model
 
 PATIENT = {'id': 'p1', 'name': 'Maria Garcia', 'birthdate': '1961-04-07', 'deceased': False}
@@ -62,6 +63,17 @@ def test_run_folder_prints_and_saves(tmp_path, capsys):
     assert results[0].endswith('  $-  1 tool calls')
     assert READY.splitlines()[0] in lines
     assert lines[-1].startswith('2 events  READY 2  $-  mean ')
+
+
+def test_run_pdf_keeps_the_json_summary(tmp_path, monkeypatch):
+    write_event(tmp_path, 'a', 'fax-1')
+    (tmp_path / 'a.md').write_text('from the json run')
+    monkeypatch.setattr('agents.intake.__main__.pdf_to_event', lambda file: load_event(file.with_suffix('.json')))
+
+    assert main(['run', str(tmp_path / 'a.pdf')], deps=deps(), model=scripted_model([SEARCH], READY)) == 0
+
+    assert (tmp_path / 'a.pdf.md').read_text() == READY
+    assert (tmp_path / 'a.md').read_text() == 'from the json run'
 
 
 def test_run_skips_invalid_event(tmp_path, capsys):

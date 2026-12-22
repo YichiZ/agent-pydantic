@@ -7,6 +7,7 @@ summary ends in one of `READY`, `NEEDS REVIEW` or `MISSING DOCUMENTS` with the n
 every value it used.
 
 ```
+event.pdf ─► OCR, page by page (pdf.py) ─► event
 event.json ─► intake agent (Pydantic AI) ─► Markdown summary (printed and saved next to the event)
                  │ tools
                  ├─ search_patients(name, dob)    → Medplum FHIR: Patient?birthdate=…&name=…
@@ -82,20 +83,27 @@ in [docs/iteration-1-plan.md](docs/iteration-1-plan.md)). The offline tests do n
 2. Log in to Codex once with `codex login`. The default model, `openai-codex:gpt-6.1-terra`, runs on the Codex
    subscription, not on an API key.
 
+3. To run PDFs, install Tesseract: `brew install tesseract`.
+
 ## Run
 
 ```bash
 uv run python -m agents.intake run path/to/event.json
+uv run python -m agents.intake run path/to/event.pdf # read with OCR
 uv run python -m agents.intake run path/to/events/   # every *.json, sorted
 uv run pytest agents/intake                          # offline: fake EHR, scripted model
 uv run pytest -m e2e agents/intake -v                # live: events/ against Medplum
 ```
 
-For each event it prints the summary, saves it as `<event>.md` next to the event JSON, and prints one line:
+For each event it prints the summary, saves it next to the event as `<event>.md` (`<event>.pdf.md` for a PDF), and
+prints one line:
 
 ```
 fax-2026-12-21-0812  READY  14.2s  $0.0123  3 tool calls
 ```
+
+A PDF supplies only the pages. The sender and received time come from the event JSON of the same name, which must sit
+next to it. The page image is always read with OCR, twice (about 1.5 s per page), never the PDF's hidden text.
 
 An invalid event, an EHR failure the agent cannot recover from or a model error prints `<file>  ERROR  <reason>`
 and the run moves on to the next event. The last line totals the run: events, count per outcome, total cost and
@@ -152,6 +160,33 @@ $0.133 at list price ($0.066 per 13 events). From Logfire, where each case is an
 
 The one miss is the same as on the old data: the subscriber-DOB case (`fax-2026-12-21-1233`, Shaun Reynolds, card
 names only the subscriber Robert Reynolds with another DOB) comes out READY in both runs.
+
+### PDFs (2026-12-21)
+
+Each event also exists as a fax-like PDF: `events/<event_id>.pdf`, with a fax header, speckle and a tilted insurance
+card. The agent is unchanged; only the page text now comes from OCR.
+
+| | JSON, 1 run | PDF, 2 runs |
+|---|---|---|
+| Normal cases | 10/10 | 10/10, 10/10 |
+| Tricky cases | 2/3 | 2/3, 2/3 |
+
+Each page is read twice, because one Tesseract pass silently drops lines, and which lines depends on the page mode.
+Of the 255 pieces of text on the 29 pages:
+
+| Reading | Lost | Examples |
+|---|---|---|
+| 200 dpi, mode 6 | 17 | `Priority:` on 4 faxes, a patient's name and DOB |
+| 300 dpi, mode 6 | 15 | `Priority:` on 3 faxes, the payer on 2 cards |
+| 200 dpi, mode 4 | 8 | "Aetna" on 4 cards, a member ID |
+| 200 dpi mode 4 and 300 dpi mode 6 (used) | 2 | "Aetna" on one card (page 1 also names it), the smudged DOB |
+
+The outcomes did not show this: the 300 dpi single pass also scored 10/10 and 2/3, because no lost priority happened to
+be STAT. At 200 dpi, mode 6, `0904` came out NEEDS REVIEW because "JESUSA G BARTELL" was read as "JESUSAG BARTELL".
+
+Known limits: the settings were picked on these same 13 faxes, so others may do worse. A line that both readings drop
+is not noticed. Small misreads remain ("R05.9" as "RO5.9"). A page scanned sideways comes out as noise, without an
+error.
 
 ### Seed-42 data (2026-12-20)
 

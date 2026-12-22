@@ -24,6 +24,7 @@ dependencies = [
     "pydantic-ai>=2.71.0",
     "pydantic-ai-harness[playwright]>=0.75.0",
     "pypdf>=7.4.0",
+    "pypdfium2>=5.16.0",
     "python-dotenv>=1.2.4",
     "pyyaml>=6.0.4",
     "scikit-learn>=1.9.1",

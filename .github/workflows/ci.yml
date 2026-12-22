@@ -16,6 +16,7 @@ jobs:
       - run: uv sync
       - run: uv run ruff check agents
       - run: uv run playwright install --with-deps chromium
+      - run: sudo apt-get install -y tesseract-ocr  # reads the intake agent's PDFs
       # Offline suite: scripted models, no API keys. Tests that need Postgres skip without it.
       - run: uv run pytest -q
 
