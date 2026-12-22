@@ -4,8 +4,7 @@ the page it cites."""
 import re
 from itertools import groupby, pairwise
 
-from agents.intake.agent import TITLE_ENDING
-from agents.intake.models import Page, Word
+from agents.intake.models import TITLE_ENDING, Page, Word
 
 # A page reference, or a quote in curly or straight marks. The model mixes them, so the last form takes any pair.
 PAGE_OR_QUOTE = re.compile(r'\bp(?P<page>\d{1,4})\b|“(?P<curly>[^“”]+)”|["“](?P<straight>[^"“”]+)["”]')

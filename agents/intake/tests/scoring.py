@@ -2,9 +2,9 @@
 
 import re
 
-from agents.intake.agent import TITLE_ENDING, outcome_of
+from agents.intake.agent import outcome_of
 from agents.intake.citations import FOLLOWING, cite, find
-from agents.intake.models import Page
+from agents.intake.models import TITLE_ENDING, Page
 
 CHECKS = ('outcome', 'patient', 'approval', 'facts', 'missing', 'reason', 'quotes')
 

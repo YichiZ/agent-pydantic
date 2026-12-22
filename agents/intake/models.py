@@ -1,11 +1,15 @@
 """The referral event: one fax or email. Its metadata comes from a JSON file, its pages from OCR of the PDF."""
 
+import re
 from pathlib import Path
 from typing import Literal
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
 FORBID_EXTRA = ConfigDict(extra='forbid')
+OUTCOMES = ('READY', 'NEEDS REVIEW', 'MISSING DOCUMENTS')
+# The title ends ' — <OUTCOME>' or ' — <OUTCOME>: <action>'; em dash, en dash or hyphen.
+TITLE_ENDING = re.compile(rf' [—–-] ({"|".join(OUTCOMES)})(?::.*)?$')
 
 
 class Word(BaseModel):

@@ -1,7 +1,6 @@
 """The referral intake agent: reads one event, checks the EHR and payer rules, writes a Markdown summary."""
 
 import os
-import re
 import time
 from dataclasses import dataclass
 from functools import cache
@@ -14,13 +13,10 @@ from pydantic_ai.models import Model
 
 from agents.intake import rules
 from agents.intake.medplum import MedplumError
-from agents.intake.models import Event
+from agents.intake.models import TITLE_ENDING, Event
 
 MODEL = os.environ.get('INTAKE_MODEL', 'openai-codex:gpt-6.1-terra')
 TOOLS = ('search_patients', 'get_coverage', 'payer_rule')
-OUTCOMES = ('READY', 'NEEDS REVIEW', 'MISSING DOCUMENTS')
-# The title ends ' — <OUTCOME>' or ' — <OUTCOME>: <action>'; em dash, en dash or hyphen.
-TITLE_ENDING = re.compile(rf' [—–-] ({"|".join(OUTCOMES)})(?::.*)?$')
 
 INSTRUCTIONS = """\
 You handle imaging referrals that arrive by fax or email for a clinic's intake coordinator.

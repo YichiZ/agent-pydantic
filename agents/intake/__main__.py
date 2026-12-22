@@ -15,8 +15,9 @@ import uvicorn
 from pydantic import ValidationError
 
 from agents.intake import jobs
-from agents.intake.agent import OUTCOMES, Deps, Result, run_event
+from agents.intake.agent import Deps, Result, run_event
 from agents.intake.medplum import Medplum, dotenv_settings
+from agents.intake.models import OUTCOMES
 from agents.intake.pdf import load_event, sha256
 
 HOST = '127.0.0.1'  # the viewer has no login, so it is never served to other machines
