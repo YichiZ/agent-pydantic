@@ -6,8 +6,8 @@ from typing import Literal
 
 from pydantic import BaseModel
 
-from agents.intake.citations import find
 from agents.intake.models import Event, Page
+from agents.intake.quotes import on_page, says_date, says_length
 
 Status = Literal['met', 'not met', 'unknown']
 Condition = tuple[Status, list[str], list[str]]  # status, reasons, questions
@@ -97,13 +97,12 @@ WORDING = {
         'question': 'Was the knee injured?'},
 }
 XRAY_QUESTION = 'Were X-rays of the knee taken, and what did they show?'
-NO_TREATMENT: Condition = ('unknown', ['The fax records no treatment'],
-                           ['What treatment was tried, from when to when, and did it help?'])
+NO_TREATMENT = 'The fax records no treatment with dates or a length'
+NOTE_QUESTION = 'Can you send the treatment note, with its dates and result?'
 TREATMENT_NAMES = {'chiropractic': 'chiropractic care', 'other': 'treatment'}
 
-OTHER_PLAN = re.compile('medicare|medicaid', re.IGNORECASE)
+OTHER_PLAN = re.compile('medicare|medicaid')
 DAYS = {'days': 1, 'weeks': 7, 'months': 28}  # a month is at least 28 days
-NUMBERS = 'one two three four five six seven eight nine ten eleven twelve'.split()
 
 
 def has_criteria(payer_key: str | None, cpt: str | None) -> bool:
@@ -112,57 +111,50 @@ def has_criteria(payer_key: str | None, cpt: str | None) -> bool:
 
 # --- quotes ---
 
-def _day_pattern(day: date) -> str:
-    year = rf'(?:{day.year}|{day:%y})'
-    return (rf'(?<![\d/])0?{day.month}/0?{day.day}/{year}(?!\d)|(?<!\d){day.isoformat()}(?!\d)'
-            rf'|\b(?:{day:%B}|{day:%b}\.?) 0?{day.day},? {day.year}\b')
-
-
-def _length_pattern(length: Length) -> str:
-    """Not the end of a range or a plan: "4 - 6 weeks", "up to 6 weeks" and "2 of 6 weeks" don't say 6 weeks."""
-    # ponytail: no abbreviations ("6 wks") and no numbers above twelve in words; those lengths count as unclear.
-    word = f'|{NUMBERS[length.count - 1]}' if 1 <= length.count <= len(NUMBERS) else ''
-    return rf'(?<![\w./–-])(?<!\bto )(?<!\d [–-] )(?<!\d o[fr] )(?:{length.count}{word})[\s-]*{length.unit[:-1]}s?\b'
-
-
 def _supported(facts: Facts, pages: list[Page]) -> tuple[Facts, list[str]]:
-    """The facts with every unsupported one turned to unclear, and what is wrong with each of those. A warning sign
-    stays even if its quote is wrong: a person must look at it."""
+    """The facts with every unsupported one turned to unclear, and what is wrong with each of those."""
     by_number = {page.page: page for page in pages}
     problems = []
 
-    def holds(name: str, quote: Quote | None, value: object = '', pattern: str = '') -> bool:
-        if quote is None:
-            problem = 'needs a quote'
-        elif quote.page not in by_number or not find(quote.text, by_number[quote.page])[0]:
-            problem = f'"{quote.text}" is not on p{quote.page}'
-        elif not re.search(pattern, quote.text, re.IGNORECASE):
-            problem = f'{value} is not in its quote "{quote.text}"'
-        else:
+    def holds(name: str, quote: Quote | None) -> bool:
+        if quote and on_page(quote.text, by_number.get(quote.page)):
             return True
-        problems.append(f'{name}: {problem}')
+        problems.append(f'{name}: "{quote.text}" is not on p{quote.page}' if quote else f'{name}: needs a quote')
         return False
 
     def fact(name: str, given: Fact) -> Fact:
         nothing_said = given.answer == 'unclear' and given.quote is None
         return given if nothing_said or holds(name, given.quote) else Fact()
 
-    def day(name: str, given: Day | None) -> Day | None:
-        return given if given and holds(name, given.quote, given.date, _day_pattern(given.date)) else None
+    def day(name: str, given: Day) -> bool:
+        if not holds(name, given.quote):
+            return False
+        if says_date(given.quote.text, given.date):
+            return True
+        problems.append(f'{name}: {given.date} is not in its quote "{given.quote.text}"')
+        return False
+
+    def length(name: str, given: Length, dated: bool) -> bool:
+        if not holds(name, given.quote):
+            return False
+        if says_length(given.quote.text, by_number[given.quote.page], given.count, given.unit, dated):
+            return True
+        problems.append(f'{name}: "{given.quote.text}" does not say that a treatment lasted {given.count} {given.unit}. '
+                        'Quote the words that name the treatment and its length, not a plan, a limit or symptoms')
+        return False
 
     def course(number: int, given: Course) -> Course:
         name = f'course {number} ({given.kind})'
-        length = given.length
+        times = [day(f'{name} {end}', when) for end, when in (('start', given.start), ('end', given.end)) if when]
+        if given.length:
+            times.append(length(f'{name} length', given.length, times == [True, True]))
+        # One bad date or length spoils the others: "started 12/1, 8 weeks" is not 8 weeks on 12/21.
+        no_times = {} if all(times) else {'start': None, 'end': None, 'length': None}
         nothing_said = given.result == 'unclear' and given.result_quote is None
         result_holds = nothing_said or holds(f'{name} result', given.result_quote)
+        no_result = {} if result_holds else {'result': 'unclear', 'result_quote': None}
         return given.model_copy(update={
-            'start': day(f'{name} start', given.start),
-            'end': day(f'{name} end', given.end),
-            'length': length if length and holds(f'{name} length', length.quote, f'{length.count} {length.unit}',
-                                                 _length_pattern(length)) else None,
-            'same_area': fact(f'{name} same_area', given.same_area),
-            'result': given.result if result_holds else 'unclear',
-            'result_quote': given.result_quote if result_holds else None})
+            'same_area': fact(f'{name} same_area', given.same_area), **no_times, **no_result})
 
     for sign in facts.warning_signs:
         holds(f'warning sign ({sign.kind})', sign.quote)
@@ -253,14 +245,14 @@ def _course(course: Course, received: date, weeks: int, asks: str) -> Condition:
 def check(payer_key: str, cpt: str, facts: Facts, event: Event) -> Verdict:
     """Whether the facts meet the insurer's criteria for the exam, with the reasons and what to ask the provider."""
     policy = POLICIES.get((payer_key, cpt))
-    if any(OTHER_PLAN.search(page.text) for page in event.pages):
+    if any(OTHER_PLAN.search(re.sub(r'[\W_]+', '', page.text).lower()) for page in event.pages):  # "Medi-" / "care"
         policy = None
-    signs = [f'Warning sign on p{sign.quote.page}: {sign.kind}. A person must review it first.'
-             for sign in facts.warning_signs]
+    signs = [_sign(sign, event.pages) for sign in facts.warning_signs]
     if policy is None or signs:
         no_policy = [] if policy else ['There are no criteria for this plan and exam; a person must check it.']
         return _verdict('unknown', 'NEEDS REVIEW', signs + no_policy, [], policy)
 
+    recorded = any(course.start or course.end or course.length for course in facts.courses)  # usable or not
     facts, _ = _supported(facts, event.pages)
     received = event.received_at.date()
     status, reasons, questions = _any([_way(way, policy['name'], facts, received) for way in policy['ways']])
@@ -270,8 +262,11 @@ def check(payer_key: str, cpt: str, facts: Facts, event: Event) -> Verdict:
         status, reasons, questions = 'unknown', reasons + why, questions + (ask or [XRAY_QUESTION])
     if status == 'not met':
         reasons = [*reasons, f'{policy["name"]} is not met by the ways we check']
-    recorded = any(_days(course, received) is not None for course in facts.courses)
-    outcome = 'READY' if status == 'met' else 'NEEDS REVIEW' if recorded else 'MISSING DOCUMENTS'
+    outcome = 'READY' if status == 'met' else 'NEEDS REVIEW'
+    if not recorded:
+        reasons = [NO_TREATMENT, *reasons]
+        if status == 'unknown':
+            outcome, questions = 'MISSING DOCUMENTS', [NOTE_QUESTION, *questions]
     return _verdict(status, outcome, [f'{reason}.' for reason in reasons], questions, policy)
 
 
@@ -279,7 +274,13 @@ def _way(way: tuple[str, str, int, str], policy_name: str, facts: Facts, receive
     name, needed, weeks, when = way
     asks = f'{policy_name} asks for {weeks} weeks {when}'
     courses = [_course(course, received, weeks, asks) for course in facts.courses]
-    return _all([_fact(name, needed, getattr(facts, name)), _any(courses or [NO_TREATMENT])])
+    return _all([_fact(name, needed, getattr(facts, name)), _any(courses or [('unknown', [], [])])])
+
+
+def _sign(sign: WarningSign, pages: list[Page]) -> str:
+    found = any(page.page == sign.quote.page and on_page(sign.quote.text, page) for page in pages)
+    where = _cited(sign.quote) if found else ', but its quote was not found in the fax'
+    return f'Warning sign: {sign.kind}{where}. A person must review it first.'
 
 
 def _verdict(status: Status, outcome: str, reasons: list[str], questions: list[str], policy: dict | None) -> Verdict:
