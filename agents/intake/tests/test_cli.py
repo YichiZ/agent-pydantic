@@ -20,7 +20,7 @@ from agents.intake.models import Page
 from agents.intake.tests.fakes import FakeEhr, scripted_model
 
 PATIENT = {'id': 'p1', 'name': 'Maria Garcia', 'birthdate': '1961-04-07', 'deceased': False}
-READY = '# Referral: Maria Garcia, lumbar MRI — READY: SUBMIT PRIOR AUTH\n\n**Next action:** submit.'
+READY = '# Referral: Maria Garcia, lumbar MRI — READY: SUBMIT PRIOR AUTH\n\n**Next action:** submit.\n\nPatient/p1'
 REVIEW = '# Referral: Maria Garcia, lumbar MRI — NEEDS REVIEW: EHR DOWN\n\n**Next action:** retry.'
 SEARCH = ('search_patients', {'name': 'Maria Garcia', 'birthdate': '1961-04-07'})
 LOOKUPS = [('get_coverage', {'patient_id': 'p1'}), ('payer_rule', {'payer': 'Medicare', 'procedure': '72148'})]

@@ -1,4 +1,6 @@
-from agents.intake.rules import CPT_DESCRIPTIONS, PAYER_RULES, PROCEDURE_ALIASES, payer_key, payer_rule
+import pytest
+
+from agents.intake.rules import CPT_DESCRIPTIONS, PAYER_RULES, PROCEDURE_ALIASES, cpt_code, payer_key, payer_rule
 
 
 def test_alias_maps_lumbar_mri():
@@ -59,6 +61,12 @@ def test_table_covers_every_code():
 def test_knee_side_wordings():
     for wording in ('MRI of the right knee without contrast', 'MRI left knee without contrast'):
         assert payer_rule('UnitedHealthcare', wording)['cpt'] == '73721'
+
+
+@pytest.mark.parametrize('wording', ['72148', ' 72148. ', 'CPT 72148', 'cpt: 72148', 'CPT code 72148', 'Lumbar  MRI'])
+def test_cpt_code_of_a_wording(wording):
+    assert cpt_code(wording) == '72148'
+    assert payer_rule('Aetna', wording)['cpt'] == '72148'
 
 
 def test_payer_key_normalises():

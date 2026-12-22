@@ -19,7 +19,8 @@ EVENT = Event.model_validate({
 })
 PATIENT = {'id': 'p1', 'name': 'Maria Garcia', 'birthdate': '1961-04-07', 'deceased': False}
 COVERAGE = {'id': 'c1', 'payer': 'Aetna', 'member_id': 'AET-1', 'status': 'active', 'start': '2026-01-01', 'end': None}
-READY = '# Referral: Maria Garcia, lumbar MRI — READY: SUBMIT PRIOR AUTH\n\n**Next action:** submit.'
+READY = ('# Referral: Maria Garcia, lumbar MRI — READY: SUBMIT PRIOR AUTH\n\n'
+         '**Next action:** submit.\n\nMatched `Patient/p1`.')
 REVIEW = READY.replace('READY: SUBMIT PRIOR AUTH', 'NEEDS REVIEW: ASK THE PROVIDER')
 
 
@@ -104,7 +105,10 @@ def test_outcome_anchored_to_title_ending():
 # --- refusing a READY the lookups do not support ---
 
 NOTE = 'Ankle reflex reduced on exam. Lumbar spine.\nPT 09/01/2026 - 11/17/2026\nPain not improved'
-FAX = EVENT.model_copy(update={'pages': [Page(page=1, text=NOTE, words=words(NOTE, 0.1))]})
+SHORT = 'PT 12/03/2026 - 12/16/2026'
+FAX = EVENT.model_copy(update={'pages': [Page(page=1, text=NOTE, words=words(NOTE, 0.1)),
+                                       Page(page=2, text=SHORT, words=words(SHORT, 0.1))]})
+TWO_WEEKS = ('2026-12-03', '2026-12-16', {'page': 2, 'text': SHORT})  # as in 2119
 LOOKUPS = [('get_coverage', {'patient_id': 'p1'}), ('payer_rule', {'payer': 'Aetna', 'procedure': '72148'})]
 UNCLEAR = {'answer': 'unclear'}
 
@@ -117,11 +121,14 @@ def yes(text: str) -> dict:
     return {'answer': 'yes', 'quote': quote(text)}
 
 
-def check(nerve_finding: dict, cpt: str = '72148', payer: str = 'Aetna') -> tuple[str, dict]:
-    """A check_criteria call: 11 weeks of therapy that did not help, and this nerve finding."""
-    line = quote('PT 09/01/2026 - 11/17/2026')
-    course = {'kind': 'therapy', 'start': {'date': '2026-09-01', 'quote': line},
-              'end': {'date': '2026-11-17', 'quote': line}, 'same_area': yes('Lumbar spine'),
+ELEVEN_WEEKS = ('2026-09-01', '2026-11-17', quote('PT 09/01/2026 - 11/17/2026'))
+
+
+def check(nerve_finding: dict, cpt: str = '72148', payer: str = 'Aetna', treated=ELEVEN_WEEKS) -> tuple[str, dict]:
+    """A check_criteria call: this nerve finding, and therapy that did not help."""
+    start, end, line = treated
+    course = {'kind': 'therapy', 'start': {'date': start, 'quote': line},
+              'end': {'date': end, 'quote': line}, 'same_area': yes('Lumbar spine'),
               'result': 'not improved', 'result_quote': quote('Pain not improved')}
     facts = {'injury': UNCLEAR, 'nerve_finding': nerve_finding, 'degenerative': UNCLEAR, 'courses': [course]}
     return 'check_criteria', {'payer': payer, 'cpt': cpt, 'facts': facts}
@@ -136,8 +143,9 @@ def ended(day: str | None, payer: str = 'Aetna') -> dict:
     return {**COVERAGE, 'payer': payer, 'end': day}
 
 
-def run(calls: list[tuple[str, dict]], *answers: str, coverage: dict = COVERAGE):
-    """The run's result or the error that ended it, what each tool returned, each refusal, and the count of answers."""
+def run(calls: list, *answers: str, coverage: dict = COVERAGE, ehr: dict[str, list[dict]] | None = None):
+    """The run's result or the error that ended it, what each tool returned, each refusal, and the count of answers.
+    `ehr` is the coverage of each patient; without it, p1 has only `coverage`."""
     inner, seen = scripted_model(calls, *answers), []
 
     def capture(messages, info):
@@ -145,7 +153,7 @@ def run(calls: list[tuple[str, dict]], *answers: str, coverage: dict = COVERAGE)
         return inner.function(messages, info)
 
     try:
-        result = run_event(FAX, Deps(ehr=FakeEhr([PATIENT], {'p1': [coverage]})), model=FunctionModel(capture))
+        result = run_event(FAX, Deps(ehr=FakeEhr([PATIENT], ehr or {'p1': [coverage]})), model=FunctionModel(capture))
     except UnexpectedModelBehavior as e:
         result = e
     returns = [p.content for p in seen[-1] if isinstance(p, ToolReturnPart)]
@@ -240,5 +248,112 @@ def test_review_and_missing_are_never_refused(outcome):
 def test_events_do_not_share_state():
     deps = Deps(ehr=FakeEhr([PATIENT], {'p1': [COVERAGE]}))
     assert run_event(FAX, deps, model=scripted_model([*LOOKUPS, MET], READY)).outcome == 'READY'
-    with pytest.raises(UnexpectedModelBehavior):
-        run_event(FAX, deps, model=scripted_model(LOOKUPS, READY))
+    for calls in (LOOKUPS, []):
+        with pytest.raises(UnexpectedModelBehavior):
+            run_event(FAX, deps, model=scripted_model(calls, READY))
+
+
+# --- Medicare and Medicaid plans of an insurer with criteria ---
+
+PLANS = ['Aetna Medicare Advantage', 'Aetna Better Health (Medicaid)']
+
+
+@pytest.mark.parametrize('plan', PLANS)
+def test_plan_named_only_in_the_argument(plan):
+    calls = [*LOOKUPS, check(yes('Ankle reflex reduced'), payer=plan), MET]
+    result, returns, _, _ = run(calls, READY)
+    assert [r['status'] for r in returns[-2:]] == ['unknown', 'unknown']
+    assert isinstance(result, UnexpectedModelBehavior)
+
+
+@pytest.mark.parametrize('plan', PLANS)
+def test_plan_named_only_in_the_ehr(plan):
+    _, returns, _, _ = run([*LOOKUPS, MET], REVIEW, coverage=ended(None, plan))
+    assert returns[-1]['status'] == 'unknown'
+    assert_refused([*LOOKUPS, MET], says=plan, coverage=ended(None, plan))
+    assert_refused([LOOKUPS[1], MET, LOOKUPS[0]], says=plan, coverage=ended(None, plan))  # checked before the lookup
+
+
+def test_plan_of_a_namesake_or_the_past_does_not_count():
+    namesake = {'p1': [COVERAGE, ended('2026-06-30', PLANS[0])], 'p2': [ended(None, PLANS[0])]}
+    calls = [('get_coverage', {'patient_id': 'p2'}), *LOOKUPS, MET]
+    assert run(calls, READY, ehr=namesake)[0].outcome == 'READY'
+
+
+# --- arguments the model may get wrong ---
+
+@pytest.mark.parametrize('cpt', ['CPT 72148', ' 72148. ', 'MRI L-spine w/o contrast'])
+def test_exam_may_be_worded(cpt):
+    assert run([*LOOKUPS, check(yes('Ankle reflex reduced'), cpt=cpt)], READY)[0].outcome == 'READY'
+
+
+@pytest.mark.parametrize('wrong', [{'payer': 'Choice POS II'}, {'cpt': '99999'}, {'payer': 'UnitedHealthcare'}])
+def test_wrong_payer_or_exam_can_be_corrected(wrong):
+    result, returns, _, _ = run([*LOOKUPS, check(yes('Ankle reflex reduced'), **wrong), MET], READY)
+    assert returns[-2]['status'] == 'unknown'
+    assert all(value in returns[-2]['looked_for'] for value in wrong.values())
+    assert result.outcome == 'READY'
+
+
+def test_malformed_facts_can_be_corrected_twice():
+    us_date = check(yes('Ankle reflex reduced'), treated=('09/01/2026', '11/17/2026', ELEVEN_WEEKS[2]))
+    assert run([*LOOKUPS, us_date, us_date, MET], READY)[0].outcome == 'READY'
+
+
+def test_same_misquote_twice_in_one_turn_is_one_mistake():
+    result, returns, _, _ = run([*LOOKUPS, [MISQUOTED, MISQUOTED], MET], READY)
+    assert returns[-3] == returns[-2]
+    assert 'unclear' in returns[-2]['error']
+    assert result.outcome == 'READY'
+
+
+# --- what READY needs ---
+
+def test_not_met_refuses_ready():
+    short = check(yes('Ankle reflex reduced'), treated=TWO_WEEKS)
+    _, returns, _, _ = run([*LOOKUPS, short], REVIEW)
+    assert returns[-1]['status'] == 'not met'
+    assert_refused([*LOOKUPS, short], says='"not met"')
+
+
+def test_ready_needs_a_found_rule():
+    assert_refused([LOOKUPS[0], ('payer_rule', {'payer': 'Aetna', 'procedure': 'PET scan'})], says='payer_rule')
+
+
+def test_every_exam_needs_its_own_verdict():
+    knee = ('payer_rule', {'payer': 'Aetna', 'procedure': '73721'})
+    assert_refused([*LOOKUPS, knee, MET], says='73721')
+
+
+def test_all_coverages_and_lookups_count():
+    both = [ended('2025-12-31', 'Medicare'), COVERAGE]
+    calls = [*LOOKUPS, ('get_coverage', {'patient_id': 'p2'}), LOOKUPS[0], MET]
+    assert run(calls, READY, ehr={'p1': both, 'p2': []})[0].outcome == 'READY'
+
+
+def test_only_the_named_patients_coverage_counts():
+    calls = [*LOOKUPS, ('get_coverage', {'patient_id': 'p2'}), MET]
+    assert_refused(calls, says='coverage', ehr={'p1': [], 'p2': [COVERAGE]})
+    for unknown in (READY.replace('Patient/p1', 'Patient/p9'), READY.replace('Patient/p1', 'Maria')):
+        assert_refused([*LOOKUPS, MET], unknown, says='Patient/<id>')
+
+
+def test_another_insurers_rule_does_not_bypass_criteria():
+    united = ('payer_rule', {'payer': 'UnitedHealthcare', 'procedure': '72148'})
+    ehr = {'p1': [COVERAGE, ended(None, 'UnitedHealthcare')]}
+    assert_refused([LOOKUPS[0], united], says='check_criteria', ehr=ehr)
+    assert run([LOOKUPS[0], united, MET], READY, ehr=ehr)[0].outcome == 'READY'
+
+
+def test_refusal_lists_every_gap():
+    _, _, [first, *_], _ = run([], READY)
+    assert all(tool in first for tool in ('get_coverage', 'payer_rule', 'check_criteria'))
+    _, _, [first, *_], _ = run(LOOKUPS[1:], READY)
+    assert 'get_coverage' in first and 'check_criteria' in first
+
+
+@pytest.mark.parametrize(('end', 'ready'), [('2026-12', True), ('2026', True), ('2026-11', False), ('2025', False),
+                                            ('2026-12-21T00:00:00Z', True)])
+def test_partial_end_date_lasts_to_its_end(end, ready):
+    result = run([*LOOKUPS, MET], READY, coverage=ended(end))[0]
+    assert isinstance(result, UnexpectedModelBehavior) is not ready

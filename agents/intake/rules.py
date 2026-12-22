@@ -70,10 +70,15 @@ def payer_key(payer: str) -> str | None:
     return next((key for name, key in PAYER_NAMES.items() if name in text), None)
 
 
+def cpt_code(procedure: str) -> str | None:
+    """The CPT code of a procedure given as a code ("72148", "CPT 72148") or a wording the table knows."""
+    text = re.sub(r'^cpt\W*(?:code\W*)?', '', _normalise(procedure))
+    return text if text in CPT_DESCRIPTIONS else PROCEDURE_ALIASES.get(text)
+
+
 def payer_rule(payer: str, procedure: str) -> dict:
     """Look up the prior-auth rule for a payer and a procedure (wording or CPT code)."""
-    procedure_text = _normalise(procedure)
-    cpt = procedure_text if procedure_text in CPT_DESCRIPTIONS else PROCEDURE_ALIASES.get(procedure_text)
+    cpt = cpt_code(procedure)
     key = payer_key(payer)
     rule = PAYER_RULES.get((key, cpt)) if key and cpt else None
     return {
