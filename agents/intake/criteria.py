@@ -140,9 +140,9 @@ def _supported(facts: Facts, pages: list[Page]) -> tuple[Facts, list[str]]:
         start, end, length = given.start, given.end, given.length
         times = [
             not start or says(f'{name} start', start.quote,
-                              lambda text, page: starts_treatment(text, page, start.date, bool(end)),
+                              lambda text, page: starts_treatment(text, page, start.date),
                               f'that a treatment started on {start.date}. Quote the line that names the treatment and '
-                              'its start date, and give its end date if the line has one'),
+                              'its start date'),
             not end or says(f'{name} end', end.quote, lambda text, _: says_date(text, end.date), str(end.date)),
             not length or says(f'{name} length', length.quote,
                                lambda text, page: says_length(text, page, length.count, length.unit),
@@ -223,9 +223,10 @@ def _length(course: Course, treatment: str, days: int | None, weeks: int, asks: 
     found = f'{days} days ({count}) of treatment ({page})' if rest else f'{count} of treatment ({days} days, {page})'
     if days < weeks * 7:
         return 'not met', [f'{found}; {asks}'], []
-    if not course.start:  # it may be planned, or how long the symptoms lasted
-        return ('unknown', [f'The fax gives {found} but no {"start date" if course.end else "dates"}; {asks}'],
-                [f'When did the {treatment} start and end?'])
+    if not (course.start and course.end):  # the length may be a plan, or how long the symptoms lasted
+        missing, ask = (('end date', 'end') if course.start else ('start date', 'start') if course.end else
+                        ('dates', 'start and end'))
+        return ('unknown', [f'The fax gives {found} but no {missing}; {asks}'], [f'When did the {treatment} {ask}?'])
     return 'met', [f'{found}; {asks}'], []
 
 

@@ -56,9 +56,9 @@ The last step matters most. Without it, the model could ignore the verdict.
   quote is not on that page, the fact counts as unclear.
 - "No" needs a quote too: "No trauma recalled" supports "no injury"; silence does not.
 - Each date or length must appear in its own quote, and no course may end after the referral arrived. The sentence with
-  the start date must be about treatment: "back pain since 09/01/2026" and "PT ordered 09/01/2026" are not a start. If
-  that sentence also gives an end, the end must be given too. A length must be whole, not the 6 of "4-6 weeks". One bad
-  date or length makes the length of that course unknown.
+  the start date must be about treatment: "back pain since 09/01/2026" and "PT ordered 09/01/2026" are not a start. A
+  length must be whole, not the 6 of "4-6 weeks". One bad date or length makes the length of that course unknown.
+- "Continue for 4 more weeks" is a plan, not treatment.
 - A course still running ends on the date of the note that describes it.
 - Warning signs are the exception: if the fax mentions none, the list is empty. Otherwise every fax would be unknown.
 
@@ -82,9 +82,10 @@ skip the waiting period but are often urgent. Code never says "met" on these gro
 ### How code decides
 
 - **Length:** days from start to end, both included. 6 weeks is 42 days. If a fax gives both dates and a length, the
-  shorter counts. A length without a start date can only show that a course was too short. If it reaches the limit, the
-  condition is unknown and we ask for the dates, because "PT, 6 weeks" may be a plan. Courses are not added together:
-  one course that meets every condition is enough, and the others do not count against it.
+  shorter counts. Met needs both a start and an end date. Without both, a written length can only show that a course
+  was too short; if it reaches the limit, the condition is unknown and we ask for the missing date, because "6 weeks" may
+  be a plan. Courses are not added together: one course that meets every condition is enough, and the others do not
+  count against it.
 - **No improvement:** only if the clinician says so. "Improved" is not met. "Not assessed" and unclear are unknown. Code
   does not judge pain scores.
 - **A condition** is met, not met or unknown. A way is met if all its conditions are, not met if any is not, else
@@ -191,7 +192,7 @@ that is not on its page, a date that is not in its quote, a changed answer after
 - **The exam comes from the model.** If it looks up the wrong CPT code, code does not notice.
 - **Attendance is not checked by number.** Neither policy sets a number of visits, so we do not invent one; the summary
   quotes the visits. A note saying "1 of 12 visits, no improvement" would pass.
-- **A fax with a length but no dates goes to a person,** even if it says "completed 6 weeks of therapy".
+- **A fax with a length but without both dates goes to a person,** even if it says "completed 6 weeks of therapy".
 - **Policies change.** The review date is shown, but nothing warns us when Aetna updates a page.
 - **Aetna Medicare Advantage** must not get these criteria. If the words "Medicare" or "Medicaid" appear anywhere in an
   Aetna fax, the verdict is unknown and the referral goes to review. Fixing the rule lookup itself is the next change.

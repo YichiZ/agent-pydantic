@@ -273,6 +273,8 @@ def test_date_must_be_in_its_quote(text):
     ('PT initial eval 09/08/2026, discharged 10/20/2026', 'met'),
     ('PT 09/08/2026 - 10/20/2026, will continue home exercise program', 'met'),
     ('Completed PT 09/08/2026 to 10/20/2026 without relief of pain', 'met'),
+    ('Completed 6 weeks of formal PT for low back pain 09/08/2026 - 10/20/2026', 'met'),
+    ('back pain 09/08/2026 - 10/20/2026', 'unknown'),
     ('back pain since 09/08/2026', 'unknown'), ('PT note. Back pain since 09/08/2026', 'unknown'),
     ('back pain since 09/08/2026, sent to PT', 'unknown'), ('Visit: 09/08/2026', 'unknown'),
     ('PT for low back pain since 09/08/2026', 'unknown'), ('PT ordered 09/08/2026', 'unknown'),
@@ -287,14 +289,36 @@ def test_start_date_must_be_about_treatment(line, status):
     assert len(unsupported(given, fax.pages)) == (status == 'unknown')
 
 
-@pytest.mark.parametrize(('line', 'status'), [
-    ('PT 09/01/2026 to 09/20, 8 weeks', 'unknown'), ('PT 09/01/2026 - Sept 20, 8 weeks', 'unknown'),
-    ('PT 09/01/2026, discharged 09/20, 8 weeks', 'unknown'),
-    ('PT 09/01/2026 - present, 8 weeks', 'met'), ('PT since 09/01/2026, 8 weeks', 'met')])
-def test_an_end_date_must_not_be_left_out(line, status):
-    given, fax = facts(course(start=day(START, line), length=weeks(8, line)), nerve='yes'), event(line)
-    assert check('aetna', SPINE, given, fax).status == status
-    assert len(unsupported(given, fax.pages)) == (status == 'unknown')
+@pytest.mark.parametrize(('line', 'start', 'count'), [
+    ('Start of care: 09/08/2026. Plan: PT 2x/week for 6 weeks', '09/08/2026', 6),
+    ('PT start date: 09/08/2026. Plan of care: 2x/week x 6 weeks', '09/08/2026', 6),
+    ('PT initial evaluation 09/08/2026. Frequency/Duration: 2x/week for 6 weeks', '09/08/2026', 6),
+    ('PT started 09/08/2026. Continue PT for 6 weeks', '09/08/2026', 6),
+    ('PT 2x/week x 6 weeks starting 09/08/2026', '09/08/2026', 6), ('Trial of PT 09/08/2026 x 6 weeks', '09/08/2026', 6),
+    ('PT 09/01/2026 to 09/20, 8 weeks', '09/01/2026', 8), ('PT 09/01/2026 - Sept 20, 8 weeks', '09/01/2026', 8),
+    ('PT 09/01/2026, discharged 09/20, 8 weeks', '09/01/2026', 8),
+    ('PT 09/01/2026 - present, 8 weeks', '09/01/2026', 8), ('PT since 09/01/2026, 8 weeks', '09/01/2026', 8)])
+def test_a_length_without_an_end_date_is_never_met(line, start, count):
+    treated = course(start=day(date(2026, 9, int(start[3:5])), start), length=weeks(count, f'{count} weeks'))
+    given, fax = facts(treated, nerve='yes', degenerative='no'), event(line, 'Status 11/17/2026')
+    verdict = check('aetna', SPINE, given, fax)
+    assert unsupported(given, fax.pages) == []
+    assert (verdict.status, verdict.questions) == ('unknown', ['When did the therapy end?'])
+    assert 'no end date' in ' '.join(verdict.reasons)
+
+
+@pytest.mark.parametrize('line', ['PT 09/01/2026 - present, 8 weeks', 'PT since 09/01/2026, 8 weeks'])
+def test_the_date_of_the_note_can_end_a_course(line):
+    treated = course(start=day(START, line), end=day(date(2026, 11, 17), 'Status 11/17/2026', 3), length=weeks(8, line))
+    assert check('aetna', SPINE, facts(treated, nerve='yes'), event(line, 'Status 11/17/2026')).status == 'met'
+
+
+def test_a_length_without_a_start_date_is_never_met():
+    line = 'PT for 8 weeks, ended 11/17/2026'
+    treated = course(end=day(date(2026, 11, 17), line), length=weeks(8, line))
+    verdict = check('aetna', SPINE, facts(treated, nerve='yes', degenerative='no'), event(line))
+    assert (verdict.status, verdict.questions) == ('unknown', ['When did the therapy start?'])
+    assert 'no start date' in ' '.join(verdict.reasons)
 
 
 def test_dates_not_in_their_quotes_do_not_count():
@@ -504,7 +528,8 @@ def test_fax_2132_is_met():
 def test_fax_0812_asks_two_questions():
     fax = load_event(EVENTS / 'fax-2026-12-21-0812.pdf')
     line = 'PT 2x/week since 10/26/2026, 8 weeks'
-    therapy = Course(kind='therapy', start=day(date(2026, 10, 26), line, 3), length=weeks(8, line, page=3),
+    therapy = Course(kind='therapy', start=day(date(2026, 10, 26), line, 3),
+                     end=day(date(2026, 12, 14), 'Status 12/14/2026', 3), length=weeks(8, line, page=3),
                      same_area=quoted('yes', 3, 'lumbar spine'), result='not improved',
                      result_quote=Quote(page=3, text='conservative therapy has not resolved symptoms'))
     given = Facts(injury=Fact(), nerve_finding=Fact(), degenerative=Fact(), courses=[therapy])
