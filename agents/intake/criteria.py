@@ -1,6 +1,7 @@
 """Check the facts a model read in a fax against the insurer's published criteria. The model reads; code decides."""
 
 import re
+from collections.abc import Callable
 from datetime import date
 from typing import Literal
 
@@ -126,39 +127,26 @@ def _supported(facts: Facts, pages: list[Page]) -> tuple[Facts, list[str]]:
         nothing_said = given.answer == 'unclear' and given.quote is None
         return given if nothing_said or holds(name, given.quote) else Fact()
 
-    def day(name: str, given: Day) -> bool:
-        if not holds(name, given.quote):
+    def says(name: str, quote: Quote, supported: Callable[[str, Page], bool], claim: str) -> bool:
+        if not holds(name, quote):
             return False
-        if not says_date(given.quote.text, given.date):
-            problems.append(f'{name}: {given.date} is not in its quote "{given.quote.text}"')
-            return False
-        return True
-
-    def start(name: str, given: Day) -> bool:
-        if not day(name, given):
-            return False
-        if starts_treatment(given.quote.text, by_number[given.quote.page], given.date):
+        if supported(quote.text, by_number[quote.page]):
             return True
-        problems.append(f'{name}: the sentence with {given.date} does not say that a treatment started. '
-                        'Quote the line that names the treatment and its date')
-        return False
-
-    def length(name: str, given: Length, dated: bool) -> bool:
-        if not holds(name, given.quote):
-            return False
-        if says_length(given.quote.text, by_number[given.quote.page], given.count, given.unit, dated):
-            return True
-        problems.append(f'{name}: "{given.quote.text}" does not say that a treatment lasted {given.count} '
-                        f'{given.unit}. Quote the words that name the treatment and its length, not a plan, a limit or symptoms')
+        problems.append(f'{name}: "{quote.text}" does not say {claim}')
         return False
 
     def course(number: int, given: Course) -> Course:
         name = f'course {number} ({given.kind})'
-        times = [start(f'{name} start', given.start)] if given.start else []
-        if given.end:
-            times.append(day(f'{name} end', given.end))
-        if given.length:
-            times.append(length(f'{name} length', given.length, times == [True, True]))
+        start, end, length = given.start, given.end, given.length
+        times = [
+            not start or says(f'{name} start', start.quote,
+                              lambda text, page: starts_treatment(text, page, start.date, bool(end)),
+                              f'that a treatment started on {start.date}. Quote the line that names the treatment and '
+                              'its start date, and give its end date if the line has one'),
+            not end or says(f'{name} end', end.quote, lambda text, _: says_date(text, end.date), str(end.date)),
+            not length or says(f'{name} length', length.quote,
+                               lambda text, page: says_length(text, page, length.count, length.unit),
+                               f'{length.count} {length.unit}, or only as part of another length')]
         # One bad date or length spoils the others: "started 12/1, 8 weeks" is not 8 weeks on 12/21.
         no_times = {} if all(times) else {'start': None, 'end': None, 'length': None}
         nothing_said = given.result == 'unclear' and given.result_quote is None
@@ -214,7 +202,7 @@ def _fact(name: str, needed: str, fact: Fact) -> Condition:
 
 def _days(course: Course, received: date) -> int | None:
     """Days of treatment up to the day the fax arrived, both ends included; the shorter if the fax gives both dates
-    and a length. None if it gives neither, or if the dates can't be right."""
+    and a length. Without a start date, the written length. None if it gives neither, or if the dates can't be right."""
     start = course.start.date if course.start else None
     last = course.end.date if course.end else received
     if last > received or start and start > last:
@@ -233,7 +221,12 @@ def _length(course: Course, treatment: str, days: int | None, weeks: int, asks: 
     whole, rest = divmod(days, 7)
     count = f'{whole} week{"" if whole == 1 else "s"}'
     found = f'{days} days ({count}) of treatment ({page})' if rest else f'{count} of treatment ({days} days, {page})'
-    return 'met' if days >= weeks * 7 else 'not met', [f'{found}; {asks}'], []
+    if days < weeks * 7:
+        return 'not met', [f'{found}; {asks}'], []
+    if not course.start:  # it may be planned, or how long the symptoms lasted
+        return ('unknown', [f'The fax gives {found} but no {"start date" if course.end else "dates"}; {asks}'],
+                [f'When did the {treatment} start and end?'])
+    return 'met', [f'{found}; {asks}'], []
 
 
 def _course(course: Course, received: date, weeks: int, asks: str) -> Condition:
