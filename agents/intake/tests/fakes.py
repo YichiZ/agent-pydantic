@@ -26,14 +26,14 @@ class FakeEhr:
         return self.coverage.get(patient_id, [])
 
 
-def scripted_model(calls: list[tuple[str, dict]], markdown: str) -> FunctionModel:
-    """Makes the listed tool calls in order, one per turn, then answers with `markdown`."""
+def scripted_model(calls: list[tuple[str, dict]], *answers: str) -> FunctionModel:
+    """Makes the listed tool calls in order, one per turn, then gives the answers in order, repeating the last."""
 
     def respond(messages, _info):
         turn = sum(isinstance(m, ModelResponse) for m in messages)
         if turn < len(calls):
             name, args = calls[turn]
             return ModelResponse(parts=[ToolCallPart(name, args)])
-        return ModelResponse(parts=[TextPart(markdown)])
+        return ModelResponse(parts=[TextPart(answers[min(turn - len(calls), len(answers) - 1)])])
 
     return FunctionModel(respond)

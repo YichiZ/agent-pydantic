@@ -1,4 +1,4 @@
-from agents.intake.rules import CPT_DESCRIPTIONS, PAYER_RULES, PROCEDURE_ALIASES, payer_rule
+from agents.intake.rules import CPT_DESCRIPTIONS, PAYER_RULES, PROCEDURE_ALIASES, payer_key, payer_rule
 
 
 def test_alias_maps_lumbar_mri():
@@ -6,6 +6,7 @@ def test_alias_maps_lumbar_mri():
     assert rule == {
         'cpt': '72148', 'description': 'MRI lumbar spine without contrast', 'payer': 'aetna',
         'rule_found': True, 'requires_prior_auth': True, 'required_documents': ['conservative therapy notes'],
+        'criteria': True,
     }
 
 
@@ -58,3 +59,16 @@ def test_table_covers_every_code():
 def test_knee_side_wordings():
     for wording in ('MRI of the right knee without contrast', 'MRI left knee without contrast'):
         assert payer_rule('UnitedHealthcare', wording)['cpt'] == '73721'
+
+
+def test_payer_key_normalises():
+    assert payer_key(' AETNA  Choice POS II.') == 'aetna'
+    assert payer_key('United  Healthcare') == 'unitedhealthcare'
+    assert payer_key('Humana') is None
+
+
+def test_criteria_only_for_aetna_spine_and_knee():
+    found = {(payer, cpt) for payer in ('Aetna', 'UHC', 'Medicare', 'Humana') for cpt in CPT_DESCRIPTIONS
+             if payer_rule(payer, cpt)['criteria']}
+    assert found == {('Aetna', '72148'), ('Aetna', '73721')}
+    assert payer_rule('Aetna', 'PET scan')['criteria'] is False
