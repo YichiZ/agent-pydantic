@@ -33,9 +33,9 @@ treatment that the pages give dates or a length for, and quote the whole sentenc
 treatment is not treatment. Any note of such a course counts as the conservative therapy notes. Use the outcome it \
 returns unless something else is worse: an unknown patient, an urgent order or inactive coverage is still NEEDS \
 REVIEW. Put its reasons, and its questions addressed to the ordering provider, in Next action. Under Prior \
-authorization, give its policy link if it returns one, and if it says "met", say that this means the insurer's \
-published policy is met, not that approval is certain. If the rule needs documents and criteria is false, write \
-"criteria not checked" there.
+authorization, give its policy as a plain URL with its review date if it returns one, and if it says "met", say \
+that this means the insurer's published policy is met, not that approval is certain. If the rule needs documents and \
+criteria is false, write "criteria not checked" there.
 5. Check that every required document is in the pages.
 6. Write a Markdown summary for the coordinator in this layout:
 

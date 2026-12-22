@@ -1,14 +1,15 @@
 # Checking the insurer's criteria
 
-Status: approved 2026-12-22, not built yet. Plan: [criteria-plan.md](criteria-plan.md). Extends [design.md](design.md); a first, small piece of its "code decides" step.
+Status: approved 2026-12-22; built, not merged. Plan: [criteria-plan.md](criteria-plan.md). Extends
+[design.md](design.md); a first, small piece of its "code decides" step.
 
 ## The problem
 
 Our rule for a spine or knee MRI asks for a document: "conservative therapy notes". Insurers approve facts, not
-documents: how long the treatment lasted, for which problem, and whether it helped. So the agent says READY for a
-patient with 2 weeks of therapy when Aetna asks for 6. The coordinator sends it and it is likely to be denied.
+documents: how long the treatment lasted, for which problem, and whether it helped. So the agent said READY for a
+patient with 2 weeks of therapy when Aetna asks for 6. The coordinator would send it and it would likely be denied.
 
-Three evals fail this way, 0 of 3 runs each: [2119](failing-evals.md#fax-2119), [2027](failing-evals.md#fax-2027) and
+Three evals failed this way, 0 of 3 runs each: [2119](failing-evals.md#fax-2119), [2027](failing-evals.md#fax-2027) and
 [2106](failing-evals.md#fax-2106).
 
 ## Goal
@@ -58,6 +59,8 @@ The last step matters most. Without it, the model could ignore the verdict.
 - Each date or length must appear in its own quote, and no course may end after the referral arrived. The sentence with
   the start date must be about treatment: "back pain since 09/01/2026" and "PT ordered 09/01/2026" are not a start. A
   length must be whole, not the 6 of "4-6 weeks". One bad date or length makes the length of that course unknown.
+- **If a date range follows the start date, the course ends when that range ends.** "PT 09/08/2026 - 09/20/2026" is 13
+  days. If the model gives a visit on 11/17/2026 as the end, code refuses the start and asks for the range's own end.
 - "Continue for 4 more weeks" is a plan, not treatment.
 - A course still running ends on the date of the note that describes it.
 - Warning signs are the exception: if the fax mentions none, the list is empty. Otherwise every fax would be unknown.
@@ -100,7 +103,8 @@ skip the waiting period but are often urgent. Code never says "met" on these gro
 |---|---|
 | met | READY, if everything else is in order |
 | not met | NEEDS REVIEW, with the gap: "2 weeks of therapy (p3); Aetna 0236 asks for 6" |
-| unknown | NEEDS REVIEW, with the question to ask: "Was the knee injured? p2 says only 'after basketball'. Therapy lasted 2 weeks" |
+| unknown, and no treatment is recorded | MISSING DOCUMENTS, with a request for the therapy notes |
+| unknown otherwise | NEEDS REVIEW, with the question to ask: "Was the knee injured? p2 says only 'after basketball'. Therapy lasted 2 weeks" |
 
 **When the fax doesn't say enough, stop and ask** (decided with the user, 2026-12-22). Each condition in `criteria.py`
 has its question, so code returns the exact words and the model copies them into **Next action**. For 0812: "Ask
@@ -110,6 +114,7 @@ for either way.
 
 **Next action** also carries the reason, with the length found and the limit: "5 weeks of treatment; Aetna 0236 asks for
 6". A coordinator reads that line first, and a question alone would hide that the treatment was too short.
+**Prior authorization** gives the policy's link and the date we reviewed it.
 
 Not chosen: READY with a warning, which brings back the wrong READY; and a fourth label, NEEDS INFORMATION, which
 changes the agent, viewer and evals. The label is worth adding if many referrals stop only for missing details.
@@ -118,23 +123,25 @@ The verdict can only stop a READY; it never creates one. Missing documents work 
 
 - A warning sign comes first: NEEDS REVIEW, even with no treatment note.
 - For these two exams, any note that records a course of treatment with its dates or length counts as the "conservative
-  therapy notes", because the policies count medication too. No such note is MISSING DOCUMENTS.
+  therapy notes", because the policies count medication too. No such note is MISSING DOCUMENTS only when a
+  note could change the verdict. If the other facts already rule out every way, it is NEEDS REVIEW.
 
 ### Refusing a wrong READY
 
 Before a summary is accepted, code checks it against this run's tool calls:
 
 1. The title must end in one of the three outcomes. "READY to schedule" or a bold READY is sent back, not ignored.
-2. For READY, `payer_rule` found a rule for an insurer the patient has active coverage with, according to the EHR.
-3. For READY, every insurer with active coverage for the patient, and with criteria for the exam, needs "met" from
+2. For READY, the summary must name exactly one looked-up patient, by id (`Patient/123`).
+3. For READY, `payer_rule` found a rule for an insurer that patient has active coverage with, according to the EHR.
+4. For READY, every insurer with active coverage for the patient, and with criteria for the exam, needs "met" from
    `check_criteria`.
 
 If a check fails, the model gets the reason and writes the summary again, at most twice. If it still fails, the run ends
 with an error and nothing is shown as READY. This uses Pydantic AI's output validator; nothing new to install.
 
-**The first verdict stands.** Otherwise the model could turn "unclear" into "no" until the check passes. If a quote is
-not on its page, the model may correct it once before the verdict is given; after that, calling again returns the same
-verdict.
+**The first verdict stands.** Otherwise the model could turn "unclear" into "no" until the check passes. If a quote does
+not support its fact, the model may correct it once before the verdict is given; after that, calling again returns the
+same verdict.
 
 ### Worked examples
 
@@ -147,14 +154,14 @@ verdict.
 
 ## Two expected answers change
 
-Reading the real policies shows that two cases we call READY do not clearly qualify:
+Reading the real policies shows that two cases we called READY do not clearly qualify:
 
 - **0812, our main example:** 8 weeks of therapy, but no exam finding and no degenerative diagnosis. It becomes NEEDS
   REVIEW, with a question for the doctor. The step-by-step test and the README walkthrough move to 1528, which qualifies.
 - **1449:** a knee with "pain and locking". The fax does not say whether it was injured or whether the knee truly locks.
   It becomes NEEDS REVIEW.
 
-These answers change because of the policy text, not to raise the score. The change is committed before the new code runs.
+These answers change because of the policy text, not to raise the score. The change was committed before the new code ran.
 
 ## How we know it works
 
@@ -192,6 +199,11 @@ that is not on its page, a date that is not in its quote, a changed answer after
 - **The exam comes from the model.** If it looks up the wrong CPT code, code does not notice.
 - **Attendance is not checked by number.** Neither policy sets a number of visits, so we do not invent one; the summary
   quotes the visits. A note saying "1 of 12 visits, no improvement" would pass.
+- **An end date from another place is not checked for meaning.** If no range follows the start date, a visit date can
+  stand for the end, even if the page says that treatment stopped earlier.
+- **A certification period looks like dates of care.** "Certification: PT 09/08/2026 - 12/07/2026" can pass as treatment.
+- **"PT for low back pain since 09/08/2026" goes to a person,** because the date may be when the pain began.
+- **The one correction may also change other facts.** Code does not compare the two calls.
 - **A fax with a length but without both dates goes to a person,** even if it says "completed 6 weeks of therapy".
 - **Policies change.** The review date is shown, but nothing warns us when Aetna updates a page.
 - **Aetna Medicare Advantage** must not get these criteria. If the words "Medicare" or "Medicaid" appear anywhere in an
@@ -205,13 +217,14 @@ that is not on its page, a date that is not in its quote, a changed answer after
 | File | Change |
 |---|---|
 | `criteria.py` (new) | The facts, the two policies and the check |
+| `quotes.py` (new) | Whether a quote supports its date or length |
+| `ready.py` (new) | The new tool and the READY check |
 | `rules.py` | `payer_rule` also returns whether criteria exist |
-| `agent.py` | The new tool, two lines in the instructions, the READY check |
+| `agent.py` | A new step in the instructions; uses the tool and the READY check |
+| `citations.py` | Also finds a quote's place in the page's text |
+| `models.py` | The outcomes and the title's ending, moved from `agent.py` |
+| `__main__.py` | A failed run removes the event's old summary, which could still say READY |
 | `tests/` | Offline tests, two changed answers, four new faxes |
 
 The agent's instructions change, so approving this design approves that too. The viewer needs no change. Moving the
 criteria into Supabase waits until someone who does not write code needs to edit them.
-
-## Left to the builder
-
-Names, the exact wording of the instructions and reasons, and how the tool calls of a run are tracked.

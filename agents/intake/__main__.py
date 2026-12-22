@@ -89,6 +89,16 @@ class Recorder:
             self._conn = None
 
 
+def remove_summary(file: Path) -> None:
+    """Remove the summary of an earlier run, which may say READY. Only a summary: the path may be a typing mistake."""
+    saved = file.with_suffix('.md')
+    try:
+        if saved != file and saved.is_file() and saved.read_text().startswith('# Referral:'):
+            saved.unlink()
+    except (OSError, ValueError) as e:
+        print(f'{saved}  not removed, and may be out of date: {one_line(e)}')
+
+
 def run_file(file: Path, deps: Deps, model, recorder: Recorder) -> Result | None:
     job_id = None
     try:
@@ -102,6 +112,7 @@ def run_file(file: Path, deps: Deps, model, recorder: Recorder) -> Result | None
         file.with_suffix('.md').write_text(result.markdown)
     except Exception as e:  # a bad file, a model or EHR failure, or a failed save ends this event, not the run
         print(f'{file}  ERROR  {one_line(e)}')
+        remove_summary(file)
         if job_id:
             recorder.write(event.event_id, jobs.fail_job, job_id, one_line(e))
         return None

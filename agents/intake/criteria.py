@@ -99,7 +99,7 @@ WORDING = {
 }
 XRAY_QUESTION = 'Were X-rays of the knee taken, and what did they show?'
 NO_TREATMENT = 'The fax records no treatment with dates or a length'
-NOTE_QUESTION = 'Can you send the treatment note, with its dates and result?'
+NOTE_QUESTION = 'Can you send the therapy notes or other treatment notes, with dates and result?'
 TREATMENT_NAMES = {'chiropractic': 'chiropractic care', 'other': 'treatment'}
 
 OTHER_PLAN = re.compile('medicare|medicaid')
@@ -140,9 +140,9 @@ def _supported(facts: Facts, pages: list[Page]) -> tuple[Facts, list[str]]:
         start, end, length = given.start, given.end, given.length
         times = [
             not start or says(f'{name} start', start.quote,
-                              lambda text, page: starts_treatment(text, page, start.date),
-                              f'that a treatment started on {start.date}. Quote the line that names the treatment and '
-                              'its start date'),
+                              lambda text, page: starts_treatment(text, page, start.date, end and end.date),
+                              f'that a treatment started on {start.date}. Quote the line that names the treatment '
+                              "and its start date. If that line gives a range, give the range's own end"),
             not end or says(f'{name} end', end.quote, lambda text, _: says_date(text, end.date), str(end.date)),
             not length or says(f'{name} length', length.quote,
                                lambda text, page: says_length(text, page, length.count, length.unit),
@@ -208,7 +208,7 @@ def _days(course: Course, received: date) -> int | None:
     if last > received or start and start > last:
         return None
     counts = [course.length.count * DAYS[course.length.unit]] if course.length else []
-    if start and (course.end or course.length):
+    if start:
         counts.append((last - start).days + 1)
     return min(counts, default=None)
 
@@ -226,7 +226,8 @@ def _length(course: Course, treatment: str, days: int | None, weeks: int, asks: 
     if not (course.start and course.end):  # the length may be a plan, or how long the symptoms lasted
         missing, ask = (('end date', 'end') if course.start else ('start date', 'start') if course.end else
                         ('dates', 'start and end'))
-        return ('unknown', [f'The fax gives {found} but no {missing}; {asks}'], [f'When did the {treatment} {ask}?'])
+        given = found if course.length else f'the start of the {treatment} ({page})'
+        return ('unknown', [f'The fax gives {given} but no {missing}; {asks}'], [f'When did the {treatment} {ask}?'])
     return 'met', [f'{found}; {asks}'], []
 
 

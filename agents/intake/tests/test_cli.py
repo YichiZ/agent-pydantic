@@ -98,6 +98,28 @@ def test_refused_ready_is_an_error(tmp_path, capsys):
     assert lines[-1].startswith('2 events  NEEDS REVIEW 1  ERROR 1')
 
 
+def broken(_messages, _info):
+    raise RuntimeError('rate limited')
+
+
+def test_a_failed_rerun_removes_the_old_summary(tmp_path):
+    write_event(tmp_path, 'a', 'fax-1')
+    assert main(['run', str(tmp_path)], deps=deps(), model=scripted_model(LOOKUPS, READY)) == 0
+
+    assert main(['run', str(tmp_path)], deps=deps(), model=FunctionModel(broken)) == 1
+
+    assert not (tmp_path / 'a.md').exists()
+
+
+@pytest.mark.parametrize(('given', 'name', 'text'), [('notes.pdf', 'notes.md', '# My notes'), ('a.md', 'a.md', READY)])
+def test_a_mistyped_path_removes_nothing(tmp_path, given, name, text):
+    (tmp_path / name).write_text(text)
+
+    assert main(['run', str(tmp_path / given)], deps=deps(), model=FunctionModel(broken)) == 1
+
+    assert (tmp_path / name).read_text() == text
+
+
 @pytest.mark.parametrize('name', ['a.json', 'a.pdf'])
 def test_either_file_runs_the_event(tmp_path, name):
     write_event(tmp_path, 'a', 'fax-1')

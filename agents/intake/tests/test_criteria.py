@@ -268,13 +268,8 @@ def test_date_must_be_in_its_quote(text):
 @pytest.mark.parametrize(('line', 'status'), [
     ('PT 2x/week since 09/08/2026', 'met'), ('Dates of care: 09/08/2026 - 11/17/2026', 'met'),
     ('PHYSICAL THERAPY\n09/08/2026 - 11/17/2026', 'met'), ('ibuprofen since 09/08/2026 for back pain', 'met'),
-    ('PT start date: 09/08/2026', 'met'), ('Dates of service: 09/08/2026 - 10/20/2026', 'met'),
-    ('Physical Therapy Discharge Summary\nDates of service: 09/08/2026 - 10/20/2026', 'met'),
-    ('PT initial eval 09/08/2026, discharged 10/20/2026', 'met'),
-    ('PT 09/08/2026 - 10/20/2026, will continue home exercise program', 'met'),
-    ('Completed PT 09/08/2026 to 10/20/2026 without relief of pain', 'met'),
-    ('Completed 6 weeks of formal PT for low back pain 09/08/2026 - 10/20/2026', 'met'),
-    ('back pain 09/08/2026 - 10/20/2026', 'unknown'),
+    ('PT start date: 09/08/2026', 'met'), ('PT initial eval 09/08/2026, discharged 10/20/2026', 'met'),
+    ('back pain 09/08/2026 - 11/17/2026', 'unknown'),
     ('back pain since 09/08/2026', 'unknown'), ('PT note. Back pain since 09/08/2026', 'unknown'),
     ('back pain since 09/08/2026, sent to PT', 'unknown'), ('Visit: 09/08/2026', 'unknown'),
     ('PT for low back pain since 09/08/2026', 'unknown'), ('PT ordered 09/08/2026', 'unknown'),
@@ -287,6 +282,45 @@ def test_start_date_must_be_about_treatment(line, status):
     given, fax = facts(treated, nerve='yes'), event(line, 'Visit: 11/17/2026')
     assert check('aetna', SPINE, given, fax).status == status
     assert len(unsupported(given, fax.pages)) == (status == 'unknown')
+
+
+@pytest.mark.parametrize('line', [
+    'Dates of service: 09/08/2026 - 10/20/2026',
+    'Physical Therapy Discharge Summary\nDates of service: 09/08/2026 - 10/20/2026',
+    'PT 09/08/2026 - 10/20/2026, will continue home exercise program',
+    'Completed PT 09/08/2026 to 10/20/2026 without relief of pain',
+    'Completed 6 weeks of formal PT for low back pain 09/08/2026 - 10/20/2026',
+    'PT 09/08/2026-10/20/2026', 'PT Sept 8, 2026 - Oct 20, 2026'])
+def test_a_range_ends_the_course_on_its_own_end(line):
+    start, own_end = day(date(2026, 9, 8), line), day(date(2026, 10, 20), line)
+    visit = day(date(2026, 11, 17), 'Visit: 11/17/2026', 3)
+    fax = event(line, 'Visit: 11/17/2026')
+    assert check('aetna', SPINE, facts(course(start=start, end=own_end), nerve='yes'), fax).status == 'met'
+    stretched = facts(course(start=start, end=visit), nerve='yes')
+    assert check('aetna', SPINE, stretched, fax).status == 'unknown'
+    [problem] = unsupported(stretched, fax.pages)
+    assert "the range's own end" in problem
+
+
+@pytest.mark.parametrize('line', ['PT 09/08/2026 - 09/20/2026', 'PT 09/08/2026 to 09/20',
+                                  'PT 09/08/2026 until Sept 20'])
+def test_a_visit_date_does_not_stretch_a_short_range(line):
+    treated = course(start=day(date(2026, 9, 8), '09/08/2026'), end=day(date(2026, 11, 17), 'Visit: 11/17/2026', 3))
+    assert check('aetna', SPINE, facts(treated, nerve='yes'), event(line, 'Visit: 11/17/2026')).status == 'unknown'
+
+
+def test_a_full_range_needs_its_end():
+    line = 'PT 09/08/2026 - 10/20/2026'
+    [problem] = unsupported(facts(course(start=day(date(2026, 9, 8), line))), event(line).pages)
+    assert "the range's own end" in problem
+
+
+def test_a_start_date_alone_asks_only_for_the_end():
+    line = 'PT since 09/08/2026'
+    given = facts(course(start=day(date(2026, 9, 8), line)), nerve='yes', degenerative='no')
+    verdict = check('aetna', SPINE, given, event(line))
+    assert (verdict.status, verdict.questions) == ('unknown', ['When did the therapy end?'])
+    assert 'gives the start of the therapy (p2) but no end date' in ' '.join(verdict.reasons)
 
 
 @pytest.mark.parametrize(('line', 'start', 'count'), [
@@ -378,7 +412,7 @@ def test_no_treatment_is_missing_documents(courses):
     verdict = check('aetna', SPINE, facts(*courses, nerve='yes'), event())
     assert (verdict.status, verdict.outcome) == ('unknown', 'MISSING DOCUMENTS')
     assert 'records no treatment' in ' '.join(verdict.reasons)
-    assert 'treatment note' in ' '.join(verdict.questions)
+    assert 'therapy notes' in ' '.join(verdict.questions)
 
 
 def test_no_treatment_but_no_note_would_help():
@@ -391,7 +425,7 @@ def test_injured_knee_without_treatment_asks_for_both():
     verdict = check('aetna', KNEE, facts(injury='yes'), event())
     assert (verdict.status, verdict.outcome) == ('unknown', 'MISSING DOCUMENTS')
     assert 'records no treatment' in ' '.join(verdict.reasons)
-    assert ['treatment note' in q or 'X-rays' in q for q in verdict.questions] == [True, True]
+    assert ['therapy notes' in q or 'X-rays' in q for q in verdict.questions] == [True, True]
 
 
 def test_injured_knee_goes_to_a_person():
