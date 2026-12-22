@@ -229,6 +229,7 @@ The five misses:
 Each of these ran three times on 2026-12-22 and is the target for the next change. They have the kind `gap` and are
 not in the scores above, because they were chosen for failing: 17 candidates were tried and the six that failed every
 time were kept; `fax-2119`, a spine version of `fax-2027`, was added after. A case is fixed when it passes three runs out of three.
+[failing-evals.md](docs/failing-evals.md) explains every failing case, with the page of the fax and the policy behind it.
 
 | Event | Case | Expected | Got | Passed |
 |---|---|---|---|---|
