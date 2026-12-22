@@ -18,7 +18,7 @@ PRIORITIES = {'0812': (1, 'Routine'), '0921': (1, 'Routine'), '0947': (1, 'Routi
               '1554': (1, 'Routine'), '1620': (1, 'Routine'), '1646': (1, 'Routine'), '1712': (1, 'Routine'),
               '1804': (2, 'Routine'), '1830': (2, 'Routine'), '1922': (2, 'Routine'),
               '1935': (1, 'Routine'), '1948': (1, 'Routine'), '2001': (1, 'Routine'), '2027': (1, 'Routine'),
-              '2053': (1, 'Routine'), '2106': (1, 'Routine')}
+              '2053': (1, 'Routine'), '2106': (1, 'Routine'), '2119': (1, 'Routine')}
 needs_tesseract = pytest.mark.skipif(not shutil.which('tesseract'), reason='needs tesseract')
 
 
