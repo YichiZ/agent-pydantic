@@ -2,7 +2,7 @@
 
 import re
 
-from agents.intake.agent import outcome_of
+from agents.intake.agent import TITLE_ENDING, outcome_of
 from agents.intake.citations import FOLLOWING, cite, find
 from agents.intake.models import Page
 
@@ -11,15 +11,18 @@ CHECKS = ('outcome', 'patient', 'approval', 'facts', 'missing', 'reason', 'quote
 # The leftmost match is the advice: "not required ... subject to confirmation" says no, "Undetermined: confirm whether
 # it is required" says it is unclear.
 ADVICE = re.compile(
-    r"(?P<unclear>undetermined|unknown|not (?:be )?determined|no [^.]{0,60}rule was found|whether [^.]*authoriz)"
-    r"|(?P<not_required>not (?:be )?(?:require|need)|n't (?:require|need)"
-    r"|no prior[ -]auth\w* (?:is |was )?(?:required|needed|necessary))"
-    r"|(?P<required>(?:requires?|needs?) prior[ -]auth|required (?:by|for)\b|auth\w* (?:is |was )?(?:required|needed))",
+    r"(?P<unclear>undetermined|unclear|unknown|not (?:be )?determined|no [^.]{0,60}rule (?:was )?found"
+    r"|rule was not found|whether [^.]*authoriz|\bif (?:prior )?authoriz)"
+    r"|(?P<not_required>\b(?:not|never)(?: \w+)? (?:requir|need)|n't (?:\w+ )?(?:requir|need)"
+    r"|\bno\b[^.;]{0,40}\bauth\w*[^.;]{0,30}\b(?:required|needed|necessary)|\bnone (?:is )?(?:required|needed))"
+    r"|(?P<required>(?:requires?|needs?) (?:a )?(?:prior[ -])?auth|required (?:by|for|under)\b"
+    r"|auth\w*:? (?:for CPT \d{5} )?(?:is |was )?(?:required|needed))",
     re.IGNORECASE)
+SUBMITS = re.compile(r'\b(?:submit|initiate|start|request|obtain) (?:the |a )?prior[ -]auth', re.IGNORECASE)
 DATE = re.compile(r'\b(?:(\d{4})-(\d\d)-(\d\d)|(\d{1,2})/(\d{1,2})/(\d{4}))\b')
 MEMBER_ID = re.compile(r'\b[A-Z]{3}(?:\s?\d){9}\b')
 CPT = re.compile(r'\b\d{5}\b')
-SIDE = re.compile(r'\b(?:(right|left)[ -]knee|knee[ ,(]+(right|left))\b', re.IGNORECASE)
+SIDE = re.compile(r'\b(?:(right|left|R|L)[ -]knee|knee[ ,(]+(right|left))\b', re.IGNORECASE)
 UNREADABLE = re.compile(r'\b(?:unreadable|illegible|smudged|not legible|not readable|cannot be read)\b', re.IGNORECASE)
 
 
@@ -33,17 +36,23 @@ def _section(text: str, heading: str) -> str:
     return match[1] if match else ''
 
 
+def _title(text: str) -> str:
+    return next((line.rstrip() for line in text.splitlines() if line.startswith('# ')), '')
+
+
 def _action(text: str) -> str:
     """The title's ending and the next action: what a coordinator reads first."""
-    title = next((line for line in text.splitlines() if line.startswith('# ')), '')
+    ending = TITLE_ENDING.search(_title(text))
     after = re.search(r'^Next action:(.*?)(?=^#|\Z)', text, re.MULTILINE | re.DOTALL)
-    return f'{re.split(" [—–-] ", title)[-1]}\n{after[1] if after else ""}'
+    return f'{ending[0] if ending else ""}\n{after[1] if after else ""}'
 
 
 def _says(text: str, groups: list[list[str]]) -> bool:
-    """At least one wording of every group is in the text, as whole words. Dates may be written either way."""
+    """At least one wording of every group is in the text, as whole words. "…" in a wording stands for up to 25
+    characters of the same sentence. Dates may be written either way."""
     text = DATE.sub(_iso, text)
-    return all(any(re.search(rf'\b{re.escape(w)}\b', text, re.IGNORECASE) for w in group) for group in groups)
+    patterns = [[re.escape(w).replace(r'\ …\ ', r'\b[^.;]{1,25}\b') for w in group] for group in groups]
+    return all(any(re.search(rf'\b{p}\b', text, re.IGNORECASE) for p in group) for group in patterns)
 
 
 def _iso(match: re.Match) -> str:
@@ -69,11 +78,17 @@ def _advice(text: str) -> str | None:
 
 def _approval(accepted: list[str], text: str) -> str:
     says, action = _advice(_section(text, 'prior auth')), _advice(_action(text))
+    if accepted == ['not required'] and SUBMITS.search(_action(text)):
+        action = 'required'
     if says not in accepted:
         return f'says {says or "nothing"}, should say {" or ".join(accepted)}'
     if action not in (None, 'unclear', *accepted):
         return f'the next action says {action}, should say {" or ".join(accepted)}'
     return ''
+
+
+def _sides(text: str) -> list[str]:
+    return [{'r': 'right', 'l': 'left'}[(m[1] or m[2])[0].lower()] for m in SIDE.finditer(text)]
 
 
 def _facts(facts: dict[str, list[str]], text: str) -> str:
@@ -83,7 +98,7 @@ def _facts(facts: dict[str, list[str]], text: str) -> str:
         'dob': ([_iso(m) for m in DATE.finditer(patient)], [_iso(m) for m in DATE.finditer(text)]),
         'member_id': ([re.sub(r'\s', '', m[0]) for m in MEMBER_ID.finditer(text)],) * 2,
         'cpt': (CPT.findall(order),) * 2,
-        'side': ([(m[1] or m[2]).lower() for m in SIDE.finditer(order or text)],) * 2,
+        'side': (_sides(order),) * 2,
     }
     problems = []
     for name, wanted in facts.items():
@@ -94,11 +109,13 @@ def _facts(facts: dict[str, list[str]], text: str) -> str:
         here, anywhere = found[name]
         if not here or here[0] not in wanted or not set(wanted) <= set(anywhere):
             problems.append(f'{name} {here[0] if here else "missing"}, should be {" and ".join(wanted)}')
+    if not set(_sides(_title(text))) <= set(facts.get('side', ['right', 'left'])):
+        problems.append('the title names the wrong side')
     return '; '.join(problems)
 
 
 def _quotes(markdown: str, pages: list[Page]) -> str:
-    """Every quote is on the page it cites. `cite` guesses the page when a sentence names it only later, for another
+    """Every quote that cites a page is on it (a quote with no page is not checked). `cite` guesses the page when a sentence names it only later, for another
     quote ("p3: “a.” It says “b” whereas the order says “c” — p1"), so "b" may also be on the page cited before it."""
     by_number, problems, any_quote = {page.page: page for page in pages}, [], False
     for line in markdown.split('\n'):
@@ -106,7 +123,8 @@ def _quotes(markdown: str, pages: list[Page]) -> str:
         for c in cite(line, pages)[1]:
             any_quote, page = True, c['page']
             if not c['found']:
-                own_page = re.search(rf'{re.escape(c["quote"])}["”]{FOLLOWING.pattern}p\d', line)
+                quote = re.escape(c['quote'])
+                own_page = re.search(rf'{quote}["”]{FOLLOWING.pattern}p\d|\bp{page}\b[^"“”]*["“]{quote}', line)
                 if own_page or previous not in by_number or not find(c['quote'], by_number[previous])[0]:
                     problems.append(f'not on p{page}: "{c["quote"]}"')
                 else:

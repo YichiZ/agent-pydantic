@@ -210,19 +210,13 @@
       "reason": [
         [
           "no match",
-          "not found",
+          "no … match",
+          "not … match",
+          "no … result",
+          "no … record",
+          "patient … not found",
           "no patient",
-          "not matched",
           "unmatched",
-          "could not be matched",
-          "no ehr",
-          "no record",
-          "did not find",
-          "did not return",
-          "cannot be matched",
-          "returned no result",
-          "returned no usable result",
-          "returned no results",
           "could not find"
         ]
       ]
@@ -294,21 +288,11 @@
       },
       "reason": [
         [
+          "no … rule",
           "no rule",
-          "rule not found",
-          "no payer rule",
-          "not in the rule",
-          "rule was not found",
-          "no prior-auth rule",
-          "no prior authorization rule",
-          "no matching rule",
-          "rule was found",
-          "rule is not",
-          "rule could not",
-          "returned no rule",
-          "did not return a rule",
-          "did not return a match",
-          "did not find a rule",
+          "not … rule",
+          "rule … not found",
+          "rule … not return",
           "verify payer rule"
         ]
       ]
@@ -377,20 +361,18 @@
       "reason": [
         [
           "no match",
-          "not found",
+          "no … match",
+          "not … match",
+          "no … result",
+          "no … record",
+          "patient … not found",
           "no patient",
-          "not matched",
           "unmatched",
-          "could not be matched",
-          "no ehr",
-          "no record",
-          "did not find",
-          "did not return",
-          "cannot be matched",
-          "returned no result",
-          "returned no usable result",
-          "returned no results",
-          "could not find"
+          "could not find",
+          "dob mismatch",
+          "dob does not match",
+          "different dob",
+          "dob differs"
         ]
       ]
     },
@@ -490,7 +472,19 @@
       },
       "reason": [
         [
-          "medicare"
+          "medicare",
+          "ended",
+          "expired",
+          "inactive",
+          "not active",
+          "no longer active",
+          "terminated"
+        ],
+        [
+          "coverage",
+          "insurance",
+          "card",
+          "plan"
         ]
       ]
     },
@@ -648,10 +642,11 @@
       "reason": [
         [
           "stroke",
-          "today",
           "urgent",
           "same day",
-          "same-day"
+          "same-day",
+          "imaging today",
+          "needed today"
         ]
       ]
     },
@@ -850,21 +845,11 @@
       },
       "reason": [
         [
+          "no … rule",
           "no rule",
-          "rule not found",
-          "no payer rule",
-          "not in the rule",
-          "rule was not found",
-          "no prior-auth rule",
-          "no prior authorization rule",
-          "no matching rule",
-          "rule was found",
-          "rule is not",
-          "rule could not",
-          "returned no rule",
-          "did not return a rule",
-          "did not return a match",
-          "did not find a rule",
+          "not … rule",
+          "rule … not found",
+          "rule … not return",
           "verify payer rule"
         ]
       ]
@@ -899,21 +884,11 @@
       },
       "reason": [
         [
+          "no … rule",
           "no rule",
-          "rule not found",
-          "no payer rule",
-          "not in the rule",
-          "rule was not found",
-          "no prior-auth rule",
-          "no prior authorization rule",
-          "no matching rule",
-          "rule was found",
-          "rule is not",
-          "rule could not",
-          "returned no rule",
-          "did not return a rule",
-          "did not return a match",
-          "did not find a rule",
+          "not … rule",
+          "rule … not found",
+          "rule … not return",
           "verify payer rule"
         ]
       ]
@@ -1255,7 +1230,9 @@
           "two weeks",
           "two-week",
           "3 visits",
-          "three visits"
+          "three visits",
+          "14 days",
+          "14-day"
         ]
       ]
     },
@@ -1341,7 +1318,11 @@
           "only 1",
           "did not return",
           "not completed",
-          "incomplete"
+          "incomplete",
+          "single visit",
+          "one pt visit",
+          "single pt visit",
+          "dropped out"
         ]
       ]
     },
@@ -1382,7 +1363,9 @@
           "two weeks",
           "two-week",
           "3 visits",
-          "three visits"
+          "three visits",
+          "14 days",
+          "14-day"
         ]
       ]
     },

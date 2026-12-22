@@ -96,6 +96,18 @@ def test_ready_gives_no_reason_even_when_it_mentions_the_fact():
     ('The Aetna rule lookup says prior authorization is **not required** for CPT 71250. This rule is subject to '
      'confirmation of coverage.', 'not required'),
     ('Aetna doesn’t need prior authorization for CPT 71250.', 'not required'),
+    ('No authorization is required for this exam.', 'not required'),
+    ('No Medicare prior authorization is required.', 'not required'),
+    ('Medicare does not currently require prior authorization.', 'not required'),
+    ('Prior authorization: none required for CPT 71250.', 'not required'),
+    ('Prior authorization is never required.', 'not required'),
+    ('Prior authorization: Required - Aetna', 'required'),
+    ('Required under the Aetna plan.', 'required'),
+    ('Prior authorization for CPT 72148 is required.', 'required'),
+    ('Aetna requires authorization. No other documents are needed.', 'required'),
+    ('Unclear: ask the payer.', 'unclear'),
+    ('No payer rule found for CPT 74177.', 'unclear'),
+    ('The payer rule was not found; confirm if prior authorization is required.', 'unclear'),
     ('**Undetermined.** Confirm whether prior authorization is required.', 'unclear'),
     ('Whether Blue Cross requires prior authorization could not be determined.', 'unclear'),
     ('No UnitedHealthcare rule was found for CPT 74177. Confirm whether authorization is required.', 'unclear'),
@@ -112,10 +124,33 @@ def test_no_approval_advice_fails():
 
 def test_next_action_must_not_contradict_the_approval_section():
     text = approval('Aetna requires prior authorization.')
-    wrong = text.replace('\n\n', '\n\n**Next action:** Schedule it; no prior authorization is needed.\n\n', 1)
     case = with_checks(approval=['required'])
     assert not score(case, text, PAGES)['approval']
-    assert score(case, wrong, PAGES)['approval']
+    for action, passes in (('Schedule it; no authorization is needed.', False),
+                           ('Submit the prior authorization; no other documents are needed.', True)):
+        with_action = text.replace('\n\n', f'\n\n**Next action:** {action}\n\n', 1)
+        assert (not score(case, with_action, PAGES)['approval']) == passes
+
+
+def test_next_action_must_not_submit_an_approval_that_is_not_needed():
+    text = '# R — READY: submit prior authorization\n\n## Prior authorization\nNot required by Medicare.\n'
+    assert score(with_checks(approval=['not required']), text, PAGES)['approval']
+    assert not score(with_checks(approval=['not required', 'unclear']), text.replace('submit', 'check'), PAGES)['approval']
+
+
+def test_wrong_side_in_the_title():
+    assert failed(GOOD.replace('MRI right knee', 'MRI left knee')) == {'facts'}
+
+
+@pytest.mark.parametrize('side', ['R knee', 'knee, right side', 'Right-knee'])
+def test_side_wordings(side):
+    order = 'MRI knee without contrast — p1: “MRI of the right knee without contrast”'
+    assert failed(GOOD.replace(order, f'MRI {side} without contrast')) == set()
+
+
+def test_reason_before_a_dash_in_the_title():
+    text = GOOD.replace('therapy too short', 'only 2 weeks of therapy — call').replace('covers only **2 weeks**', 'is short')
+    assert failed(text) == set()
 
 
 def test_contradictory_facts_must_all_be_named():
@@ -144,6 +179,16 @@ def test_missing_document(markdown, passes):
     assert ('missing' not in failed(markdown, with_checks(missing=[['therapy']]))) == passes
 
 
+@pytest.mark.parametrize(('action', 'passes'), [
+    ('The rule lookup did not identify a rule.', True),
+    ('Medicare does not require prior authorization under its payer rule.', False),  # too far apart
+    ('Do not wait. Use the rule.', False),  # another sentence
+])
+def test_a_wording_can_leave_a_short_gap(action, passes):
+    text = f'# R — NEEDS REVIEW: call\n\n**Next action:** {action}\n'
+    assert ('reason' not in failed(text, with_checks(reason=[['not … rule']]))) == passes
+
+
 def test_unconfirmed_patient_must_not_be_named():
     case = {**CASE, 'patient_id': None}
     assert 'patient' in failed(GOOD, case)
@@ -156,6 +201,7 @@ def test_unconfirmed_patient_must_not_be_named():
     ('- Note — p2: “8 weeks.” It says “hip” whereas the order says right — p1: “right knee”', False),
     ('- p2: “8 weeks”; “left knee” — p1', False),  # its own page right after it: no doubt which page it cites
     ('- p1: “left knee”', False),
+    ('- p2: “8 weeks”; p1: “left knee”', False),  # its own page right before it
 ])
 def test_page_a_quote_cites(line, passes):
     pages = [Page(page=n, text=t, words=[Word(text=w, box=(0, 0, 1, 1), reading=0) for w in t.split()])

@@ -238,7 +238,9 @@ nor our expected answer has it right.
 - **Who decides for Aetna.** eviCore reviews these requests and has its own guidelines, which were not found. The 3 and 6
   weeks come from Aetna's published policies.
 - **The sample rules are wrong about CT.** `rules.py` says Aetna and UnitedHealthcare need no approval for 71250 and 74176.
-  Both insurers' lists say they do. The seven cases above are the ones it reaches; the approval
-  answers in the other rows agree with the published lists.
+  Both insurers' lists say they do. The seven cases above are the ones it makes fail. Two
+  passing cases repeat it as well: [1502](../events/email-2026-12-21-1502.pdf), not scored on approval because the patient
+  has no active plan, and [1423](../events/fax-2026-12-21-1423.pdf), where "not required" is right for the active plan,
+  Medicare, but is also said of UnitedHealthcare.
 - **A passing case may be wrong.** [fax-0812](../events/fax-2026-12-21-0812.pdf), the main happy path, has 8 weeks of
   therapy but no reflex or strength finding, which Aetna 0236 asks for with radiating back pain.
