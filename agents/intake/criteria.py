@@ -7,7 +7,7 @@ from typing import Literal
 from pydantic import BaseModel
 
 from agents.intake.models import Event, Page
-from agents.intake.quotes import on_page, says_date, says_length
+from agents.intake.quotes import on_page, says_date, says_length, starts_treatment
 
 Status = Literal['met', 'not met', 'unknown']
 Condition = tuple[Status, list[str], list[str]]  # status, reasons, questions
@@ -129,9 +129,18 @@ def _supported(facts: Facts, pages: list[Page]) -> tuple[Facts, list[str]]:
     def day(name: str, given: Day) -> bool:
         if not holds(name, given.quote):
             return False
-        if says_date(given.quote.text, given.date):
+        if not says_date(given.quote.text, given.date):
+            problems.append(f'{name}: {given.date} is not in its quote "{given.quote.text}"')
+            return False
+        return True
+
+    def start(name: str, given: Day) -> bool:
+        if not day(name, given):
+            return False
+        if starts_treatment(given.quote.text, by_number[given.quote.page], given.date):
             return True
-        problems.append(f'{name}: {given.date} is not in its quote "{given.quote.text}"')
+        problems.append(f'{name}: the sentence with {given.date} does not say that a treatment started. '
+                        'Quote the line that names the treatment and its date')
         return False
 
     def length(name: str, given: Length, dated: bool) -> bool:
@@ -139,13 +148,15 @@ def _supported(facts: Facts, pages: list[Page]) -> tuple[Facts, list[str]]:
             return False
         if says_length(given.quote.text, by_number[given.quote.page], given.count, given.unit, dated):
             return True
-        problems.append(f'{name}: "{given.quote.text}" does not say that a treatment lasted {given.count} {given.unit}. '
-                        'Quote the words that name the treatment and its length, not a plan, a limit or symptoms')
+        problems.append(f'{name}: "{given.quote.text}" does not say that a treatment lasted {given.count} '
+                        f'{given.unit}. Quote the words that name the treatment and its length, not a plan, a limit or symptoms')
         return False
 
     def course(number: int, given: Course) -> Course:
         name = f'course {number} ({given.kind})'
-        times = [day(f'{name} {end}', when) for end, when in (('start', given.start), ('end', given.end)) if when]
+        times = [start(f'{name} start', given.start)] if given.start else []
+        if given.end:
+            times.append(day(f'{name} end', given.end))
         if given.length:
             times.append(length(f'{name} length', given.length, times == [True, True]))
         # One bad date or length spoils the others: "started 12/1, 8 weeks" is not 8 weeks on 12/21.
@@ -185,7 +196,8 @@ def _any(conditions: list[Condition]) -> Condition:
     if met:
         return met
     status = 'unknown' if any(status == 'unknown' for status, _, _ in conditions) else 'not met'
-    return status, [r for _, reasons, _ in conditions for r in reasons], [q for _, _, asked in conditions for q in asked]
+    return (status, [r for _, reasons, _ in conditions for r in reasons],
+            [q for _, _, asked in conditions for q in asked])
 
 
 def _cited(quote: Quote | None) -> str:
@@ -227,7 +239,8 @@ def _length(course: Course, treatment: str, days: int | None, weeks: int, asks: 
 def _course(course: Course, received: date, weeks: int, asks: str) -> Condition:
     treatment = TREATMENT_NAMES.get(course.kind, course.kind)
     area = {'yes': ('met', [], []),
-            'no': ('not met', [f'The {treatment} was for another body part or side{_cited(course.same_area.quote)}'], []),
+            'no': ('not met',
+                   [f'The {treatment} was for another body part or side{_cited(course.same_area.quote)}'], []),
             'unclear': ('unknown', [f'The fax does not clearly say which body part or side the {treatment} was for'],
                         [f'Was the {treatment} for the same body part and side as the exam?'])}
     where = _cited(course.result_quote)
@@ -235,7 +248,8 @@ def _course(course: Course, received: date, weeks: int, asks: str) -> Condition:
     result = {'not improved': ('met', [f'The {treatment} did not help{where}'], []),
               'improved': ('not met', [f'The {treatment} helped{where}'], []),
               'not assessed': ('unknown', [f'The result of the {treatment} was not assessed{where}'], ask_result),
-              'unclear': ('unknown', [f'The fax does not clearly say whether the {treatment} helped{where}'], ask_result)}
+              'unclear': ('unknown',
+                          [f'The fax does not clearly say whether the {treatment} helped{where}'], ask_result)}
     length = _length(course, treatment, _days(course, received), weeks, asks)
     return _all([area[course.same_area.answer], length, result[course.result]])
 

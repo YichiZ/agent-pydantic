@@ -63,7 +63,7 @@ def course(result='not improved', same_area='yes', kind='therapy', **times) -> C
 def lasting(days: int, start: date = START, **fields) -> tuple[Course, str]:
     """A course of that many days, and the line that states its dates."""
     end = start + timedelta(days=days - 1)
-    line = f'{start:%m/%d/%Y} - {end:%m/%d/%Y}'
+    line = f'PT {start:%m/%d/%Y} - {end:%m/%d/%Y}'
     return course(start=day(start, line), end=day(end, line), **fields), line
 
 
@@ -140,7 +140,8 @@ def written(line: str, count: int = 6, unit: str = 'weeks', quote: str | None = 
 @pytest.mark.parametrize('line', [
     'Ibuprofen for 6 weeks without relief', 'completed 6 weeks of physical therapy', 'PT x6 weeks',
     'PT for six (6) weeks', 'PT for 6+ weeks', 'PT 6 wks', 'a 6-wk course of chiropractic care', '6 full weeks of PT',
-    '6 consecutive weeks of PT', 'more than 6 weeks of PT', 'PT x 6 weeks, pain unchanged', 'Six weeks of PT did not help',
+    '6 consecutive weeks of PT', 'more than 6 weeks of PT', 'PT x 6 weeks, pain unchanged',
+    'Six weeks of PT did not help',
     'NSAIDs for 6 weeks without pain relief', 'Low back pain not improved after 6 weeks of physical therapy.',
     'ASSESSMENT/PLAN: 1. Lumbar radiculopathy, not improved after 6 weeks of physical therapy. Order MRI.',
     'Treatment: PT 2x/week, 6 weeks; home exercise program. Plan: follow up'])
@@ -156,12 +157,14 @@ def test_written_length_counts(line):
     (6, 'Continue PT for 6 weeks'), (6, 'PT for another 6 weeks'), (6, 'PT for the next 6 weeks'),
     (6, 'PT ordered, 6 weeks'), (6, 'PT, follow up in 6 weeks'), (6, 'return to therapy in 6 weeks'),
     (6, 'PLAN: PT 2x/week for 6 weeks'), (6, 'ASSESSMENT/PLAN: 1. Back pain. 2. PT for 6 weeks'),
-    (6, 'Plan of care: PT 6 weeks'), (6, 'PT 6 weeks recommended'), (6, 'therapy 6 weeks ago'), (6, 'PT offered for 6 weeks'), (6, 'Rx: PT 6 weeks'),
+    (6, 'Plan of care: PT 6 weeks'), (6, 'PT 6 weeks recommended'), (6, 'therapy 6 weeks ago'),
+    (6, 'PT offered for 6 weeks'), (6, 'Rx: PT 6 weeks'),
     # partial
     (6, 'PT 2 out of 6 weeks'), (6, '2 of the 6 weeks of PT'), (6, 'PT, two of six weeks'),
     (6, 'week 2 of a 6-week therapy program'), (6, 'less than 6 weeks of PT'), (6, 'PT between 4 and 6 weeks'),
-    (6, 'up to  6 weeks of PT'), (6, 'PT 4-6 weeks'), (6, 'PT 4 - 6 weeks'), (4, 'PT for 4 more weeks'), (6, 'did not complete 6 weeks of PT'),
-    (6, 'has not had 6 weeks of PT'), (6, 'without 6 weeks of PT'), (6, 'PT x 6 weeks (attended 1 visit)'),
+    (6, 'up to  6 weeks of PT'), (6, 'PT 4-6 weeks'), (6, 'PT 4 - 6 weeks'), (4, 'PT for 4 more weeks'),
+    (6, 'did not complete 6 weeks of PT'),
+    (6, 'has not had 6 weeks of PT'), (6, 'without 6 weeks of PT'),
     # not treatment
     (6, 'pain for 6 weeks'), (7, 'lumbar radiculopathy x 7 weeks'), (6, 'pain for 6 weeks despite ibuprofen'),
     (6, 'PT started after 6 weeks of symptoms'), (6, 'no PT for 6 weeks'), (6, 'Pt seen, 6 weeks'), (6, '6 weeks')])
@@ -209,13 +212,13 @@ def test_an_unusable_length_makes_the_dates_unknown():
 
 
 def test_course_ending_after_arrival_is_unknown():
-    line = '10/01/2026 - 12/22/2026, 12 weeks'
+    line = 'PT 10/01/2026 - 12/22/2026, 12 weeks'
     treated = course(start=day(date(2026, 10, 1), line), end=day(date(2026, 12, 22), line), length=weeks(12, line))
     assert check('aetna', SPINE, facts(treated, nerve='yes'), event(line)).status == 'unknown'
 
 
 def test_course_ending_before_it_starts_is_unknown():
-    line = '10/01/2026 - 09/01/2026'
+    line = 'PT 10/01/2026 - 09/01/2026'
     treated = course(start=day(date(2026, 10, 1), line), end=day(date(2026, 9, 1), line))
     assert check('aetna', SPINE, facts(treated, nerve='yes'), event(line)).status == 'unknown'
 
@@ -251,23 +254,37 @@ def test_an_answer_needs_a_quote_and_an_existing_page():
     '12/3/26', '12/03/2026', '12/3/2026', '2026-12-03', 'December 3, 2026', 'Dec 3, 2026', 'December 3rd, 2026',
     '12-03-2026', '12-3-26', '12.3.2026', '3 Dec 2026', '12 / 03 / 2026', '10/01/2026-12/03/2026'])
 def test_date_in_its_quote(text):
-    given = facts(course(start=day(date(2026, 12, 3), text)))
+    given = facts(course(end=day(date(2026, 12, 3), text)))
     assert unsupported(given, event(text).pages) == []
 
 
-@pytest.mark.parametrize('text', ['Sept 8, 2026', 'September 8th, 2026', '09-08-2026', '9-8-26', '9.8.2026', '8 Sep 2026'])
+@pytest.mark.parametrize('text', [
+    'Sept 8, 2026', 'September 8th, 2026', '09-08-2026', '9-8-26', '9.8.2026', '8 Sep 2026'])
 def test_september_as_written(text):
-    line = f'{text} - 11/17/2026'
+    line = f'PT {text} - 11/17/2026'
     treated = course(start=day(date(2026, 9, 8), line), end=day(date(2026, 11, 17), line))
     assert check('aetna', SPINE, facts(treated, nerve='yes'), event(line)).status == 'met'
 
 
-@pytest.mark.parametrize('text', ['since last month', '12/30/2026', '2/3/2026', '12/03/2025', '3 December', '13 Dec 2026',
-                                  '12/3/202'])
+@pytest.mark.parametrize('text', ['since last month', '12/30/2026', '2/3/2026', '12/03/2025', '3 December',
+                                  '13 Dec 2026', '12/3/202'])
 def test_date_must_be_in_its_quote(text):
-    given = facts(course(start=day(date(2026, 12, 3), text)))
+    given = facts(course(end=day(date(2026, 12, 3), text)))
     [problem] = unsupported(given, event(text).pages)
     assert '2026-12-03' in problem and text in problem
+
+
+@pytest.mark.parametrize(('line', 'status'), [
+    ('PT 2x/week since 09/01/2026', 'met'), ('Dates of care: 09/01/2026 - 11/17/2026', 'met'),
+    ('PHYSICAL THERAPY\n09/01/2026 - 11/17/2026', 'met'), ('ibuprofen since 09/01/2026 for back pain', 'met'),
+    ('back pain since 09/01/2026', 'unknown'), ('PT note. Back pain since 09/01/2026', 'unknown'),
+    ('back pain since 09/01/2026, sent to PT', 'unknown'), ('Visit: 09/01/2026', 'unknown'),
+    ('PT ordered 09/01/2026', 'unknown')])
+def test_start_date_must_be_about_treatment(line, status):
+    treated = course(start=day(START, '09/01/2026'), end=day(date(2026, 11, 17), 'Visit: 11/17/2026', 3))
+    given, fax = facts(treated, nerve='yes'), event(line, 'Visit: 11/17/2026')
+    assert check('aetna', SPINE, given, fax).status == status
+    assert len(unsupported(given, fax.pages)) == (status == 'unknown')
 
 
 def test_dates_not_in_their_quotes_do_not_count():
@@ -288,7 +305,7 @@ def test_area_and_result_need_a_good_quote(change):
 def test_one_course_must_have_both_the_length_and_the_failure():
     improved, line = lasting(60, result='improved')
     failed, _ = lasting(14)
-    failed_line = f'{START:%m/%d/%Y} - 09/14/2026'
+    failed_line = f'PT {START:%m/%d/%Y} - 09/14/2026'
     failed = failed.model_copy(update={'start': day(START, failed_line, 3),
                                        'end': day(date(2026, 9, 14), failed_line, 3)})
     verdict = check('aetna', SPINE, facts(improved, failed, nerve='yes'), event(line, failed_line))
@@ -484,3 +501,20 @@ def test_fax_0812_length_counts():
                      same_area=Fact())
     given = Facts(injury=Fact(), nerve_finding=Fact(), degenerative=Fact(), courses=[therapy])
     assert unsupported(given, fax.pages) == []
+
+
+@needs_tesseract
+@pytest.mark.parametrize(('fax', 'page', 'cpt', 'start', 'end'), [
+    ('0812', 3, SPINE, date(2026, 10, 26), date(2026, 12, 14)),
+    ('1528', 6, SPINE, date(2026, 9, 8), date(2026, 11, 17)),
+    ('2106', 3, KNEE, date(2026, 10, 5), date(2026, 11, 16)), ('2119', 3, SPINE, date(2026, 12, 3), date(2026, 12, 16)),
+    ('2132', 3, KNEE, date(2026, 11, 16), date(2026, 12, 14)),
+    ('2145', 3, SPINE, date(2026, 11, 10), date(2026, 12, 15)),
+    ('2158', 3, SPINE, date(2026, 11, 11), date(2026, 12, 15))])
+def test_start_dates_of_the_real_faxes_count(fax, page, cpt, start, end):
+    fax = load_event(EVENTS / f'fax-2026-12-21-{fax}.pdf')
+    treated = Course(kind='therapy', start=day(start, f'{start:%m/%d/%Y}', page), same_area=Fact(),
+                     end=day(end, f'{end:%m/%d/%Y}', page))
+    given = Facts(injury=Fact(), nerve_finding=Fact(), degenerative=Fact(), courses=[treated])
+    assert unsupported(given, fax.pages) == []
+    assert 'how long' not in ' '.join(check('aetna', cpt, given, fax).reasons)

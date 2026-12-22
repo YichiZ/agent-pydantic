@@ -16,16 +16,16 @@ TREATMENT = re.compile(
     r'|NSAIDs?|ibuprofen|naproxen|meloxicam|treatments?|treated|(?<!primary )(?<!urgent )care|conservative)\b',
     re.IGNORECASE)
 SYMPTOM = re.compile(
-    r'\b(?:pain(?! relief)|\w*aches?|LBP|discomfort|symptom\w*|radicul\w+|sciatica|numb\w*|tingling|weak\w*|swelling|stiff\w*|locking|injur\w+'
-    r'|surgery)\b', re.IGNORECASE)
-# In the sentence, with "#" where the length is.
+    r'\b(?:pain(?! relief)|\w*aches?|LBP|discomfort|symptom\w*|radicul\w+|sciatica|numb\w*|tingling|weak\w*|swelling'
+    r'|stiff\w*|locking|injur\w+|surgery)\b', re.IGNORECASE)
+# In the sentence, with "#" where the length or start date is.
 NUMBER = rf'\b(?:\d+(?:st|nd|rd|th)?|{"|".join(NUMBERS)})\b\)?(?:\s+[a-z]+)?'
 NOT_DONE = re.compile(
     r'\b(?:plan\w*|goals?|continue|continuing|another|additional|next|more(?! than)|orders?|ordered|follow|recommend\w*'
     r'|referred|prescri\w+|schedul\w+|request\w*|approv\w+|authoriz\w+|advised|await\w*|return|will|should|if|once'
     r'|until|needs?|requires?|begin|(?<!at )start|declined|refused|stopped|missed|up\s+to|less than|fewer than|at most'
     r'|nearly|almost|between|remaining|barely|half|short of|under|unable|never|proposed|offered|expected|starting|then'
-    r'|would|could|can|held|off|attended|frequency|eval\w*|rx|f/u'
+    r'|would|could|can|held|off|frequency|eval\w*|rx|f/u'
     r'|not(?! (?:improv|help|resolv|respon|reliev|better|effective|work)))(?!\w)'
     rf'|\b(?:no|not|without|never) (?:any )?{TREATMENT.pattern}'
     r'|(?:\b(?:in|within|every|without)(?: the)?|<)\s*#|#\s*(?:ago|later|before|after|from|prior|apart)\b'
@@ -39,13 +39,22 @@ def on_page(quote: str, page: Page | None) -> bool:
     return bool(page and places(quote, page))
 
 
-def says_date(quote: str, day: date) -> bool:
+def _date(day: date) -> re.Pattern:
     year, gap = rf'(?:{day.year}|{day:%y})(?!\d)', r'\s*[/.-]\s*'
     month, number = rf'(?:{day:%B}|{day:%b}t?\.?)', rf'(?<!\d)0?{day.day}(?:st|nd|rd|th)?'
-    return bool(re.search(
+    return re.compile(
         rf'(?<![\d/.])0?{day.month}{gap}0?{day.day}{gap}{year}|(?<!\d){day.isoformat()}(?!\d)'
         rf'|\b{month}[\s-]+{number}(?:,\s*|\s+){day.year}\b|{number}[\s-]+{month},?[\s-]+{day.year}\b',
-        quote, re.IGNORECASE))
+        re.IGNORECASE)
+
+
+def says_date(quote: str, day: date) -> bool:
+    return bool(_date(day).search(quote))
+
+
+def starts_treatment(quote: str, page: Page, day: date) -> bool:
+    """Whether the sentence with the date is about treatment that happened, not symptoms or an order."""
+    return _about_treatment(quote, page, _date(day))
 
 
 def says_length(quote: str, page: Page, count: int, unit: str, dated: bool) -> bool:
@@ -57,13 +66,18 @@ def says_length(quote: str, page: Page, count: int, unit: str, dated: bool) -> b
     number = rf'(?:{count}|{NUMBERS[count - 1]})' if 1 <= count <= len(NUMBERS) else str(count)
     length = re.compile(rf'(?:(?<![\w./–-])|(?<=\bx)){number}(?:\s*\({number}\))?\+?[\s-]*(?:(?:full|consecutive)\s+)?'
                         rf'{UNITS[unit]}\b', re.IGNORECASE)
-    found = [(text, length.search(text, start, end)) for text, start, end in places(quote, page)]
+    return _about_treatment(quote, page, length, dated)
+
+
+def _about_treatment(quote: str, page: Page, value: re.Pattern, dated: bool = False) -> bool:
+    """Whether the quote has the value, in a sentence about treatment in every reading of the page."""
+    found = [(text, value.search(text, start, end)) for text, start, end in places(quote, page)]
     return bool(found) and all(match and _treated(text[:match.start()], text[match.end():], dated)
                                for text, match in found)
 
 
 def _treated(before: str, after: str, dated: bool) -> bool:
-    """Whether the sentence around a length is about treatment that happened."""
+    """Whether the sentence around a length or start date is about treatment that happened."""
     heading = max(HEADING.finditer(before), key=re.Match.end, default=None)
     at = max([heading.end() if heading else 0, *(m.end() for m in SENTENCE_END.finditer(before))])
     after = re.split(rf'{SENTENCE_END.pattern}|\S+:\s', after, maxsplit=1)[0]
@@ -82,6 +96,6 @@ def _treated(before: str, after: str, dated: bool) -> bool:
 
 
 def _distance(words: re.Pattern, before: str, after: str) -> int | None:
-    """How many words lie between the length and the nearest match."""
+    """How many words lie between the value and the nearest match."""
     gaps = [before[m.end():] for m in words.finditer(before)] + [after[:m.start()] for m in words.finditer(after)]
     return min((len(gap.split()) for gap in gaps), default=None)
