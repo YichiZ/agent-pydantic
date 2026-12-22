@@ -4,7 +4,7 @@
     "patient_id": "021491e7-910a-4086-b8d8-a225ef1fd9a5",
     "kind": "normal",
     "truth": {
-      "case": "Aetna lumbar MRI with PT notes; no nerve finding and no degenerative diagnosis, so it meets no Aetna criterion",
+      "case": "Aetna lumbar MRI with PT notes; the fax mentions no nerve finding and no degenerative diagnosis, so it does not show that it meets an Aetna criterion",
       "patient_id": "021491e7-910a-4086-b8d8-a225ef1fd9a5",
       "payer": "Aetna",
       "procedure": "72148"
@@ -33,6 +33,9 @@
           "degenerative",
           "spondylolisthesis",
           "nerve finding",
+          "nerve findings",
+          "nerve root",
+          "nerve-root",
           "neurologic",
           "neurological"
         ]
@@ -1498,7 +1501,9 @@
           "six weeks",
           "six-week",
           "42 days",
-          "42-day"
+          "42-day",
+          "degenerative",
+          "spondylolisthesis"
         ]
       ]
     },

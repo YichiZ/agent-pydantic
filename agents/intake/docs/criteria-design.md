@@ -104,6 +104,9 @@ Dr. Reilly: did the exam show any reflex or strength change in the leg, or is th
 Only what is missing is asked, and nothing is asked if no answer could help: 2119 has 2 weeks of treatment, too short
 for either way.
 
+**Next action** also carries the reason, with the length found and the limit: "5 weeks of treatment; Aetna 0236 asks for
+6". A coordinator reads that line first, and a question alone would hide that the treatment was too short.
+
 Not chosen: READY with a warning, which brings back the wrong READY; and a fourth label, NEEDS INFORMATION, which
 changes the agent, viewer and evals. The label is worth adding if many referrals stop only for missing details.
 
