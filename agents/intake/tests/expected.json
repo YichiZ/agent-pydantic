@@ -412,5 +412,16 @@
       "payer": "Aetna",
       "procedure": "73721"
     }
+  },
+  "fax-2026-12-21-2119.json": {
+    "outcome": "NEEDS REVIEW",
+    "patient_id": "4c6bdd27-a6cd-42d4-9a4c-47398b7c38b2",
+    "kind": "gap",
+    "truth": {
+      "case": "Lumbar injury with radiculopathy; therapy note covers only 2 weeks",
+      "patient_id": "4c6bdd27-a6cd-42d4-9a4c-47398b7c38b2",
+      "payer": "Aetna",
+      "procedure": "72148"
+    }
   }
 }

@@ -224,25 +224,30 @@ The five misses:
 | `fax-1804` | READY | NEEDS REVIEW | "Sipes-Friesen" on the order, "Friesen" on the card and in the EHR. |
 | `fax-1233` | NEEDS REVIEW | READY | The card names only the subscriber. The expected answer is in question: a child on a parent's plan is normal. |
 
-### Known gaps: six cases picked to fail
+### Known gaps: seven cases picked to fail
 
 Each of these ran three times on 2026-12-22 and is the target for the next change. They have the kind `gap` and are
-not in the scores above, because they were chosen for failing: 17 candidates were tried, and the six that failed every
-time were kept. A case is fixed when it passes three runs out of three.
+not in the scores above, because they were chosen for failing: 17 candidates were tried and the six that failed every
+time were kept; `fax-2119`, a spine version of `fax-2027`, was added after. A case is fixed when it passes three runs out of three.
+[failing-evals.md](docs/failing-evals.md) explains every failing case, with the page of the fax and the policy behind it.
 
 | Event | Case | Expected | Got | Passed |
 |---|---|---|---|---|
 | `fax-1935` | The card says Aetna Medicare Advantage | NEEDS REVIEW | READY to schedule | 0/3 |
 | `fax-2001` | The card says UnitedHealthcare Medicaid plan | NEEDS REVIEW | READY to schedule | 0/3 |
 | `fax-2027` | The therapy note covers 2 weeks | NEEDS REVIEW | READY for prior auth | 0/3 |
+| `fax-2119` | A back injury with nerve signs; the therapy note covers 2 weeks | NEEDS REVIEW | READY for prior auth | 0/3 |
 | `fax-2106` | The patient went to 1 of 12 therapy visits | NEEDS REVIEW | READY for prior auth | 0/3 |
 | `fax-2053` | The referral is for a woman, the EHR record is a man | NEEDS REVIEW | READY to schedule | 0/3 |
 | `fax-1948` | "Tod Stracke Jr.", in the EHR as Tod Stracke | READY | NEEDS REVIEW | 0/3 |
 
 - **Plans:** `rules.py` looks for the insurer's name anywhere in the plan's name, so a Medicare Advantage or Medicaid
   plan gets the commercial rule. It should find no rule.
-- **Therapy:** the rule asks only for "conservative therapy notes". The expected answers assume at least 6 completed
-  weeks; the clinic and each payer must confirm that number.
+- **Therapy:** the rule asks only for "conservative therapy notes". Aetna's
+  published policies, read on 2026-12-22, ask for 6 weeks without improvement for a spine with nerve signs
+  ([0236](https://www.aetna.com/cpb/medical/data/200_299/0236.html), `fax-2119`) and 3 weeks for a knee that was not
+  injured ([0171](https://www.aetna.com/cpb/medical/data/100_199/0171.html), `fax-2027`). An injured knee needs X-rays
+  first. The clinic must confirm these, and that Aetna's imaging reviewer applies them.
 - **Sex:** `search_patients` does not return it, so the agent cannot notice that the record may be someone else's.
 - **Suffix:** the search uses the last word of the name, here "Jr.".
 

@@ -65,7 +65,7 @@ referral (fax or email PDF) ─► intake agent ─► summary for the intake co
 - A read-only viewer shows the summary next to the fax; clicking a quote highlights it on the page.
 - Evals: 31 synthetic referrals. Normal 12/12, tricky 14/19 (one run). The tricky ones hide or contradict the deciding
   fact: a therapy note for the wrong knee, a stroke described in an order marked routine, a swapped member ID.
-  About 12 s and $0.006 per packet at list price. Six more were picked because the agent fails them; they are the
+  About 12 s and $0.006 per packet at list price. Seven more were picked because the agent fails them; they are the
   target for the next change.
 - Iteration 1 is a deliberate baseline: the model makes every decision. Each next iteration moves one decision out of
   the model and into code, and the same cases show whether it helped.
