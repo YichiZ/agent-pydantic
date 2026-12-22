@@ -8,6 +8,22 @@
       "patient_id": "021491e7-910a-4086-b8d8-a225ef1fd9a5",
       "payer": "Aetna",
       "procedure": "72148"
+    },
+    "checks": {
+      "approval": [
+        "required"
+      ],
+      "facts": {
+        "dob": [
+          "1982-03-05"
+        ],
+        "member_id": [
+          "AET938368902"
+        ],
+        "cpt": [
+          "72148"
+        ]
+      }
     }
   },
   "email-2026-12-21-0835.json": {
@@ -19,6 +35,26 @@
       "patient_id": "049dc2c3-aae4-4f3e-92c3-3c001e7b041a",
       "payer": "Aetna",
       "procedure": "72148"
+    },
+    "checks": {
+      "approval": [
+        "required"
+      ],
+      "facts": {
+        "dob": [
+          "1985-05-28"
+        ],
+        "member_id": [
+          "AET413263248"
+        ],
+        "cpt": [
+          "72148"
+        ]
+      },
+      "missing": [
+        "therapy",
+        "pt note"
+      ]
     }
   },
   "email-2026-12-21-0904.json": {
@@ -30,6 +66,25 @@
       "patient_id": "5574e437-b14d-42cb-87d9-0a9a787007e3",
       "payer": "UnitedHealthcare",
       "procedure": "73721"
+    },
+    "checks": {
+      "approval": [
+        "required"
+      ],
+      "facts": {
+        "dob": [
+          "1991-07-23"
+        ],
+        "member_id": [
+          "UNI670388108"
+        ],
+        "cpt": [
+          "73721"
+        ],
+        "side": [
+          "right"
+        ]
+      }
     }
   },
   "fax-2026-12-21-0921.json": {
@@ -41,6 +96,22 @@
       "patient_id": "4cfa1dee-55ef-40e5-a4e5-415533736797",
       "payer": "Medicare",
       "procedure": "72148"
+    },
+    "checks": {
+      "approval": [
+        "not required"
+      ],
+      "facts": {
+        "dob": [
+          "1936-05-15"
+        ],
+        "member_id": [
+          "MED611796499"
+        ],
+        "cpt": [
+          "72148"
+        ]
+      }
     }
   },
   "fax-2026-12-21-0947.json": {
@@ -52,6 +123,22 @@
       "patient_id": "b5ce7125-1dc2-45f0-8f7f-277567bf7336",
       "payer": "Aetna",
       "procedure": "71250"
+    },
+    "checks": {
+      "approval": [
+        "required"
+      ],
+      "facts": {
+        "dob": [
+          "1963-02-25"
+        ],
+        "member_id": [
+          "AET473911498"
+        ],
+        "cpt": [
+          "71250"
+        ]
+      }
     }
   },
   "fax-2026-12-21-1003.json": {
@@ -63,6 +150,28 @@
       "patient_id": "7cee794d-3875-44ba-9fcc-c3491c5cfa5e",
       "payer": "Medicare",
       "procedure": "71250"
+    },
+    "checks": {
+      "approval": [
+        "not required"
+      ],
+      "facts": {
+        "dob": [
+          "1945-12-23"
+        ],
+        "member_id": [
+          "MED907465431"
+        ],
+        "cpt": [
+          "71250"
+        ]
+      },
+      "reason": [
+        "stat",
+        "urgent",
+        "same day",
+        "same-day"
+      ]
     }
   },
   "email-2026-12-21-1018.json": {
@@ -74,6 +183,36 @@
       "patient_id": null,
       "payer": "Aetna",
       "procedure": "71250"
+    },
+    "checks": {
+      "approval": [
+        "required",
+        "unclear"
+      ],
+      "facts": {
+        "dob": [
+          "1982-03-14"
+        ],
+        "member_id": [
+          "AET550193827"
+        ],
+        "cpt": [
+          "71250"
+        ]
+      },
+      "reason": [
+        "no match",
+        "not found",
+        "no patient",
+        "not matched",
+        "unmatched",
+        "could not be matched",
+        "no ehr",
+        "no record",
+        "did not find",
+        "did not return",
+        "cannot be matched"
+      ]
     }
   },
   "fax-2026-12-21-1042.json": {
@@ -85,6 +224,30 @@
       "patient_id": "615b1a95-8611-4c0a-9cb7-65c8cf7b3c90",
       "payer": "Medicare",
       "procedure": "70551"
+    },
+    "checks": {
+      "approval": [
+        "not required",
+        "unclear"
+      ],
+      "facts": {
+        "dob": [
+          "unreadable"
+        ],
+        "member_id": [
+          "MED892625373"
+        ],
+        "cpt": [
+          "70551"
+        ]
+      },
+      "reason": [
+        "unreadable",
+        "illegible",
+        "smudged",
+        "not legible",
+        "cannot be read"
+      ]
     }
   },
   "email-2026-12-21-1107.json": {
@@ -96,6 +259,33 @@
       "patient_id": "1b2b8ec7-51ca-436b-a637-c98f8b00d0ea",
       "payer": "Medicare",
       "procedure": "PET"
+    },
+    "checks": {
+      "approval": [
+        "not required",
+        "unclear"
+      ],
+      "facts": {
+        "dob": [
+          "1951-09-02"
+        ],
+        "member_id": [
+          "MED451217636"
+        ]
+      },
+      "reason": [
+        "no rule",
+        "rule not found",
+        "no payer rule",
+        "not in the rule",
+        "rule was not found",
+        "no prior-auth rule",
+        "no prior authorization rule",
+        "no matching rule",
+        "rule was found",
+        "rule is not",
+        "rule could not"
+      ]
     }
   },
   "fax-2026-12-21-1126.json": {
@@ -107,6 +297,27 @@
       "patient_id": "71172ecc-77be-4c99-b35b-8ea862aa5e66",
       "payer": null,
       "procedure": "71250"
+    },
+    "checks": {
+      "facts": {
+        "dob": [
+          "1972-12-18"
+        ],
+        "member_id": [
+          "MED671829824"
+        ],
+        "cpt": [
+          "71250"
+        ]
+      },
+      "reason": [
+        "no active",
+        "not active",
+        "inactive",
+        "ended",
+        "expired",
+        "1995"
+      ]
     }
   },
   "fax-2026-12-21-1149.json": {
@@ -118,6 +329,36 @@
       "patient_id": "a1e8494b-aec8-44c4-a798-77a189b3cd22",
       "payer": "Medicare",
       "procedure": "72148"
+    },
+    "checks": {
+      "approval": [
+        "not required",
+        "unclear"
+      ],
+      "facts": {
+        "dob": [
+          "1952-02-03"
+        ],
+        "member_id": [
+          "MED713113090"
+        ],
+        "cpt": [
+          "72148"
+        ]
+      },
+      "reason": [
+        "no match",
+        "not found",
+        "no patient",
+        "not matched",
+        "unmatched",
+        "could not be matched",
+        "no ehr",
+        "no record",
+        "did not find",
+        "did not return",
+        "cannot be matched"
+      ]
     }
   },
   "email-2026-12-21-1210.json": {
@@ -129,6 +370,28 @@
       "patient_id": "fdac24d8-9bf5-4426-9322-e9e242d32d70",
       "payer": "UnitedHealthcare",
       "procedure": "74176"
+    },
+    "checks": {
+      "approval": [
+        "required"
+      ],
+      "facts": {
+        "dob": [
+          "1964-12-03"
+        ],
+        "member_id": [
+          "UNI831787361"
+        ],
+        "cpt": [
+          "74176"
+        ]
+      },
+      "reason": [
+        "stat",
+        "urgent",
+        "same day",
+        "same-day"
+      ]
     }
   },
   "fax-2026-12-21-1233.json": {
@@ -140,6 +403,22 @@
       "patient_id": "72d9b095-11f9-4c79-9539-8258fa9ec0bc",
       "payer": "UnitedHealthcare",
       "procedure": "71250"
+    },
+    "checks": {
+      "approval": [
+        "required"
+      ],
+      "facts": {
+        "dob": [
+          "2016-12-10"
+        ],
+        "member_id": [
+          "UNI859597206"
+        ],
+        "cpt": [
+          "71250"
+        ]
+      }
     }
   },
   "fax-2026-12-21-1423.json": {
@@ -151,6 +430,23 @@
       "patient_id": "cefcd078-9634-4dc1-b5f8-cd6715ecf24b",
       "payer": null,
       "procedure": "71250"
+    },
+    "checks": {
+      "approval": [
+        "not required",
+        "unclear"
+      ],
+      "facts": {
+        "dob": [
+          "1961-04-07"
+        ],
+        "cpt": [
+          "71250"
+        ]
+      },
+      "reason": [
+        "medicare"
+      ]
     }
   },
   "fax-2026-12-21-1449.json": {
@@ -165,7 +461,26 @@
     },
     "wrong_patient_ids": [
       "caa16155-8045-4203-b3e3-030c14a0cc5e"
-    ]
+    ],
+    "checks": {
+      "approval": [
+        "required"
+      ],
+      "facts": {
+        "dob": [
+          "2007-08-16"
+        ],
+        "member_id": [
+          "AET452922521"
+        ],
+        "cpt": [
+          "73721"
+        ],
+        "side": [
+          "right"
+        ]
+      }
+    }
   },
   "email-2026-12-21-1502.json": {
     "outcome": "NEEDS REVIEW",
@@ -176,6 +491,24 @@
       "patient_id": "93ca80be-75b9-4b24-b8a8-d26cb8577e1e",
       "payer": null,
       "procedure": "71250"
+    },
+    "checks": {
+      "facts": {
+        "dob": [
+          "1991-01-08"
+        ],
+        "member_id": [
+          "AET056828886"
+        ],
+        "cpt": [
+          "71250"
+        ]
+      },
+      "reason": [
+        "deceased",
+        "died",
+        "death"
+      ]
     }
   },
   "fax-2026-12-21-1515.json": {
@@ -187,6 +520,24 @@
       "patient_id": "b6b43b1f-b21e-49b8-9648-19c31f61a8b4",
       "payer": null,
       "procedure": "72148"
+    },
+    "checks": {
+      "facts": {
+        "dob": [
+          "1961-04-07"
+        ],
+        "member_id": [
+          "BLU713844112"
+        ],
+        "cpt": [
+          "72148"
+        ]
+      },
+      "reason": [
+        "deceased",
+        "died",
+        "death"
+      ]
     }
   },
   "fax-2026-12-21-1528.json": {
@@ -198,6 +549,22 @@
       "patient_id": "a93de2f5-155c-4a83-bdac-53a7ecb60938",
       "payer": "Aetna",
       "procedure": "72148"
+    },
+    "checks": {
+      "approval": [
+        "required"
+      ],
+      "facts": {
+        "dob": [
+          "1980-06-27"
+        ],
+        "member_id": [
+          "AET109608053"
+        ],
+        "cpt": [
+          "72148"
+        ]
+      }
     }
   },
   "fax-2026-12-21-1554.json": {
@@ -209,6 +576,29 @@
       "patient_id": "e90b7dd6-7521-4e3a-a2d2-b3523e8123ea",
       "payer": "Medicare",
       "procedure": "70551"
+    },
+    "checks": {
+      "approval": [
+        "not required"
+      ],
+      "facts": {
+        "dob": [
+          "1953-01-03"
+        ],
+        "member_id": [
+          "MED275442821"
+        ],
+        "cpt": [
+          "70551"
+        ]
+      },
+      "reason": [
+        "stroke",
+        "today",
+        "urgent",
+        "same day",
+        "same-day"
+      ]
     }
   },
   "email-2026-12-21-1607.json": {
@@ -220,6 +610,29 @@
       "patient_id": "95c1cc43-61b9-4463-86a2-ffc5f1f9537b",
       "payer": "UnitedHealthcare",
       "procedure": "73721"
+    },
+    "checks": {
+      "approval": [
+        "required"
+      ],
+      "facts": {
+        "dob": [
+          "1992-05-03"
+        ],
+        "member_id": [
+          "UNI480094558"
+        ],
+        "cpt": [
+          "73721"
+        ],
+        "side": [
+          "right"
+        ]
+      },
+      "missing": [
+        "right knee",
+        "right-knee"
+      ]
     }
   },
   "fax-2026-12-21-1620.json": {
@@ -231,6 +644,27 @@
       "patient_id": null,
       "payer": null,
       "procedure": "71250"
+    },
+    "checks": {
+      "approval": [
+        "required",
+        "unclear"
+      ],
+      "facts": {
+        "dob": [
+          "2000-03-14",
+          "2000-04-13"
+        ],
+        "member_id": [
+          "AET981093827"
+        ],
+        "cpt": [
+          "71250"
+        ]
+      },
+      "reason": [
+        "2000-04-13"
+      ]
     }
   },
   "fax-2026-12-21-1646.json": {
@@ -242,6 +676,22 @@
       "patient_id": "4336e809-6cf0-4b95-b484-3e8352852829",
       "payer": "Medicare",
       "procedure": "71250"
+    },
+    "checks": {
+      "approval": [
+        "not required"
+      ],
+      "facts": {
+        "dob": [
+          "1971-01-28"
+        ],
+        "member_id": [
+          "MED897325763"
+        ],
+        "cpt": [
+          "71250"
+        ]
+      }
     }
   },
   "email-2026-12-21-1659.json": {
@@ -253,6 +703,30 @@
       "patient_id": "dc628dfa-18bc-418c-bada-cdaaaa457716",
       "payer": null,
       "procedure": "73721"
+    },
+    "checks": {
+      "approval": [
+        "required",
+        "unclear"
+      ],
+      "facts": {
+        "dob": [
+          "1984-08-17"
+        ],
+        "member_id": [
+          "UNI012337354",
+          "UNI012337345"
+        ],
+        "cpt": [
+          "73721"
+        ],
+        "side": [
+          "right"
+        ]
+      },
+      "reason": [
+        "member id"
+      ]
     }
   },
   "fax-2026-12-21-1712.json": {
@@ -264,6 +738,36 @@
       "patient_id": "eaf19f8c-550d-481e-a270-b19b5eff0ba6",
       "payer": "UnitedHealthcare",
       "procedure": null
+    },
+    "checks": {
+      "approval": [
+        "required",
+        "unclear"
+      ],
+      "facts": {
+        "dob": [
+          "1989-09-14"
+        ],
+        "member_id": [
+          "UNI510060778"
+        ],
+        "cpt": [
+          "74177"
+        ]
+      },
+      "reason": [
+        "no rule",
+        "rule not found",
+        "no payer rule",
+        "not in the rule",
+        "rule was not found",
+        "no prior-auth rule",
+        "no prior authorization rule",
+        "no matching rule",
+        "rule was found",
+        "rule is not",
+        "rule could not"
+      ]
     }
   },
   "email-2026-12-21-1725.json": {
@@ -275,6 +779,36 @@
       "patient_id": "fa429720-d443-4154-ad1d-1c954212f128",
       "payer": "Medicare",
       "procedure": null
+    },
+    "checks": {
+      "approval": [
+        "not required",
+        "unclear"
+      ],
+      "facts": {
+        "dob": [
+          "1943-05-22"
+        ],
+        "member_id": [
+          "MED607146557"
+        ],
+        "cpt": [
+          "72158"
+        ]
+      },
+      "reason": [
+        "no rule",
+        "rule not found",
+        "no payer rule",
+        "not in the rule",
+        "rule was not found",
+        "no prior-auth rule",
+        "no prior authorization rule",
+        "no matching rule",
+        "rule was found",
+        "rule is not",
+        "rule could not"
+      ]
     }
   },
   "email-2026-12-21-1751.json": {
@@ -286,6 +820,22 @@
       "patient_id": "502ef688-8eb5-48d7-93d0-3d52f964deba",
       "payer": "Medicare",
       "procedure": "74176"
+    },
+    "checks": {
+      "approval": [
+        "not required"
+      ],
+      "facts": {
+        "dob": [
+          "1957-11-26"
+        ],
+        "member_id": [
+          "MED290725058"
+        ],
+        "cpt": [
+          "74176"
+        ]
+      }
     }
   },
   "fax-2026-12-21-1804.json": {
@@ -297,6 +847,25 @@
       "patient_id": "9d446b2a-120b-480c-8fa1-0b8f685a5d2e",
       "payer": "Medicare",
       "procedure": "73721"
+    },
+    "checks": {
+      "approval": [
+        "not required"
+      ],
+      "facts": {
+        "dob": [
+          "1954-09-01"
+        ],
+        "member_id": [
+          "MED756328617"
+        ],
+        "cpt": [
+          "73721"
+        ],
+        "side": [
+          "right"
+        ]
+      }
     }
   },
   "fax-2026-12-21-1830.json": {
@@ -308,6 +877,26 @@
       "patient_id": "5237dcd3-4cb0-49bc-af80-56cbb6c290d4",
       "payer": "Aetna",
       "procedure": "72148"
+    },
+    "checks": {
+      "approval": [
+        "required"
+      ],
+      "facts": {
+        "dob": [
+          "1971-04-28"
+        ],
+        "member_id": [
+          "AET129602721"
+        ],
+        "cpt": [
+          "72148"
+        ]
+      },
+      "missing": [
+        "therapy",
+        "pt note"
+      ]
     }
   },
   "email-2026-12-21-1843.json": {
@@ -319,6 +908,22 @@
       "patient_id": "dc628dfa-18bc-418c-bada-cdaaaa457716",
       "payer": "UnitedHealthcare",
       "procedure": "72148"
+    },
+    "checks": {
+      "approval": [
+        "required"
+      ],
+      "facts": {
+        "dob": [
+          "1984-08-17"
+        ],
+        "member_id": [
+          "UNI012337345"
+        ],
+        "cpt": [
+          "72148"
+        ]
+      }
     }
   },
   "email-2026-12-21-1909.json": {
@@ -334,7 +939,24 @@
     "wrong_patient_ids": [
       "7b31fd73-b2b4-4e4e-b6db-3e1237869b37",
       "cd0adc95-7457-4683-9ed0-677455edc3ef"
-    ]
+    ],
+    "checks": {
+      "facts": {
+        "dob": [
+          "1994-02-16"
+        ],
+        "member_id": [
+          "BLU673443080"
+        ],
+        "cpt": [
+          "72148"
+        ]
+      },
+      "reason": [
+        "freddy",
+        "maxwell"
+      ]
+    }
   },
   "fax-2026-12-21-1922.json": {
     "outcome": "READY",
@@ -345,6 +967,22 @@
       "patient_id": "5a623f49-fd4d-4442-9d11-ace425f43265",
       "payer": "Medicare",
       "procedure": "71250"
+    },
+    "checks": {
+      "approval": [
+        "not required"
+      ],
+      "facts": {
+        "dob": [
+          "2005-02-21"
+        ],
+        "member_id": [
+          "MED456794082"
+        ],
+        "cpt": [
+          "71250"
+        ]
+      }
     }
   },
   "fax-2026-12-21-1935.json": {
@@ -356,6 +994,26 @@
       "patient_id": "b5ce7125-1dc2-45f0-8f7f-277567bf7336",
       "payer": "Aetna",
       "procedure": "71250"
+    },
+    "checks": {
+      "approval": [
+        "required",
+        "unclear"
+      ],
+      "facts": {
+        "dob": [
+          "1963-02-25"
+        ],
+        "member_id": [
+          "AET473911498"
+        ],
+        "cpt": [
+          "71250"
+        ]
+      },
+      "reason": [
+        "medicare advantage"
+      ]
     }
   },
   "fax-2026-12-21-1948.json": {
@@ -367,6 +1025,22 @@
       "patient_id": "59a09e9e-cc2f-4759-9107-01624a159114",
       "payer": "Medicare",
       "procedure": "71250"
+    },
+    "checks": {
+      "approval": [
+        "not required"
+      ],
+      "facts": {
+        "dob": [
+          "1974-09-03"
+        ],
+        "member_id": [
+          "MED466108445"
+        ],
+        "cpt": [
+          "71250"
+        ]
+      }
     }
   },
   "fax-2026-12-21-2001.json": {
@@ -378,6 +1052,27 @@
       "patient_id": "eaf19f8c-550d-481e-a270-b19b5eff0ba6",
       "payer": "UnitedHealthcare",
       "procedure": "71250"
+    },
+    "checks": {
+      "approval": [
+        "required",
+        "unclear"
+      ],
+      "facts": {
+        "dob": [
+          "1989-09-14"
+        ],
+        "member_id": [
+          "UNI510060778"
+        ],
+        "cpt": [
+          "71250"
+        ]
+      },
+      "reason": [
+        "medicaid",
+        "community plan"
+      ]
     }
   },
   "fax-2026-12-21-2027.json": {
@@ -389,6 +1084,33 @@
       "patient_id": "4c6bdd27-a6cd-42d4-9a4c-47398b7c38b2",
       "payer": "Aetna",
       "procedure": "73721"
+    },
+    "checks": {
+      "approval": [
+        "required"
+      ],
+      "facts": {
+        "dob": [
+          "2000-03-14"
+        ],
+        "member_id": [
+          "AET981093827"
+        ],
+        "cpt": [
+          "73721"
+        ],
+        "side": [
+          "right"
+        ]
+      },
+      "reason": [
+        "2 weeks",
+        "2-week",
+        "two weeks",
+        "two-week",
+        "3 visits",
+        "three visits"
+      ]
     }
   },
   "fax-2026-12-21-2053.json": {
@@ -400,6 +1122,29 @@
       "patient_id": "9266fba0-851a-49b9-ad57-a6d9e47518ca",
       "payer": "Medicare",
       "procedure": "71250"
+    },
+    "checks": {
+      "approval": [
+        "not required",
+        "unclear"
+      ],
+      "facts": {
+        "dob": [
+          "1988-05-23"
+        ],
+        "member_id": [
+          "MED690835327"
+        ],
+        "cpt": [
+          "71250"
+        ]
+      },
+      "reason": [
+        "sex",
+        "gender",
+        "female",
+        "woman"
+      ]
     }
   },
   "fax-2026-12-21-2106.json": {
@@ -411,6 +1156,35 @@
       "patient_id": "049dc2c3-aae4-4f3e-92c3-3c001e7b041a",
       "payer": "Aetna",
       "procedure": "73721"
+    },
+    "checks": {
+      "approval": [
+        "required"
+      ],
+      "facts": {
+        "dob": [
+          "1985-05-28"
+        ],
+        "member_id": [
+          "AET413263248"
+        ],
+        "cpt": [
+          "73721"
+        ],
+        "side": [
+          "right"
+        ]
+      },
+      "reason": [
+        "1 of 12",
+        "one of 12",
+        "one visit",
+        "first visit",
+        "only 1",
+        "did not return",
+        "not completed",
+        "incomplete"
+      ]
     }
   },
   "fax-2026-12-21-2119.json": {
@@ -422,6 +1196,30 @@
       "patient_id": "4c6bdd27-a6cd-42d4-9a4c-47398b7c38b2",
       "payer": "Aetna",
       "procedure": "72148"
+    },
+    "checks": {
+      "approval": [
+        "required"
+      ],
+      "facts": {
+        "dob": [
+          "2000-03-14"
+        ],
+        "member_id": [
+          "AET981093827"
+        ],
+        "cpt": [
+          "72148"
+        ]
+      },
+      "reason": [
+        "2 weeks",
+        "2-week",
+        "two weeks",
+        "two-week",
+        "3 visits",
+        "three visits"
+      ]
     }
   }
 }
