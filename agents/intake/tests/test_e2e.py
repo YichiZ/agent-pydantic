@@ -18,6 +18,7 @@ from agents.intake.__main__ import trace_to_logfire
 from agents.intake.agent import Deps, run_event
 from agents.intake.medplum import Medplum, dotenv_settings
 from agents.intake.models import load_event
+from agents.intake.pdf import pdf_to_event
 
 # Read at import, set only inside the live fixture: collection imports this module in offline runs too.
 DOTENV = dotenv_settings()
@@ -43,16 +44,18 @@ def deps():
             yield Deps(ehr=ehr)
 
 
-CASES = [pytest.param(file, case, id=file.removesuffix('.json'),
+# Each referral twice: as typed JSON, and as the fax-like PDF read with OCR. Same expected answer.
+CASES = [pytest.param(file.replace('.json', form), case, id=file.replace('.json', form),
                       marks=[pytest.mark.xfail(strict=False)] if case['kind'] == 'tricky' else [])
-         for file, case in EXPECTED.items()]
+         for form in ('.json', '.pdf') for file, case in EXPECTED.items()]
 
 
 @pytest.mark.parametrize(('file', 'case'), CASES)
 def test_event(deps, file, case):
     with logfire.span('e2e {file}', file=file, kind=case['kind'], expected=case['outcome'],
                       aligned=False) as span:  # stays false if run_event raises
-        result = run_event(load_event(EVENTS / file), deps)
+        load = pdf_to_event if file.endswith('.pdf') else load_event
+        result = run_event(load(EVENTS / file), deps)
         span.set_attributes({'outcome': result.outcome, 'aligned': result.outcome == case['outcome']})
     print(f'\n{result.event_id}  {result.outcome}  {result.seconds:.1f}s  {result.cost_usd}  {result.tool_calls} tool calls')
     print(result.markdown)

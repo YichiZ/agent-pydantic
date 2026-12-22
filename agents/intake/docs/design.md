@@ -195,10 +195,23 @@ its token, which model runs extraction.
 Each iteration starts by adding the failing cases to the events, shows the failure, then fixes it. Order is a
 proposal; the live run of iteration 1 may change it.
 
-1. **Jobs and Temporal.** Each event becomes a job: `submit` validates the event, inserts a `jobs` row (`pending`) in
-   Supabase and starts a Temporal workflow whose id is the job id; the agent runs as an activity that loads the
-   event by job id, so Temporal only sees ids. Schema **`healthcare_intake`**, created by `init_db` the way
-   `agents/tutor/db.py` creates `tutor`:
+1. **PDFs in.** `python -m agents.intake run referral.pdf` works next to `*.json`. A `pdf_to_event()` front step draws
+   each page (`pypdfium2`) and reads it with Tesseract, then builds the same event; the agent doesn't change.
+   - Always OCR, never the PDF's text layer: real faxes are images. The test PDFs carry a hidden text layer that
+     matches the event text word for word, so reading it would hide every OCR error.
+   - Read each page twice (200 dpi `--psm 4`, 300 dpi `--psm 6`) and give the agent both. One pass silently drops
+     lines: mode 6 lost the `Priority:` row on several faxes, mode 4 lost "Aetna" in the card's dark banner.
+   - Not covered: a line both readings drop, and pages scanned sideways.
+   - Each word's box, for the viewer's highlights, is added with the viewer.
+   - Metadata (source, sender, received time) comes from the matching event JSON for now; from the fax webhook or
+     email later.
+   - Test data: `events/<event_id>.pdf`, one fax-like PDF per event, with the same expected answers. Misreads already
+     seen: "Iola" as "lola", "R05.9" as "RO5.9", and a space inside a member ID.
+   - PDFs stay on local disk; storing them in Medplum (`Binary` and `DocumentReference`) comes with write-back.
+2. **See it: read-only viewer.** Referral list, the page image with the cited quote highlighted, the summary. Clicking
+   a quote opens its page. Vite and React in `web/intake/` over read-only FastAPI endpoints, like `web/tutor/`. Runs
+   locally, no login. It reads a `jobs` table in Supabase, schema **`healthcare_intake`**, created by `init_db` the way
+   `agents/tutor/db.py` creates `tutor`; `run` writes one row per event. No Temporal yet.
 
    ```
    healthcare_intake.jobs
@@ -218,14 +231,10 @@ proposal; the live run of iteration 1 may change it.
      PRIMARY KEY (job_id, step)
    ```
 
-   `completed` is written together with `output_md`; the workflow's try/except records `failed` (with the error) or
-   `cancelled`. Statuses decided with the user, 2026-12-20.
-2. **PDFs in.** A `pdf_to_event()` front step: store the PDF where an EHR keeps documents, as a Medplum `Binary` with
-   a `DocumentReference`, keyed by its hash; text per page from the PDF's text layer (`pypdf`), or, for scanned pages
-   and faxes, page image (PyMuPDF) through Tesseract OCR; build the same JSON event and submit it. Test data: the
-   events drawn as PDFs, some degraded with fax noise (Augraphy). New dependencies: PyMuPDF, `pytesseract`.
-3. **See it: read-only viewer.** Job list, the pages with cited quotes highlighted, the summary, the step timeline.
-   Vite and React in `web/intake/` over read-only FastAPI endpoints, like `web/tutor/`.
+3. **Temporal.** `submit` validates the event, inserts the `jobs` row (`pending`) and starts a workflow whose id is the
+   job id; the agent runs as an activity that loads the event by job id, so Temporal only sees ids. Fills `job_steps`,
+   which the viewer then shows as a timeline. `completed` is written together with `output_md`; the workflow's
+   try/except records `failed` (with the error) or `cancelled`. Statuses decided with the user, 2026-12-20.
 4. **Chat (read-only).** The second input. A Pydantic AI agent with read-only tools over the jobs (find jobs by
    patient or status, get a job's summary and steps, list held jobs) and Medplum (look up a patient and their
    coverage). Every claim cites a job, and a page and quote where one exists; code rejects an answer that cites
@@ -299,7 +308,8 @@ proposal; the live run of iteration 1 may change it.
 | Seed data | Synthea FHIR bundles loaded into Medplum (replaces loading the CSVs into Supabase) | User, 2026-12-20 |
 | Build order | Iteration 1 as simple as possible; then PDFs, viewer, chat; failure modes after | User, 2026-12-20 |
 | Iteration 1 | Events and one agent with Medplum tools; no Temporal, Supabase or jobs table yet | User, 2026-12-20 |
-| Jobs and Temporal first among the later iterations (the viewer needs jobs to show) | | Design call |
+| PDFs and the viewer first among the later iterations | | User, 2026-12-21 |
+| Viewer reads a Supabase `jobs` table; Temporal is added after it | | User, 2026-12-21 |
 | Inputs | Two: PDF (referrals in) and chat (information out); not in iteration 1 | User, 2026-12-20 |
 | Specialty | Outpatient imaging (MRI, CT) | Proposed, not objected to |
 | Clean names and Coverage records | Made by the EHR loader in `providers/medplum/`, not worked around in the agent | User, 2026-12-20 |
