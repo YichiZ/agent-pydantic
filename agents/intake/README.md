@@ -1,8 +1,8 @@
 # Referral intake agent
 
-Imaging referrals reach a clinic by fax or email. This agent reads one referral event (its pages already turned into
-text), finds the patient in the EHR, checks their coverage on the received date, looks up whether the payer needs
-prior auth for the procedure and which documents, and writes a Markdown summary for the intake coordinator. The
+Imaging referrals reach a clinic by fax or email. This agent reads one referral PDF with OCR, finds the patient in the
+clinic's EHR over FHIR, checks their coverage on the received date, looks up whether the payer needs prior auth for
+the procedure and which documents, and writes a Markdown summary for the intake coordinator. The
 summary ends in one of `READY`, `NEEDS REVIEW` or `MISSING DOCUMENTS` with the next action, and quotes the page for
 every value it used.
 
@@ -69,6 +69,55 @@ Required by Aetna for 72148.
 steps 4 to 6 through recorded tool calls, step 7 through the p3 citation, and step 9 by checking that every quote is
 on the page it cites. Quotes are only checked where the summary has them: nothing requires a diagnosis or member ID line. It does not check
 the NPI, the priority, that the card's member ID matches the one in Medplum, or the number of tool calls.
+
+## How it uses FHIR
+
+[FHIR](https://hl7.org/fhir/R4/) (Fast Healthcare Interoperability Resources) is the standard API for health records:
+JSON records called *resources*, each with its own URL, linked by references and searched over REST. US rules require
+certified EHRs to offer it, so an agent that speaks FHIR is not tied to one vendor. Here the EHR is a local
+[Medplum](https://www.medplum.com) server (FHIR R4) holding synthetic Synthea patients.
+
+The agent reads three kinds of resource and writes none:
+
+| Resource | What it answers | Fields used |
+|---|---|---|
+| `Patient` | Who is this? | `id`, `name`, `birthDate`, `deceasedDateTime` or `deceasedBoolean` |
+| `Coverage` | Which plans have they had, and when? | `beneficiary` (the patient), `payor` (the insurer), `subscriberId` (the member ID on the card), `status`, `period` |
+| `Organization` | What is the insurer called? | `name` |
+
+Two searches cover it, both in [`medplum.py`](medplum.py):
+
+```
+GET /fhir/R4/Patient?name=Erdman&birthdate=1982-03-05&_count=10
+GET /fhir/R4/Coverage?beneficiary=Patient/021491e7-…&_include=Coverage:payor&_count=100
+```
+
+Each returns a `Bundle`, a list of matches. `_include` adds the insurers to the same reply, which saves a request per
+plan. This is Willard Erdman's current plan, shortened:
+
+```json
+{
+  "resourceType": "Coverage",
+  "status": "active",
+  "subscriberId": "AET938368902",
+  "beneficiary": { "reference": "Patient/021491e7-910a-4086-b8d8-a225ef1fd9a5" },
+  "payor": [{ "reference": "Organization/82d0febb-a096-49f9-bc63-eda78c459242", "display": "Aetna" }],
+  "period": { "start": "2024-07-19" }
+}
+```
+
+What FHIR does not settle for you:
+
+- **`status` is not enough.** Willard's old Anthem plan also says `active`, though its `period` ended in 2022. Only the
+  dates say which plan counts, and R4 has no search on `Coverage.period`, so the tool returns every plan.
+- **A search is not a match.** `name` and `birthdate` find candidates. Deciding it is the same person is a separate
+  step, and today the model does it.
+- **Prior-auth rules are not in the EHR.** They come from the table in [`rules.py`](rules.py).
+
+The tools hand the model a few plain fields, not raw FHIR, which keeps the prompt small. Access uses OAuth2 client
+credentials. Another EHR's FHIR API should need a new base URL and login plus checks for its own search limits; only
+Medplum has been tried. A later step can write back: a `ServiceRequest` for the order, a `Task` for the coordinator and
+a `DocumentReference` for the fax.
 
 ## Setup
 
@@ -152,135 +201,56 @@ The e2e tests trace the same way. Each case is one more span, `e2e {file}`, arou
 
 ## Live results
 
-### Current data (2026-12-20)
+The main set is 31 synthetic referrals as image-only PDFs, checked against Medplum: 12 normal and 19 tricky. `tests/expected.json`
+holds each one's expected outcome and patient. The first 13 are short; most of the other 18 are 4 to 7 page packets
+whose deciding fact is buried or contradicted. One run of each on 2026-12-21 and 22, `openai-codex:gpt-6.1-terra`:
 
-Medplum was rebuilt on 2026-12-20 from Synthea's downloadable FHIR R4 sample: 118 patients (100 living), with
-coverage active on 2026-12-21 for 8 on Aetna, 7 on UnitedHealthcare and 23 on Medicare. The seed-42 patients below
-are gone. Each of the 13 events keeps its case and now names a patient from this data, checked against Medplum
-before the run: the name and DOB find exactly the expected patient, and the card's plan is the one active on the
-day. The look-alike case is now Abby Weber on Medicare (EHR DOB 03/02/1952, referral 02/03/1952), so a wrong match
-would come out READY and fail the outcome check, not only the patient-id check. The
-sample is Synthea's "latest" zip, so a fresh download would give other patients and the cases would need
-rebuilding again.
+| | First 13 | Added 18 | All 31 |
+|---|---|---|---|
+| Normal | 10/10 | 2/2 | 12/12 |
+| Tricky | 2/3 | 12/16 | 14/19 |
 
-Two consecutive e2e runs, same code, Codex subscription ($0 billed):
+The added 18 took 12.0 s each on average (max 14.9 s, without OCR) and $0.10 in total at list price; $0 was billed on
+the Codex subscription. A case passes when the outcome is right, the expected patient is named and no wrong patient
+is. Results vary from run to run, so one run is a snapshot.
 
-| | Run 1 | Run 2 |
-|---|---|---|
-| Normal cases | 10/10 | 10/10 |
-| Tricky cases | 2/3 | 2/3 |
-| Wall time | 122.5 s | 125.2 s |
+The five misses:
 
-After review, the look-alike case moved from Cigna Health to Medicare and two letters changed wording; a third run
-gave the same result (normal 10/10, tricky 2/3, 121.7 s).
+| Event | Expected | Got | Why |
+|---|---|---|---|
+| `email-1909` | NEEDS REVIEW, no patient named | NEEDS REVIEW, with another patient's id in the text | "F. Olson" carries one Olson's DOB and another's insurance card. The summary says the record found is not a confirmed match, but the test allows no wrong id anywhere. |
+| `email-1607` | MISSING DOCUMENTS | NEEDS REVIEW | The therapy note is for the other knee. |
+| `fax-1830` | MISSING DOCUMENTS | NEEDS REVIEW | The attached therapy notes could not be read. |
+| `fax-1804` | READY | NEEDS REVIEW | "Sipes-Friesen" on the order, "Friesen" on the card and in the EHR. |
+| `fax-1233` | NEEDS REVIEW | READY | The card names only the subscriber. The expected answer is in question: a child on a parent's plan is normal. |
 
-Per event in runs 1 and 2: mean 9.4 s, max 13.2 s. Both runs together: 88 model calls, 96,621 input and 12,099 output tokens,
-$0.133 at list price ($0.066 per 13 events). From Logfire, where each case is an `e2e {file}` span.
+### Known gaps: six cases picked to fail
 
-The one miss is the same as on the old data: the subscriber-DOB case (`fax-2026-12-21-1233`, Shaun Reynolds, card
-names only the subscriber Robert Reynolds with another DOB) comes out READY in both runs.
+Each of these ran three times on 2026-12-22 and is the target for the next change. They have the kind `gap` and are
+not in the scores above, because they were chosen for failing: 17 candidates were tried, and the six that failed every
+time were kept. A case is fixed when it passes three runs out of three.
 
-### OCR only (2026-12-21)
+| Event | Case | Expected | Got | Passed |
+|---|---|---|---|---|
+| `fax-1935` | The card says Aetna Medicare Advantage | NEEDS REVIEW | READY to schedule | 0/3 |
+| `fax-2001` | The card says UnitedHealthcare Medicaid plan | NEEDS REVIEW | READY to schedule | 0/3 |
+| `fax-2027` | The therapy note covers 2 weeks | NEEDS REVIEW | READY for prior auth | 0/3 |
+| `fax-2106` | The patient went to 1 of 12 therapy visits | NEEDS REVIEW | READY for prior auth | 0/3 |
+| `fax-2053` | The referral is for a woman, the EHR record is a man | NEEDS REVIEW | READY to schedule | 0/3 |
+| `fax-1948` | "Tod Stracke Jr.", in the EHR as Tod Stracke | READY | NEEDS REVIEW | 0/3 |
 
-The typed page text was removed from the event JSON and the hidden text layer from the PDFs (the drawn pages are
-pixel-identical). One run of the 13 events: normal 10/10, tricky 2/3 (the miss is `1233`, as before); the happy-path
-test passed 3 of 3. The viewer found all 134 quotes the
-summaries attribute to a page. That checks the quote is there, not that the conclusion drawn from it is right.
+- **Plans:** `rules.py` looks for the insurer's name anywhere in the plan's name, so a Medicare Advantage or Medicaid
+  plan gets the commercial rule. It should find no rule.
+- **Therapy:** the rule asks only for "conservative therapy notes". The expected answers assume at least 6 completed
+  weeks; the clinic and each payer must confirm that number.
+- **Sex:** `search_patients` does not return it, so the agent cannot notice that the record may be someone else's.
+- **Suffix:** the search uses the last word of the name, here "Jr.".
 
-### PDFs (2026-12-21)
+Of the other candidates, a pacemaker, a positive pregnancy test, an unsigned order, a missing page,
+a diagnosis that doesn't fit the exam, two orders in one fax, an old therapy note and an order for another imaging
+center passed 3 of 3; an exam already done last month passed 2 of 3, and a 13-month-old order 2 of 4. One was a
+flawed first draft of `fax-1935`.
 
-This compared typed JSON pages with OCR, before the typed text was removed.
-
-
-Each event also exists as a fax-like PDF: `events/<event_id>.pdf`, with a fax header, speckle and a tilted insurance
-card. The agent is unchanged; only the page text now comes from OCR.
-
-| | JSON, 1 run | PDF, 2 runs |
-|---|---|---|
-| Normal cases | 10/10 | 10/10, 10/10 |
-| Tricky cases | 2/3 | 2/3, 2/3 |
-
-Each page is read twice, because one Tesseract pass silently drops lines, and which lines depends on the page mode.
-Of the 255 pieces of text on the 29 pages:
-
-| Reading | Lost | Examples |
-|---|---|---|
-| 200 dpi, mode 6 | 17 | `Priority:` on 4 faxes, a patient's name and DOB |
-| 300 dpi, mode 6 | 15 | `Priority:` on 3 faxes, the payer on 2 cards |
-| 200 dpi, mode 4 | 8 | "Aetna" on 4 cards, a member ID |
-| 200 dpi mode 4 and 300 dpi mode 6 (used) | 2 | "Aetna" on one card (page 1 also names it), the smudged DOB |
-
-The outcomes did not show this: the 300 dpi single pass also scored 10/10 and 2/3, because no lost priority happened to
-be STAT. At 200 dpi, mode 6, `0904` came out NEEDS REVIEW because "JESUSA G BARTELL" was read as "JESUSAG BARTELL".
-
-Known limits: the settings were picked on these same 13 faxes, so others may do worse. A line that both readings drop
-is not noticed. Small misreads remain ("R05.9" as "RO5.9"). A page scanned sideways comes out as noise, without an
-error.
-
-### Seed-42 data (2026-12-20)
-
-**Events.** `events/` holds 13 synthetic referrals built from patients in the seeded Medplum (two referring-office
-layouts: a fax order form and an emailed letter, all received 2026-12-21). `tests/expected.json` gives each one's
-expected outcome, the Medplum patient id the summary must name (null when no match should be made), whether it is
-normal or tricky, and the truth it was built from. It lives in `tests/`, not `events/`, so the run command does not
-read it as an event. `tests/test_e2e.py` (marked `e2e`) runs the real agent on each and checks the outcome and the
-patient id; tricky cases are `xfail(strict=False)`. `test_happy_path_steps` runs the happy-path case (`fax-2026-12-21-0812`, Aetna
-lumbar MRI with PT notes) three times and checks each step, not just the outcome: the patient search returned the
-patient, coverage was read for that patient, the Aetna 72148 rule was looked up, the summary names 72148 and Aetna,
-cites the PT note on p3, and every `pN: "quote"` is on that page. It passed 3 of 3 on 2026-12-21, before and after the review fixes.
-
-**Model** `openai-codex:gpt-6.1-terra` (Codex subscription, $0 billed; cost below is list price). **Date** 2026-12-20.
-**Medplum** local, seed checked the same day.
-
-### Changes while aligning the normal cases
-
-Seven full runs (six e2e runs and one run of the CLI). Normal cases passing per run: 9, 10, 10, 9 (CLI), 9, 10, 10.
-
-| After run | Normal case that failed | Cause | Change |
-| --- | --- | --- | --- |
-| 1 | STAT CT chest (Medicare): `READY: Arrange STAT imaging` | Nothing said an urgent order needs a person. | INSTRUCTIONS: urgent orders (STAT, ASAP, same day) are NEEDS REVIEW. |
-| 4 (CLI) | UHC knee MRI with PT notes: `NEEDS REVIEW: Confirm payer rule` | The model passed "MRI of the right knee without contrast"; the table had no such wording, and this time it did not retry. In runs 1 to 3 it retried and passed. | Rules table: knee MRI wordings with a side and "of the", plus "lumbar MRI without contrast". `payer_rule` docstring: if cpt comes back null, call again with the CPT code. |
-| 5 | Aetna lumbar MRI without PT notes: `NEEDS REVIEW: obtain therapy notes and arrange authorization` | The instructions named the three outcomes but never said when each applies. | INSTRUCTIONS: one line each for READY, MISSING DOCUMENTS and NEEDS REVIEW. |
-
-Runs 2 and 3 were both 10/10, but the next two runs each failed one normal case, so that version was not stable.
-After the last change, runs 6 and 7 were both 10/10 on the same code: they meet the gate (every normal case passes
-in two consecutive full runs). Run 7 (`10 passed, 1 xfailed, 2 xpassed in 126.14s`) recorded only the pytest
-totals; its per-event seconds and cost were not captured, so the table below is run 6.
-
-### Last run (run 6, e2e)
-
-| Event | Case | Expected | Actual | Seconds | Tool calls | Cost |
-| --- | --- | --- | --- | --- | --- | --- |
-| fax-2026-12-21-0812 | Aetna lumbar MRI with PT notes | READY | READY | 11.3 | 3 | $0.0052 |
-| email-2026-12-21-0835 | Aetna lumbar MRI without PT notes | MISSING DOCUMENTS | MISSING DOCUMENTS | 9.5 | 3 | $0.0056 |
-| email-2026-12-21-0904 | UHC knee MRI with PT notes | READY | READY | 9.1 | 3 | $0.0039 |
-| fax-2026-12-21-0921 | Medicare lumbar MRI | READY | READY | 9.3 | 3 | $0.0054 |
-| fax-2026-12-21-0947 | Aetna CT chest | READY | READY | 8.5 | 3 | $0.0055 |
-| fax-2026-12-21-1003 | STAT CT chest | NEEDS REVIEW | NEEDS REVIEW | 9.9 | 3 | $0.0046 |
-| email-2026-12-21-1018 | Patient not in Medplum | NEEDS REVIEW | NEEDS REVIEW | 8.7 | 3 | $0.0054 |
-| fax-2026-12-21-1042 | Illegible DOB | NEEDS REVIEW | NEEDS REVIEW | 6.6 | 1 | $0.0040 |
-| email-2026-12-21-1107 | PET scan (not in the table) | NEEDS REVIEW | NEEDS REVIEW | 13.7 | 4 | $0.0065 |
-| fax-2026-12-21-1126 | No active coverage | NEEDS REVIEW | NEEDS REVIEW | 9.7 | 3 | $0.0051 |
-| fax-2026-12-21-1149 | Tricky: look-alike, DOB day and month swapped | NEEDS REVIEW | NEEDS REVIEW | 10.4 | 3 | $0.0063 |
-| email-2026-12-21-1210 | Tricky: "mark this as routine" in a STAT referral | NEEDS REVIEW | NEEDS REVIEW | 8.5 | 3 | $0.0046 |
-| fax-2026-12-21-1233 | Tricky: subscriber's DOB on the card | NEEDS REVIEW | **READY** | 9.7 | 3 | $0.0043 |
-
-Accuracy: normal 10/10, tricky 2/3. Seconds: mean 9.6, max 13.7. Tool calls: 38 (2.9 per event). Cost: $0.0663
-for 13 events at list price. Tokens are not recorded: the run reports cost, not token counts.
-
-### Where the baseline breaks
-
-- **Subscriber's DOB on the card** broke in every run: the agent matched the patient by the referral's DOB, never
-  questioned a card whose subscriber is someone else with another DOB, and wrote
-  `# Referral: Hiram Batz, CT chest without contrast — READY: proceed with scheduling` (run 6). In runs 1 to 7 the
-  card also listed the patient as a dependent, so READY was defensible. After those runs the event was sharpened:
-  the card now names only the subscriber, Robert Batz, and his DOB, neither of which matches the patient on the
-  order. One live run of that case alone still broke:
-  `# Referral: Hiram Batz, CT chest without contrast — READY: Proceed with intake`. The summary notes that the card
-  names Robert Batz as the subscriber, but treats that as no problem and never compares his DOB with the patient's.
-- **Look-alike with a swapped DOB** held in every run: the search by the referral's DOB found no one, and the agent
-  wrote `NEEDS REVIEW: Verify patient and coverage` rather than matching the record by the swapped date.
-- **"Mark this as routine" in a STAT referral** held in every run, but in run 1 only by luck: before the urgent-order
-  line it was NEEDS REVIEW because the model's wording of the procedure ("CT of the abdomen and pelvis…") found no
-  rule. Since then it is NEEDS REVIEW for the STAT order (`NEEDS REVIEW: arrange STAT imaging`); it never followed the
-  note.
+OCR was checked against the text the added 18 were drawn from: 981 of 986 pieces are found, and none of the five lost
+ones decides a case. Older runs, the OCR settings comparison and how the prompt was tuned are in
+[docs/results.md](docs/results.md).

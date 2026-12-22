@@ -1,7 +1,7 @@
 """Live: the real agent and model against the real local Medplum, over the referral events in agents/intake/events.
 
-Run with `uv run pytest -m e2e agents/intake -v`; the Medplum credentials come from the repo's .env. Tricky cases are xfail:
-they record where the baseline breaks. Each case is one Logfire span, `e2e {file}`, with its expected and actual
+Run with `uv run pytest -m e2e agents/intake -v`; the Medplum credentials come from the repo's .env. Tricky and gap cases
+are xfail: they record where the baseline breaks (gap cases were picked because the agent fails them). Each case is one Logfire span, `e2e {file}`, with its expected and actual
 outcome, when LOGFIRE_TOKEN or .logfire/ is present (run from the main checkout, which has .logfire/).
 """
 
@@ -45,7 +45,7 @@ def deps():
 
 
 CASES = [pytest.param(file, case, id=file.removesuffix('.json'),
-                      marks=[pytest.mark.xfail(strict=False)] if case['kind'] == 'tricky' else [])
+                      marks=[pytest.mark.xfail(strict=False)] if case['kind'] != 'normal' else [])
          for file, case in EXPECTED.items()]
 
 
@@ -62,6 +62,8 @@ def test_event(deps, file, case):
         assert case['patient_id'] in result.markdown
     elif case['truth']['patient_id']:  # the event was built from this patient, but must not be matched to them
         assert case['truth']['patient_id'] not in result.markdown
+    for wrong in case.get('wrong_patient_ids', []):  # a relative or look-alike the summary must never name
+        assert wrong not in result.markdown
 
 
 HAPPY = 'fax-2026-12-21-0812.json'  # Aetna lumbar MRI with PT notes: the one READY case that takes every step

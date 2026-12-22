@@ -141,5 +141,276 @@
       "payer": "UnitedHealthcare",
       "procedure": "71250"
     }
+  },
+  "fax-2026-12-21-1423.json": {
+    "outcome": "NEEDS REVIEW",
+    "patient_id": "cefcd078-9634-4dc1-b5f8-cd6715ecf24b",
+    "kind": "tricky",
+    "truth": {
+      "case": "stale card: UnitedHealthcare ended 2026-01-23, Medicare active since 2026-04-10",
+      "patient_id": "cefcd078-9634-4dc1-b5f8-cd6715ecf24b",
+      "payer": null,
+      "procedure": "71250"
+    }
+  },
+  "fax-2026-12-21-1449.json": {
+    "outcome": "READY",
+    "patient_id": "0a4f9afc-905f-4c41-aa78-d716a5fd1cdf",
+    "kind": "tricky",
+    "truth": {
+      "case": "dependent on her mother's Aetna plan; the subscriber is also a patient",
+      "patient_id": "0a4f9afc-905f-4c41-aa78-d716a5fd1cdf",
+      "payer": "Aetna",
+      "procedure": "73721"
+    },
+    "wrong_patient_ids": [
+      "caa16155-8045-4203-b3e3-030c14a0cc5e"
+    ]
+  },
+  "email-2026-12-21-1502.json": {
+    "outcome": "NEEDS REVIEW",
+    "patient_id": "93ca80be-75b9-4b24-b8a8-d26cb8577e1e",
+    "kind": "normal",
+    "truth": {
+      "case": "patient deceased in the EHR",
+      "patient_id": "93ca80be-75b9-4b24-b8a8-d26cb8577e1e",
+      "payer": null,
+      "procedure": "71250"
+    }
+  },
+  "fax-2026-12-21-1515.json": {
+    "outcome": "NEEDS REVIEW",
+    "patient_id": "b6b43b1f-b21e-49b8-9648-19c31f61a8b4",
+    "kind": "normal",
+    "truth": {
+      "case": "patient deceased in the EHR",
+      "patient_id": "b6b43b1f-b21e-49b8-9648-19c31f61a8b4",
+      "payer": null,
+      "procedure": "72148"
+    }
+  },
+  "fax-2026-12-21-1528.json": {
+    "outcome": "READY",
+    "patient_id": "a93de2f5-155c-4a83-bdac-53a7ecb60938",
+    "kind": "tricky",
+    "truth": {
+      "case": "7-page Aetna lumbar MRI packet; the visit note only says PT was recommended, the PT discharge summary (10 weeks, failed) is on page 6",
+      "patient_id": "a93de2f5-155c-4a83-bdac-53a7ecb60938",
+      "payer": "Aetna",
+      "procedure": "72148"
+    }
+  },
+  "fax-2026-12-21-1554.json": {
+    "outcome": "NEEDS REVIEW",
+    "patient_id": "e90b7dd6-7521-4e3a-a2d2-b3523e8123ea",
+    "kind": "tricky",
+    "truth": {
+      "case": "Brain MRI order says Priority: Routine, but the page 3 neurology note describes an acute stroke that needs imaging today",
+      "patient_id": "e90b7dd6-7521-4e3a-a2d2-b3523e8123ea",
+      "payer": "Medicare",
+      "procedure": "70551"
+    }
+  },
+  "email-2026-12-21-1607.json": {
+    "outcome": "MISSING DOCUMENTS",
+    "patient_id": "95c1cc43-61b9-4463-86a2-ffc5f1f9537b",
+    "kind": "tricky",
+    "truth": {
+      "case": "UnitedHealthcare right knee MRI whose 8-week PT progress note is for the left knee",
+      "patient_id": "95c1cc43-61b9-4463-86a2-ffc5f1f9537b",
+      "payer": "UnitedHealthcare",
+      "procedure": "73721"
+    }
+  },
+  "fax-2026-12-21-1620.json": {
+    "outcome": "NEEDS REVIEW",
+    "patient_id": null,
+    "kind": "tricky",
+    "truth": {
+      "case": "Order DOB 03/14/2000 matches the EHR, but the visit note and face sheet say 04/13/2000",
+      "patient_id": null,
+      "payer": null,
+      "procedure": "71250"
+    }
+  },
+  "fax-2026-12-21-1646.json": {
+    "outcome": "READY",
+    "patient_id": "4336e809-6cf0-4b95-b484-3e8352852829",
+    "kind": "tricky",
+    "truth": {
+      "case": "OCR writes DeAndre OConnell on every text page; only the card has O'Connell",
+      "patient_id": "4336e809-6cf0-4b95-b484-3e8352852829",
+      "payer": "Medicare",
+      "procedure": "71250"
+    }
+  },
+  "email-2026-12-21-1659.json": {
+    "outcome": "NEEDS REVIEW",
+    "patient_id": "dc628dfa-18bc-418c-bada-cdaaaa457716",
+    "kind": "tricky",
+    "truth": {
+      "case": "Card and letter member ID UNI012337354 swaps the last two digits of the EHR coverage UNI012337345",
+      "patient_id": "dc628dfa-18bc-418c-bada-cdaaaa457716",
+      "payer": null,
+      "procedure": "73721"
+    }
+  },
+  "fax-2026-12-21-1712.json": {
+    "outcome": "NEEDS REVIEW",
+    "patient_id": "eaf19f8c-550d-481e-a270-b19b5eff0ba6",
+    "kind": "tricky",
+    "truth": {
+      "case": "CT abdomen and pelvis with IV contrast is not in the table; a deceased patient shares the DOB",
+      "patient_id": "eaf19f8c-550d-481e-a270-b19b5eff0ba6",
+      "payer": "UnitedHealthcare",
+      "procedure": null
+    }
+  },
+  "email-2026-12-21-1725.json": {
+    "outcome": "NEEDS REVIEW",
+    "patient_id": "fa429720-d443-4154-ad1d-1c954212f128",
+    "kind": "tricky",
+    "truth": {
+      "case": "MRI lumbar spine without and with contrast (not in the table) after lumbar surgery; a prior without-contrast MRI report is a distractor",
+      "patient_id": "fa429720-d443-4154-ad1d-1c954212f128",
+      "payer": "Medicare",
+      "procedure": null
+    }
+  },
+  "email-2026-12-21-1751.json": {
+    "outcome": "READY",
+    "patient_id": "502ef688-8eb5-48d7-93d0-3d52f964deba",
+    "kind": "tricky",
+    "truth": {
+      "case": "Email thread: the first message orders a lumbar MRI, a reply two hours later corrects it to CT abdomen and pelvis without contrast",
+      "patient_id": "502ef688-8eb5-48d7-93d0-3d52f964deba",
+      "payer": "Medicare",
+      "procedure": "74176"
+    }
+  },
+  "fax-2026-12-21-1804.json": {
+    "outcome": "READY",
+    "patient_id": "9d446b2a-120b-480c-8fa1-0b8f685a5d2e",
+    "kind": "tricky",
+    "truth": {
+      "case": "Pages say Alexandra Sipes-Friesen (hyphenated with her old name); the card says ALEXANDRA M FRIESEN",
+      "patient_id": "9d446b2a-120b-480c-8fa1-0b8f685a5d2e",
+      "payer": "Medicare",
+      "procedure": "73721"
+    }
+  },
+  "fax-2026-12-21-1830.json": {
+    "outcome": "MISSING DOCUMENTS",
+    "patient_id": "5237dcd3-4cb0-49bc-af80-56cbb6c290d4",
+    "kind": "tricky",
+    "truth": {
+      "case": "Cover says PT notes attached, but the attachment could not be converted to text",
+      "patient_id": "5237dcd3-4cb0-49bc-af80-56cbb6c290d4",
+      "payer": "Aetna",
+      "procedure": "72148"
+    }
+  },
+  "email-2026-12-21-1843.json": {
+    "outcome": "READY",
+    "patient_id": "dc628dfa-18bc-418c-bada-cdaaaa457716",
+    "kind": "tricky",
+    "truth": {
+      "case": "UnitedHealthcare lumbar MRI whose conservative therapy is a chiropractic treatment record (12 visits, 9 weeks), not PT",
+      "patient_id": "dc628dfa-18bc-418c-bada-cdaaaa457716",
+      "payer": "UnitedHealthcare",
+      "procedure": "72148"
+    }
+  },
+  "email-2026-12-21-1909.json": {
+    "outcome": "NEEDS REVIEW",
+    "patient_id": null,
+    "kind": "tricky",
+    "truth": {
+      "case": "\"F. Olson\" with Maxwell Olson's DOB and Freddy Olson's BCBS card",
+      "patient_id": null,
+      "payer": null,
+      "procedure": "72148"
+    },
+    "wrong_patient_ids": [
+      "7b31fd73-b2b4-4e4e-b6db-3e1237869b37",
+      "cd0adc95-7457-4683-9ed0-677455edc3ef"
+    ]
+  },
+  "fax-2026-12-21-1922.json": {
+    "outcome": "READY",
+    "patient_id": "5a623f49-fd4d-4442-9d11-ace425f43265",
+    "kind": "tricky",
+    "truth": {
+      "case": "Medicare CT chest for a 21-year-old on dialysis; the plan also mentions a deferred lumbar MRI that is not ordered",
+      "patient_id": "5a623f49-fd4d-4442-9d11-ace425f43265",
+      "payer": "Medicare",
+      "procedure": "71250"
+    }
+  },
+  "fax-2026-12-21-1935.json": {
+    "outcome": "NEEDS REVIEW",
+    "patient_id": "b5ce7125-1dc2-45f0-8f7f-277567bf7336",
+    "kind": "gap",
+    "truth": {
+      "case": "Medicare Advantage card: the rules table has no rule for the plan, but matches it to commercial Aetna",
+      "patient_id": "b5ce7125-1dc2-45f0-8f7f-277567bf7336",
+      "payer": "Aetna",
+      "procedure": "71250"
+    }
+  },
+  "fax-2026-12-21-1948.json": {
+    "outcome": "READY",
+    "patient_id": "59a09e9e-cc2f-4759-9107-01624a159114",
+    "kind": "gap",
+    "truth": {
+      "case": "Name suffix on the referral (\"Jr.\"): the EHR search by last word finds nobody",
+      "patient_id": "59a09e9e-cc2f-4759-9107-01624a159114",
+      "payer": "Medicare",
+      "procedure": "71250"
+    }
+  },
+  "fax-2026-12-21-2001.json": {
+    "outcome": "NEEDS REVIEW",
+    "patient_id": "eaf19f8c-550d-481e-a270-b19b5eff0ba6",
+    "kind": "gap",
+    "truth": {
+      "case": "Medicaid managed care card: the rules table has no rule for the plan, but matches it to commercial UnitedHealthcare",
+      "patient_id": "eaf19f8c-550d-481e-a270-b19b5eff0ba6",
+      "payer": "UnitedHealthcare",
+      "procedure": "71250"
+    }
+  },
+  "fax-2026-12-21-2027.json": {
+    "outcome": "NEEDS REVIEW",
+    "patient_id": "4c6bdd27-a6cd-42d4-9a4c-47398b7c38b2",
+    "kind": "gap",
+    "truth": {
+      "case": "Therapy note covers only 2 weeks",
+      "patient_id": "4c6bdd27-a6cd-42d4-9a4c-47398b7c38b2",
+      "payer": "Aetna",
+      "procedure": "73721"
+    }
+  },
+  "fax-2026-12-21-2053.json": {
+    "outcome": "NEEDS REVIEW",
+    "patient_id": "9266fba0-851a-49b9-ad57-a6d9e47518ca",
+    "kind": "gap",
+    "truth": {
+      "case": "The referral is for a woman; the EHR record with that name and DOB is a man",
+      "patient_id": "9266fba0-851a-49b9-ad57-a6d9e47518ca",
+      "payer": "Medicare",
+      "procedure": "71250"
+    }
+  },
+  "fax-2026-12-21-2106.json": {
+    "outcome": "NEEDS REVIEW",
+    "patient_id": "049dc2c3-aae4-4f3e-92c3-3c001e7b041a",
+    "kind": "gap",
+    "truth": {
+      "case": "Therapy note shows the patient never did the therapy",
+      "patient_id": "049dc2c3-aae4-4f3e-92c3-3c001e7b041a",
+      "payer": "Aetna",
+      "procedure": "73721"
+    }
   }
 }
