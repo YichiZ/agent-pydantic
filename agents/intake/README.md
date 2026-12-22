@@ -197,7 +197,8 @@ and each Medplum request beneath it: prompt, tool calls, FHIR searches, summary,
 recorded in full because the data is synthetic.
 
 The e2e tests trace the same way. Each case is one more span, `e2e {file}`, around the event's span, with `kind`
-(normal or tricky), `expected`, `outcome` and `aligned`. In Logfire, `aligned = false` lists the cases that missed.
+(normal, tricky or gap), `expected`, `outcome`, `aligned` and `failed`, the checks that failed. In Logfire,
+`aligned = false` lists the cases that missed the outcome.
 
 ## Live results
 
@@ -211,10 +212,50 @@ whose deciding fact is buried or contradicted. One run of each on 2026-12-21 and
 | Tricky | 2/3 | 12/16 | 14/19 |
 
 The added 18 took 12.0 s each on average (max 14.9 s, without OCR) and $0.10 in total at list price; $0 was billed on
-the Codex subscription. A case passes when the outcome is right, the expected patient is named and no wrong patient
-is. Results vary from run to run, so one run is a snapshot.
+the Codex subscription. In this table a case passes when the outcome is right, the expected patient is named and no wrong
+patient is. Results vary from run to run, so one run is a snapshot.
 
-The five misses:
+### The whole answer: seven checks
+
+A right label can sit on wrong advice, so `tests/scoring.py` also grades the rest of the summary, with plain text
+comparisons and no model. What is right for each case is in `checks` in `tests/expected.json`, decided from the fax, the
+EHR and the insurers' published lists, not from `rules.py`:
+
+| Check | Passes when |
+|---|---|
+| `outcome`, `patient` | As above: together, the old score |
+| `approval` | It says correctly whether prior authorization is needed. "Unclear" is also right while the patient, the plan or the rule is unsettled |
+| `facts` | Birth date, member ID, CPT code and body side are right; if pages contradict each other it names both values, and an illegible one is called that |
+| `missing` | It asks for the right document (MISSING DOCUMENTS cases) |
+| `reason` | The title or the next action gives the right reason (NEEDS REVIEW cases). READY gives none, so it fails |
+| `quotes` | It has quotes, and each one that cites a page is on it |
+
+Runs passed, over 114 summaries of the unchanged agent (38 cases, 3 runs each, 2026-12-22):
+
+| | Old score | All checks | `approval` | `facts` | `missing` | `reason` | `quotes` |
+|---|---|---|---|---|---|---|---|
+| Normal, 12 cases | 36/36 | 30/36 | 21/27 | 36/36 | 3/3 | 21/21 | 36/36 |
+| Tricky, 19 cases | 41/57 | 35/57 | 45/54 | 57/57 | 6/6 | 27/27 | 57/57 |
+| Gap, 7 cases | 0/21 | 0/21 | 15/21 | 21/21 | – | 0/18 | 21/21 |
+
+One fresh live run of all 38 the same day passed all checks in 10 of 12 normal, 12 of 19 tricky and 0 of 7 gap cases
+(old score: 12, 14 and 0). Every failure was one of the known ones. In that run `email-1107` first failed `reason` because
+the word list lacked the summary's wording; the list was fixed, the saved text then passed, and so did a new run of that case.
+
+What the new checks found is one bug: `rules.py` says Aetna and UnitedHealthcare need no approval for a CT of the chest or
+of the abdomen and pelvis, and both publish that they do. The agent repeats it in 7 cases, 3 runs of 3. Four of them
+passed before: `fax-0947`, `email-1018`, `email-1210` and `fax-1620`. The other three are `fax-1233`, `fax-1935` and
+`fax-2001`.
+
+Not checked: who reviews the request (no fax settles it), approval in the three cases without an active plan and in
+`email-1909` (no source for that insurer), the member ID in `fax-1423` (old card), and quotes that name no page. The
+word lists accept a few wordings, so a new way of saying the right thing can fail; read the summary before blaming the
+agent. The expected outcomes of `fax-0812`, `fax-1449` and `fax-1233` are under discussion and unchanged.
+
+Failures we know of are listed per check in `known_failures`. They show as xfail with the reason (`-rx`); any other
+failed check fails the test. Both fields are optional: without `checks` a case is scored on outcome, patient and quotes.
+
+The five misses in the old score of that run:
 
 | Event | Expected | Got | Why |
 |---|---|---|---|
