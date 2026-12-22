@@ -551,6 +551,31 @@ contradictions in one session, diagnostic gap (the Bluffer at 1.71). Missed by a
 and finished within the 80-message cap), and false mastery (2 Bluffer sessions reached level 4 on one subskill; no
 Bluffer reached mastered).
 
+### Edge evals (`edge_evals/`)
+
+429 cases that push real PDFs, real links and student habits through the real `/index` and `/turn` endpoints. Each case
+carries a prediction (`p_pass`, `why`) that is logged before its first run and never rewritten, so a surprise is one we
+can prove we didn't expect. `edge_evals/confirmed.txt` lists the 39 that were predicted to pass at 0.70 or more and fail
+in at least half of all their valid trials: use it as the regression set for any fix.
+
+```sh
+export DATABASE_URL=postgresql://postgres:postgres@localhost:5434/<a migrated scratch db>   # refuses any other host
+uv run python -m agents.tutor.edge_evals.run --only $(cat agents/tutor/edge_evals/confirmed.txt) --trials 3
+uv run python -m agents.tutor.edge_evals.run --only quiz- web- --concurrency 9   # by id prefix
+```
+
+Needs `deno` (links are fetched by the Edge Function's own code) and Playwright's Chromium (invented fixtures are printed
+to PDF). `ERR` means our own overload (timeouts, rate limits, too many database connections) and counts neither way:
+keep concurrency at 9 or below. Results and predictions go to `data/edge-runs/` (gitignored).
+
+| Date | Set | Valid trials | Passed | Turn time median / mean / p95 | Chat tokens |
+|------|-----|--------------|--------|-------------------------------|-------------|
+| 2026-12-22 | all | 1,567 | 1,138 (73%) | 5.7 / 16.0 / 54.9 s | 18.2M in / 0.57M out, Codex $0 |
+| | confirmed | 257 | 27 (11%) | 5.5 / 16.1 / 53.6 s | 2.6M in / 0.08M out, Codex $0 |
+
+Times were measured with up to 36 conversations at once, so they are upper bounds. Embeddings use the paid OpenAI key;
+their cost wasn't recorded.
+
 ## Where your data lives
 
 Chunks of your sources' text, the source list and your quiz history live in the `tutor` schema of the Supabase
