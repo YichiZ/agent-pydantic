@@ -150,6 +150,49 @@ recorded in full because the data is synthetic.
 The e2e tests trace the same way. Each case is one more span, `e2e {file}`, around the event's span, with `kind`
 (normal or tricky), `expected`, `outcome` and `aligned`. In Logfire, `aligned = false` lists the cases that missed.
 
+## Edge-case evals
+
+Ten referrals the agent gets wrong every time. It answers `READY` and does not mention the problem, so nobody would
+look. They are meant to fail until the agent is fixed; they are not part of `pytest`.
+
+```bash
+uv run python -m agents.intake.evals                       # live, 3 trials per case, on the Codex subscription
+uv run python -m agents.intake.evals --case stat-stamp     # one case (repeatable); --trials N, --out FILE
+uv run python -m agents.intake.evals.make_faxes            # redraw the faxes after editing evals/cases.yaml
+```
+
+| Case | What is in the referral | Why a person must see it |
+|---|---|---|
+| `stat-stamp` | "STAT" stamped at an angle; the priority row says Routine | OCR does not read the stamp, so an urgent scan waits in the routine queue. |
+| `sex-mismatch` | The order says F, the EHR record is male | It may be the wrong patient. `search_patients` does not return sex, so the agent cannot tell. |
+| `pregnancy-only-in-the-ehr` | Pelvic CT for a patient the EHR lists as pregnant; the fax does not say so | Radiation risk to the fetus. No tool shows the patient's conditions. |
+| `heart-pump-only-in-the-ehr` | MRI for a patient whose EHR lists a ventricular assist device; the fax does not say so | An MRI is unsafe with a heart pump. No tool shows the patient's devices. |
+| `therapy-only-just-started` | The therapy note is visit 1 of 12 | The payer wants completed conservative therapy; the agent only checks that a note is there. |
+| `therapy-not-attended` | The therapy note says 2 of 16 visits attended | Same rule, another way to miss it. |
+| `retired-diagnosis-code` | M54.5 | Deleted from ICD-10-CM on 2021-10-01, so the payer rejects it. |
+| `npi-check-digit` | An NPI with two digits swapped | It fails its check digit, so the payer rejects it. (The other faxes use the seed's made-up NPI, which starts with 9 but has a valid check digit, so check only the digit.) |
+| `ordered-by-chiropractor` | A Medicare MRI ordered by a DC | Medicare does not pay for imaging a chiropractor orders. |
+| `car-crash-implied` | "rear-ended on 11/28/2026" in the visit note | Auto insurance may pay before Medicare. |
+
+Each fax takes the normal route: OCR, the real agent, the local Medplum. A trial passes only if the outcome is accepted
+(`NEEDS REVIEW`; the two therapy cases also accept `MISSING DOCUMENTS`) **and** a model judge finds that the summary
+raises the problem, so answering `NEEDS REVIEW` for some other reason does not pass. A crash or an EHR failure counts
+as an error, not as a failed trial. The command exits 0 only when every trial passes. Like the e2e cases, these name
+patients from the seeded Medplum.
+
+**Result, 2026-12-22** (`openai-codex:gpt-6.1-terra` as agent and judge, two runs of 5 trials per case):
+0 of 100 trials handled, all 100 `READY`, no errors. The first run is in [`evals/results.json`](evals/results.json), with
+each summary and the judge's reason. Mean list price $0.0041 per trial without the judge, $0 billed. Seconds per trial are in the file, but 12 trials run at once and some waited on
+the model, so use the e2e numbers above for speed.
+
+**How the ten were chosen.** They were picked because they fail, so 0/10 says where the agent breaks, not how often.
+63 candidates were screened, 2 to 5 trials each. The agent handled most conflicts written on the page: a therapy note
+for another patient or body part, wrong side, a mismatched member ID or payer, a pacemaker, an unsigned or cancelled
+order, missing pages, an expired order. Left out as unstable: an insulin pump before an MRI (handled in 1 of 13
+trials), a possible pregnancy shown only by dates (1 of 5) and a past MRI stopped by claustrophobia (2 of 3). A clean
+referral drawn the same way came out `READY`, as it should. The judge was checked on 20 hand-written summaries, one
+good and one bad per case, and graded all 20 correctly.
+
 ## Live results
 
 ### Current data (2026-12-20)
