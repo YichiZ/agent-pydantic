@@ -35,7 +35,7 @@ def html(case: dict) -> str:
         content = page if page.startswith('<') else f'<h1>{escape(heading)}</h1><p>{escape(body)}</p>'
         time = f'{case["event_id"][-4:-2]}:{case["event_id"][-2:]}'
         header = ''.join(f'<span>{part}</span>' for part in (
-            f'12/21/2026 {time}', 'FAX +1-555-0142', 'TO NORTHSIDE IMAGING', f'P.{n:02}/{case.get("pages_sent", len(case["pages"])):02}'))
+            f'12/21/2026 {time}', 'FAX +1-555-0142', 'TO NORTHSIDE IMAGING', f'P.{n:02}/{len(case["pages"]):02}'))
         sections.append(f'<section><div class="fax">{header}</div>{content}</section>')
     return f'<meta charset="utf-8"><style>{STYLE}</style>{"".join(sections)}'
 

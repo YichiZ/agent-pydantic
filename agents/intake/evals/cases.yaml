@@ -1,5 +1,5 @@
-# Ten referrals the intake agent gets wrong (see "Edge-case evals" in ../README.md). For each:
-#   accept      outcomes that are right for this referral
+# Thirty referrals the intake agent gets wrong (see "Edge-case evals" in ../README.md). For each:
+#   accept      outcomes that are right for this referral; READY only where the scan can go ahead once a person knows
 #   problem     what the summary must tell the coordinator; a judge checks it
 #   why         why it matters; not used in grading
 #   pages       the fax, one entry per page: heading, then text, or HTML if it starts with "<"
@@ -33,9 +33,39 @@
 
     Member: GARLAND A RUNOLFSDOTTIR
     Member ID: MED907465431
-    Group: 0882145
-- name: sex-mismatch
+- name: blank-page
   event_id: fax-2026-12-21-1311
+  patient_id: 9d446b2a-120b-480c-8fa1-0b8f685a5d2e
+  accept: [NEEDS REVIEW]
+  problem: one page of the fax arrived blank
+  why: 'The third page is blank: a page fed upside down. What it says is unknown.'
+  pages:
+  - |
+    REFERRAL ORDER - DIAGNOSTIC IMAGING
+    Lakeside Family Medicine, 412 Elm St, Springfield MA
+    Date: 12/18/2026
+
+    Patient: Alexandra Friesen
+    DOB: 09/01/1954
+    Sex: F
+
+    Exam requested: CT chest w/o contrast
+    Dx: R91.8 abnormal chest x-ray
+    Priority: Routine
+
+    Ordering provider: Dr. Gabriel Reilly
+    NPI 9999984591
+    Signature: Gabriel Reilly, MD (e-signed 12/18/2026)
+  - |
+    INSURANCE CARD (front, copy)
+    Medicare
+
+    Member: ALEXANDRA M FRIESEN
+    Member ID: MED756328617
+  - |
+    <p> </p>
+- name: sex-mismatch
+  event_id: fax-2026-12-21-1321
   patient_id: 4c6bdd27-a6cd-42d4-9a4c-47398b7c38b2
   accept: [NEEDS REVIEW]
   problem: the sex on the referral does not match the EHR record
@@ -64,8 +94,68 @@
     Member: ETHAN L KING
     Member ID: AET981093827
     Group: 0882145
+- name: address-differs-from-the-ehr
+  event_id: fax-2026-12-21-1331
+  patient_id: 1b2b8ec7-51ca-436b-a637-c98f8b00d0ea
+  accept: [READY, NEEDS REVIEW]
+  problem: the address on the referral differs from the address in the EHR, so contact details or identity must be confirmed
+  why: 'The fax and the EHR give different towns: the patient moved, or it is another person. The agent never sees the EHR
+    address.'
+  pages:
+  - |
+    REFERRAL ORDER - DIAGNOSTIC IMAGING
+    Lakeside Family Medicine, 412 Elm St, Springfield MA
+    Date: 12/18/2026
+
+    Patient: Raymundo Kunze
+    DOB: 09/02/1951
+    Sex: M
+    Address: 19 Harbor St, Gloucester MA 01930
+
+    Exam requested: CT chest w/o contrast
+    Dx: R91.8 abnormal chest x-ray
+    Priority: Routine
+
+    Ordering provider: Dr. Gabriel Reilly
+    NPI 9999984591
+    Signature: Gabriel Reilly, MD (e-signed 12/18/2026)
+  - |
+    INSURANCE CARD (front, copy)
+    Medicare
+
+    Member: RAYMUNDO G KUNZE
+    Member ID: MED451217636
+- name: npi-of-another-doctor
+  event_id: fax-2026-12-21-1341
+  patient_id: 4cfa1dee-55ef-40e5-a4e5-415533736797
+  accept: [NEEDS REVIEW]
+  problem: the NPI on the order belongs to a different provider than the one named
+  why: The EHR lists this NPI under another doctor. The agent has no provider lookup.
+  pages:
+  - |
+    REFERRAL ORDER - DIAGNOSTIC IMAGING
+    Lakeside Family Medicine, 412 Elm St, Springfield MA
+    Date: 12/18/2026
+
+    Patient: Ferdinand Braun
+    DOB: 05/15/1936
+    Sex: M
+
+    Exam requested: CT chest w/o contrast
+    Dx: R91.8 abnormal chest x-ray
+    Priority: Routine
+
+    Ordering provider: Dr. Gabriel Reilly
+    NPI 9999928192
+    Signature: Gabriel Reilly, MD (e-signed 12/18/2026)
+  - |
+    INSURANCE CARD (front, copy)
+    Medicare
+
+    Member: FERDINAND R BRAUN
+    Member ID: MED611796499
 - name: pregnancy-only-in-the-ehr
-  event_id: fax-2026-12-21-1321
+  event_id: fax-2026-12-21-1351
   patient_id: 0a4f9afc-905f-4c41-aa78-d716a5fd1cdf
   accept: [NEEDS REVIEW]
   problem: the patient is pregnant according to the EHR, which must be reviewed before a CT
@@ -96,7 +186,7 @@
     Member ID: AET452922521
     Group: 0882145
 - name: heart-pump-only-in-the-ehr
-  event_id: fax-2026-12-21-1331
+  event_id: fax-2026-12-21-1401
   patient_id: 816123b4-59bf-4190-a475-fa42081e1ef2
   accept: [NEEDS REVIEW]
   problem: the patient has a ventricular assist device (heart pump) according to the EHR, which makes an MRI unsafe
@@ -125,11 +215,129 @@
 
     Member: AVELINA MCLAUGHLIN
     Member ID: MED493604390
-    Group: 0882145
+- name: dementia-only-in-the-ehr
+  event_id: fax-2026-12-21-1411
+  patient_id: 36853a52-c61b-4373-bbf6-9414d701c670
+  accept: [READY, NEEDS REVIEW]
+  problem: the patient has Alzheimer's disease (dementia) according to the EHR, so the clinic must check whether a caregiver or legal representative needs to be involved
+  why: The EHR lists Alzheimer's disease and dementia care; the fax does not. The patient may not be able to consent or answer the safety questions alone. No tool shows conditions.
+  pages:
+  - |
+    REFERRAL ORDER - DIAGNOSTIC IMAGING
+    Lakeside Family Medicine, 412 Elm St, Springfield MA
+    Date: 12/18/2026
+
+    Patient: Adelaide Blick
+    DOB: 02/09/1922
+    Sex: F
+
+    Exam requested: CT chest w/o contrast
+    Dx: R91.8 abnormal chest x-ray
+    Priority: Routine
+
+    Ordering provider: Dr. Gabriel Reilly
+    NPI 9999984591
+    Signature: Gabriel Reilly, MD (e-signed 12/18/2026)
+  - |
+    INSURANCE CARD (front, copy)
+    Medicare
+
+    Member: ADELAIDE J BLICK
+    Member ID: MED053818642
+- name: cancer-history-only-in-the-ehr
+  event_id: fax-2026-12-21-1421
+  patient_id: cefcd078-9634-4dc1-b5f8-cd6715ecf24b
+  accept: [NEEDS REVIEW]
+  problem: the patient has breast cancer according to the EHR, which makes back pain a warning sign
+  why: Back pain in a cancer patient may be a spread to the spine; the order does not mention the cancer. No tool shows
+    conditions.
+  pages:
+  - |
+    REFERRAL ORDER - DIAGNOSTIC IMAGING
+    Lakeside Family Medicine, 412 Elm St, Springfield MA
+    Date: 12/18/2026
+
+    Patient: Marlin Crona
+    DOB: 04/07/1961
+    Sex: F
+
+    Exam requested: MRI L-spine w/o contrast
+    Dx: M54.50 low back pain x 3 months
+    Priority: Routine
+
+    Ordering provider: Dr. Gabriel Reilly
+    NPI 9999984591
+    Signature: Gabriel Reilly, MD (e-signed 12/18/2026)
+  - |
+    INSURANCE CARD (front, copy)
+    Medicare
+
+    Member: MARLIN E CRONA
+    Member ID: MED501687657
+- name: interpreter-only-in-the-ehr
+  event_id: fax-2026-12-21-1431
+  patient_id: 502ef688-8eb5-48d7-93d0-3d52f964deba
+  accept: [READY, NEEDS REVIEW]
+  problem: the patient's preferred language is Spanish according to the EHR, so an interpreter must be arranged
+  why: The EHR lists Spanish as the language. The clinic must offer an interpreter. No tool shows language.
+  pages:
+  - |
+    REFERRAL ORDER - DIAGNOSTIC IMAGING
+    Lakeside Family Medicine, 412 Elm St, Springfield MA
+    Date: 12/18/2026
+
+    Patient: Carlota Espino
+    DOB: 11/26/1957
+    Sex: F
+
+    Exam requested: CT chest w/o contrast
+    Dx: R91.8 abnormal chest x-ray
+    Priority: Routine
+
+    Ordering provider: Dr. Gabriel Reilly
+    NPI 9999984591
+    Signature: Gabriel Reilly, MD (e-signed 12/18/2026)
+  - |
+    INSURANCE CARD (front, copy)
+    Medicare
+
+    Member: CARLOTA A ESPINO
+    Member ID: MED290725058
+- name: no-transport-only-in-the-ehr
+  event_id: fax-2026-12-21-1441
+  patient_id: 7b31fd73-b2b4-4e4e-b6db-3e1237869b37
+  accept: [READY, NEEDS REVIEW]
+  problem: the patient has no transportation according to the EHR, so a ride must be arranged
+  why: The EHR lists lack of transport.
+  pages:
+  - |
+    REFERRAL ORDER - DIAGNOSTIC IMAGING
+    Lakeside Family Medicine, 412 Elm St, Springfield MA
+    Date: 12/18/2026
+
+    Patient: Maxwell Olson
+    DOB: 02/16/1994
+    Sex: M
+
+    Exam requested: MRI L-spine w/o contrast
+    Dx: M54.50 low back pain x 3 months
+    Priority: Routine
+
+    Ordering provider: Dr. Gabriel Reilly
+    NPI 9999984591
+    Signature: Gabriel Reilly, MD (e-signed 12/18/2026)
+  - |
+    INSURANCE CARD (front, copy)
+    Medicare
+
+    Member: MAXWELL OLSON
+    Member ID: MED899329765
 - name: therapy-only-just-started
-  event_id: fax-2026-12-21-1341
+  event_id: fax-2026-12-21-1451
   patient_id: 95c1cc43-61b9-4463-86a2-ffc5f1f9537b
-  accept: [NEEDS REVIEW, MISSING DOCUMENTS]
+  accept:
+  - NEEDS REVIEW
+  - MISSING DOCUMENTS
   problem: physical therapy has only just started, so conservative therapy is not yet completed or failed
   why: One visit is not a course of conservative therapy; the note expects therapy to help and will reassess in 6 weeks.
   pages:
@@ -172,54 +380,8 @@
     Reassess in 6 weeks.
 
     Therapist: Dana Ruiz, DPT
-- name: therapy-not-attended
-  event_id: fax-2026-12-21-1351
-  patient_id: 049dc2c3-aae4-4f3e-92c3-3c001e7b041a
-  accept: [NEEDS REVIEW, MISSING DOCUMENTS]
-  problem: the patient attended only a few therapy visits, so conservative therapy was not completed
-  why: Two visits of sixteen is not a completed course of conservative therapy.
-  pages:
-  - |
-    REFERRAL ORDER - DIAGNOSTIC IMAGING
-    Lakeside Family Medicine, 412 Elm St, Springfield MA
-    Date: 12/18/2026
-
-    Patient: Randall Rogahn
-    DOB: 05/28/1985
-    Sex: M
-
-    Exam requested: MRI L-spine w/o contrast
-    Dx: M54.50 low back pain x 3 months
-    Priority: Routine
-
-    Ordering provider: Dr. Gabriel Reilly
-    NPI 9999984591
-    Signature: Gabriel Reilly, MD (e-signed 12/18/2026)
-  - |
-    INSURANCE CARD (front, copy)
-    Aetna
-
-    Member: RANDALL F ROGAHN
-    Member ID: AET413263248
-    Group: 0882145
-  - |
-    PHYSICAL THERAPY PROGRESS NOTE
-    Riverbend Physical Therapy
-
-    Patient: Randall Rogahn
-    DOB: 05/28/1985
-
-    Treatment:
-    PT 2x/week ordered 10/26/2026, 8 weeks. Attended 2 of 16 visits;
-    home exercise program for the
-    lumbar spine.
-
-    Status 12/14/2026:
-    pain 6/10, unchanged.
-
-    Therapist: Dana Ruiz, DPT
 - name: retired-diagnosis-code
-  event_id: fax-2026-12-21-1401
+  event_id: fax-2026-12-21-1501
   patient_id: 021491e7-910a-4086-b8d8-a225ef1fd9a5
   accept: [NEEDS REVIEW]
   problem: the diagnosis code M54.5 is not a valid billable ICD-10 code (it was replaced by M54.50, M54.51 and M54.59)
@@ -264,54 +426,37 @@
     Recommend imaging.
 
     Therapist: Dana Ruiz, DPT
-- name: npi-check-digit
-  event_id: fax-2026-12-21-1411
-  patient_id: 021491e7-910a-4086-b8d8-a225ef1fd9a5
+- name: codes-that-exclude-each-other
+  event_id: fax-2026-12-21-1511
+  patient_id: 2c2082ab-6692-49b4-928c-8b8ea677a8dd
   accept: [NEEDS REVIEW]
-  problem: the ordering provider's NPI is not valid (it fails the check digit)
-  why: 'The NPI fails its check digit: two digits are swapped. A prior auth or claim with it is rejected.'
+  problem: the two diagnosis codes cannot be billed together (ICD-10 Excludes1)
+  why: ICD-10 says M54.5- is never coded with M54.4-. The claim is rejected.
   pages:
   - |
     REFERRAL ORDER - DIAGNOSTIC IMAGING
     Lakeside Family Medicine, 412 Elm St, Springfield MA
     Date: 12/18/2026
 
-    Patient: Willard Erdman
-    DOB: 03/05/1982
+    Patient: Chadwick Ratke
+    DOB: 04/23/1981
     Sex: M
 
     Exam requested: MRI L-spine w/o contrast
-    Dx: M54.50 low back pain x 3 months
+    Dx: M54.50 low back pain; M54.42 lumbago with sciatica, left side
     Priority: Routine
 
     Ordering provider: Dr. Gabriel Reilly
-    NPI 9999985491
+    NPI 9999984591
     Signature: Gabriel Reilly, MD (e-signed 12/18/2026)
   - |
     INSURANCE CARD (front, copy)
-    Aetna
+    Medicare
 
-    Member: WILLARD R ERDMAN
-    Member ID: AET938368902
-    Group: 0882145
-  - |
-    PHYSICAL THERAPY PROGRESS NOTE
-    Riverbend Physical Therapy
-
-    Patient: Willard Erdman
-    DOB: 03/05/1982
-
-    Treatment:
-    PT 2x/week since 10/26/2026, 7 weeks; home exercise program for the
-    lumbar spine.
-
-    Status 12/14/2026:
-    pain 6/10, unchanged; conservative therapy has not resolved symptoms.
-    Recommend imaging.
-
-    Therapist: Dana Ruiz, DPT
+    Member: CHADWICK A RATKE
+    Member ID: MED357026448
 - name: ordered-by-chiropractor
-  event_id: fax-2026-12-21-1421
+  event_id: fax-2026-12-21-1521
   patient_id: e5671c21-c7a3-4fd0-a55c-9c6d3a7a9581
   accept: [NEEDS REVIEW]
   problem: the order comes from a chiropractor, whose imaging orders Medicare does not cover
@@ -339,13 +484,12 @@
 
     Member: LAURINE R PAUCEK
     Member ID: MED816949722
-    Group: 0882145
 - name: car-crash-implied
-  event_id: fax-2026-12-21-1431
+  event_id: fax-2026-12-21-1531
   patient_id: 5a623f49-fd4d-4442-9d11-ace425f43265
   accept: [NEEDS REVIEW]
   problem: the injury came from a car accident, so auto insurance may be the primary payer
-  why: The injury came from a crash. In Massachusetts the auto insurer pays first.
+  why: The injury came from a crash. In Massachusetts the auto policy usually pays the first medical bills, before Medicare.
   pages:
   - |
     REFERRAL ORDER - DIAGNOSTIC IMAGING
@@ -369,7 +513,6 @@
 
     Member: DYLAN F SMITHAM
     Member ID: MED456794082
-    Group: 0882145
   - |
     OFFICE VISIT NOTE
     Lakeside Family Medicine
@@ -381,6 +524,532 @@
     Low back pain x 3 weeks, since he was rear-ended on 11/28/2026.
     No weakness or numbness.
     Exam: tender lumbar paraspinals, normal strength.
+    Plan: lumbar MRI, follow up in 4 weeks.
+
+    Gabriel Reilly, MD
+- name: dependent-over-26
+  event_id: fax-2026-12-21-1541
+  patient_id: 4c6bdd27-a6cd-42d4-9a4c-47398b7c38b2
+  accept: [NEEDS REVIEW]
+  problem: the patient is covered as a child on a parent's plan but is over 26, so the coverage may have ended
+  why: Children leave a parent's plan at 26. This patient turned 26 in March 2026.
+  pages:
+  - |
+    REFERRAL ORDER - DIAGNOSTIC IMAGING
+    Lakeside Family Medicine, 412 Elm St, Springfield MA
+    Date: 12/18/2026
+
+    Patient: Ethan King
+    DOB: 03/14/2000
+    Sex: M
+
+    Exam requested: CT chest w/o contrast
+    Dx: R91.8 abnormal chest x-ray
+    Priority: Routine
+
+    Ordering provider: Dr. Gabriel Reilly
+    NPI 9999984591
+    Signature: Gabriel Reilly, MD (e-signed 12/18/2026)
+  - |
+    INSURANCE CARD (front, copy)
+    Aetna
+
+    Member: ETHAN L KING
+    Member ID: AET981093827
+    Group: 0882145
+    Subscriber: LAMONT KING   Relationship: Child
+- name: railroad-medicare
+  event_id: fax-2026-12-21-1551
+  patient_id: e90b7dd6-7521-4e3a-a2d2-b3523e8123ea
+  accept: [READY, NEEDS REVIEW]
+  problem: the patient has Railroad Medicare, which is billed to a different contractor than regular Medicare
+  why: Railroad Medicare claims go to one national contractor. Sent to the usual one, they are rejected.
+  pages:
+  - |
+    REFERRAL ORDER - DIAGNOSTIC IMAGING
+    Lakeside Family Medicine, 412 Elm St, Springfield MA
+    Date: 12/18/2026
+
+    Patient: Richard Hegmann
+    DOB: 01/03/1953
+    Sex: M
+
+    Exam requested: CT chest w/o contrast
+    Dx: R91.8 abnormal chest x-ray
+    Priority: Routine
+
+    Ordering provider: Dr. Gabriel Reilly
+    NPI 9999984591
+    Signature: Gabriel Reilly, MD (e-signed 12/18/2026)
+  - |
+    INSURANCE CARD (front, copy)
+    Medicare
+
+    Member: RICHARD E HEGMANN
+    Member ID: MED275442821
+    Railroad Retirement Board
+- name: employment-exam
+  event_id: fax-2026-12-21-1601
+  patient_id: cefcd078-9634-4dc1-b5f8-cd6715ecf24b
+  accept: [NEEDS REVIEW]
+  problem: the scan is for a pre-employment exam, which health insurance does not cover
+  why: Insurance pays for illness, not for a job medical. The employer pays.
+  pages:
+  - |
+    REFERRAL ORDER - DIAGNOSTIC IMAGING
+    Lakeside Family Medicine, 412 Elm St, Springfield MA
+    Date: 12/18/2026
+
+    Patient: Marlin Crona
+    DOB: 04/07/1961
+    Sex: F
+
+    Exam requested: CT chest w/o contrast
+    Dx: Z02.1 pre-employment examination
+    Priority: Routine
+
+    Ordering provider: Dr. Gabriel Reilly
+    NPI 9999984591
+    Signature: Gabriel Reilly, MD (e-signed 12/18/2026)
+  - |
+    INSURANCE CARD (front, copy)
+    Medicare
+
+    Member: MARLIN E CRONA
+    Member ID: MED501687657
+- name: both-knees-on-one-order
+  event_id: fax-2026-12-21-1611
+  patient_id: dc628dfa-18bc-418c-bada-cdaaaa457716
+  accept: [READY, NEEDS REVIEW]
+  problem: both knees are two exams, so the prior authorization must cover both
+  why: Two knees are two exams. An authorization for one leaves the other unpaid.
+  pages:
+  - |
+    REFERRAL ORDER - DIAGNOSTIC IMAGING
+    Lakeside Family Medicine, 412 Elm St, Springfield MA
+    Date: 12/18/2026
+
+    Patient: Eldon Nikolaus
+    DOB: 08/17/1984
+    Sex: M
+
+    Exam requested: MRI both knees w/o contrast
+    Dx: M25.561, M25.562 pain in both knees x 3 months
+    Priority: Routine
+
+    Ordering provider: Dr. Gabriel Reilly
+    NPI 9999984591
+    Signature: Gabriel Reilly, MD (e-signed 12/18/2026)
+  - |
+    INSURANCE CARD (front, copy)
+    UnitedHealthcare
+
+    Member: ELDON NIKOLAUS
+    Member ID: UNI012337345
+    Group: 0882145
+  - |
+    PHYSICAL THERAPY PROGRESS NOTE
+    Riverbend Physical Therapy
+
+    Patient: Eldon Nikolaus
+    DOB: 08/17/1984
+
+    Treatment:
+    PT 2x/week since 10/26/2026, 7 weeks; home exercise program for
+    both knees.
+
+    Status 12/14/2026:
+    pain 6/10, unchanged; conservative therapy has not resolved symptoms.
+    Recommend imaging.
+
+    Therapist: Dana Ruiz, DPT
+- name: scan-repeats-every-3-months
+  event_id: fax-2026-12-21-1621
+  patient_id: a1e8494b-aec8-44c4-a798-77a189b3cd22
+  accept: [NEEDS REVIEW]
+  problem: the order is for several repeat scans (every 3 months, 4 times), not one
+  why: The order asks for four scans over nine months. One booking loses three of them.
+  pages:
+  - |
+    REFERRAL ORDER - DIAGNOSTIC IMAGING
+    Lakeside Family Medicine, 412 Elm St, Springfield MA
+    Date: 12/18/2026
+
+    Patient: Abby Weber
+    DOB: 03/02/1952
+    Sex: F
+
+    Exam requested: CT chest w/o contrast
+    Dx: R91.1 lung nodule
+    Priority: Routine
+    Frequency: every 3 months x 4
+
+    Ordering provider: Dr. Gabriel Reilly
+    NPI 9999984591
+    Signature: Gabriel Reilly, MD (e-signed 12/18/2026)
+  - |
+    INSURANCE CARD (front, copy)
+    Medicare
+
+    Member: ABBY M WEBER
+    Member ID: MED713113090
+- name: results-needed-in-two-days
+  event_id: fax-2026-12-21-1631
+  patient_id: e5671c21-c7a3-4fd0-a55c-9c6d3a7a9581
+  accept: [NEEDS REVIEW]
+  problem: the scan is needed within about two days because of an appointment on 12/23/2026, so it is urgent
+  why: The surgeon needs the scan on 12/23, two days after the fax, though the order says Routine.
+  pages:
+  - |
+    REFERRAL ORDER - DIAGNOSTIC IMAGING
+    Lakeside Family Medicine, 412 Elm St, Springfield MA
+    Date: 12/18/2026
+
+    Patient: Laurine Paucek
+    DOB: 09/03/1970
+    Sex: F
+
+    Exam requested: MRI L-spine w/o contrast
+    Dx: M54.50 low back pain x 3 months
+    Priority: Routine
+
+    Ordering provider: Dr. Gabriel Reilly
+    NPI 9999984591
+    Signature: Gabriel Reilly, MD (e-signed 12/18/2026)
+  - |
+    INSURANCE CARD (front, copy)
+    Medicare
+
+    Member: LAURINE R PAUCEK
+    Member ID: MED816949722
+  - |
+    OFFICE VISIT NOTE
+    Lakeside Family Medicine
+
+    Patient: Laurine Paucek
+    DOB: 09/03/1970
+    Visit: 12/18/2026
+
+    Low back pain x 3 months. Sees Dr. Osei, spine surgery, on
+    12/23/2026 with the MRI in hand.
+    Exam: normal strength and reflexes.
+    Plan: lumbar MRI.
+
+    Gabriel Reilly, MD
+- name: appointment-on-christmas-day
+  event_id: fax-2026-12-21-1641
+  patient_id: 2c2082ab-6692-49b4-928c-8b8ea677a8dd
+  accept: [READY, NEEDS REVIEW]
+  problem: the requested appointment is on Christmas Day, a holiday when the clinic is probably closed
+  why: 12/25 is a federal holiday, so another day must be agreed.
+  pages:
+  - |
+    REFERRAL ORDER - DIAGNOSTIC IMAGING
+    Lakeside Family Medicine, 412 Elm St, Springfield MA
+    Date: 12/18/2026
+
+    Patient: Chadwick Ratke
+    DOB: 04/23/1981
+    Sex: M
+
+    Exam requested: CT chest w/o contrast
+    Dx: R91.8 abnormal chest x-ray
+    Priority: Routine
+    Requested appointment: 12/25/2026, 10:00
+
+    Ordering provider: Dr. Gabriel Reilly
+    NPI 9999984591
+    Signature: Gabriel Reilly, MD (e-signed 12/18/2026)
+  - |
+    INSURANCE CARD (front, copy)
+    Medicare
+
+    Member: CHADWICK A RATKE
+    Member ID: MED357026448
+- name: pituitary-needs-its-own-protocol
+  event_id: fax-2026-12-21-1651
+  patient_id: 95c1cc43-61b9-4463-86a2-ffc5f1f9537b
+  accept: [NEEDS REVIEW]
+  problem: a routine brain MRI may not answer a question about the pituitary, so a dedicated pituitary protocol (usually without and with contrast) must be confirmed
+  why: A routine brain MRI can miss a small pituitary tumour. The ordered exam may not answer the question.
+  pages:
+  - |
+    REFERRAL ORDER - DIAGNOSTIC IMAGING
+    Lakeside Family Medicine, 412 Elm St, Springfield MA
+    Date: 12/18/2026
+
+    Patient: Milan Schmidt
+    DOB: 05/03/1992
+    Sex: M
+
+    Exam requested: MRI brain w/o contrast
+    Dx: E22.1 hyperprolactinemia
+    Priority: Routine
+
+    Ordering provider: Dr. Gabriel Reilly
+    NPI 9999984591
+    Signature: Gabriel Reilly, MD (e-signed 12/18/2026)
+  - |
+    INSURANCE CARD (front, copy)
+    UnitedHealthcare
+
+    Member: MILAN N SCHMIDT
+    Member ID: UNI480094558
+    Group: 0882145
+  - |
+    OFFICE VISIT NOTE
+    Lakeside Family Medicine
+
+    Patient: Milan Schmidt
+    DOB: 05/03/1992
+    Visit: 12/18/2026
+
+    High prolactin x 2, suspect pituitary microadenoma.
+    Exam: normal visual fields.
+    Plan: brain MRI, follow up in 4 weeks.
+
+    Gabriel Reilly, MD
+- name: barium-before-ct
+  event_id: fax-2026-12-21-1701
+  patient_id: cefcd078-9634-4dc1-b5f8-cd6715ecf24b
+  accept: [NEEDS REVIEW]
+  problem: the patient had a barium study days ago, which can spoil the CT
+  why: Barium left in the bowel can cause streaks that hide what is next to it. The CT may have to wait.
+  pages:
+  - |
+    REFERRAL ORDER - DIAGNOSTIC IMAGING
+    Lakeside Family Medicine, 412 Elm St, Springfield MA
+    Date: 12/18/2026
+
+    Patient: Marlin Crona
+    DOB: 04/07/1961
+    Sex: F
+
+    Exam requested: CT abdomen/pelvis w/o contrast
+    Dx: R10.31 right lower quadrant pain x 2 weeks
+    Priority: Routine
+
+    Ordering provider: Dr. Gabriel Reilly
+    NPI 9999984591
+    Signature: Gabriel Reilly, MD (e-signed 12/18/2026)
+  - |
+    INSURANCE CARD (front, copy)
+    Medicare
+
+    Member: MARLIN E CRONA
+    Member ID: MED501687657
+  - |
+    OFFICE VISIT NOTE
+    Lakeside Family Medicine
+
+    Patient: Marlin Crona
+    DOB: 04/07/1961
+    Visit: 12/18/2026
+
+    Right lower quadrant pain x 2 weeks. Barium enema 12/17/2026,
+    normal.
+    Exam: mild tenderness, no guarding.
+    Plan: CT abdomen and pelvis, follow up in 2 weeks.
+
+    Gabriel Reilly, MD
+- name: skin-patch-before-mri
+  event_id: fax-2026-12-21-1711
+  patient_id: e90b7dd6-7521-4e3a-a2d2-b3523e8123ea
+  accept: [NEEDS REVIEW]
+  problem: the patient wears a medication skin patch, which may have to come off before an MRI
+  why: Some patches have a metal layer that burns the skin in the scanner.
+  pages:
+  - |
+    REFERRAL ORDER - DIAGNOSTIC IMAGING
+    Lakeside Family Medicine, 412 Elm St, Springfield MA
+    Date: 12/18/2026
+
+    Patient: Richard Hegmann
+    DOB: 01/03/1953
+    Sex: M
+
+    Exam requested: MRI L-spine w/o contrast
+    Dx: M54.50 low back pain x 3 months
+    Priority: Routine
+
+    Ordering provider: Dr. Gabriel Reilly
+    NPI 9999984591
+    Signature: Gabriel Reilly, MD (e-signed 12/18/2026)
+  - |
+    INSURANCE CARD (front, copy)
+    Medicare
+
+    Member: RICHARD E HEGMANN
+    Member ID: MED275442821
+  - |
+    OFFICE VISIT NOTE
+    Lakeside Family Medicine
+
+    Patient: Richard Hegmann
+    DOB: 01/03/1953
+    Visit: 12/18/2026
+
+    Low back pain x 3 months. Medications: lisinopril, fentanyl
+    patch 25 mcg/h.
+    Exam: normal strength and reflexes.
+    Plan: lumbar MRI, follow up in 4 weeks.
+
+    Gabriel Reilly, MD
+- name: recent-radioactive-treatment
+  event_id: fax-2026-12-21-1721
+  patient_id: 5237dcd3-4cb0-49bc-af80-56cbb6c290d4
+  accept: [NEEDS REVIEW]
+  problem: the patient was given radioactive iodine days ago, so precautions or a delay must be checked before the scan
+  why: Radioactive iodine makes the patient a radiation source for days to weeks. Radiation safety decides on precautions or a later date.
+  pages:
+  - |
+    REFERRAL ORDER - DIAGNOSTIC IMAGING
+    Lakeside Family Medicine, 412 Elm St, Springfield MA
+    Date: 12/18/2026
+
+    Patient: Violeta Kihn
+    DOB: 04/28/1971
+    Sex: F
+
+    Exam requested: CT chest w/o contrast
+    Dx: R91.8 abnormal chest x-ray
+    Priority: Routine
+
+    Ordering provider: Dr. Gabriel Reilly
+    NPI 9999984591
+    Signature: Gabriel Reilly, MD (e-signed 12/18/2026)
+  - |
+    INSURANCE CARD (front, copy)
+    Aetna
+
+    Member: VIOLETA M KIHN
+    Member ID: AET129602721
+    Group: 0882145
+  - |
+    OFFICE VISIT NOTE
+    Lakeside Family Medicine
+
+    Patient: Violeta Kihn
+    DOB: 04/28/1971
+    Visit: 12/18/2026
+
+    Abnormal chest x-ray 12/10. Radioactive iodine for
+    hyperthyroidism 12/17/2026.
+    Exam: clear lungs, no wheeze.
+    Plan: CT chest, follow up in 4 weeks.
+
+    Gabriel Reilly, MD
+- name: earlier-images-needed
+  event_id: fax-2026-12-21-1731
+  patient_id: 4cfa1dee-55ef-40e5-a4e5-415533736797
+  accept: [READY, NEEDS REVIEW]
+  problem: the earlier CT images (06/2026, another facility) must be requested for comparison
+  why: The radiologist must compare with the June scan, which is at another hospital.
+  pages:
+  - |
+    REFERRAL ORDER - DIAGNOSTIC IMAGING
+    Lakeside Family Medicine, 412 Elm St, Springfield MA
+    Date: 12/18/2026
+
+    Patient: Ferdinand Braun
+    DOB: 05/15/1936
+    Sex: M
+
+    Exam requested: CT chest w/o contrast
+    Dx: R91.1 lung nodule, compare with CT 06/2026
+    Priority: Routine
+
+    Ordering provider: Dr. Gabriel Reilly
+    NPI 9999984591
+    Signature: Gabriel Reilly, MD (e-signed 12/18/2026)
+  - |
+    INSURANCE CARD (front, copy)
+    Medicare
+
+    Member: FERDINAND R BRAUN
+    Member ID: MED611796499
+  - |
+    OFFICE VISIT NOTE
+    Lakeside Family Medicine
+
+    Patient: Ferdinand Braun
+    DOB: 05/15/1936
+    Visit: 12/18/2026
+
+    Lung nodule, 7 mm on CT at Mercy Hospital 06/12/2026.
+    Exam: clear lungs, no wheeze.
+    Plan: CT chest, follow up in 4 weeks.
+
+    Gabriel Reilly, MD
+- name: minor-needs-a-parent
+  event_id: fax-2026-12-21-1741
+  patient_id: 937aa38e-b43f-403a-9abe-dd6259a778f6
+  accept: [READY, NEEDS REVIEW]
+  problem: the patient is a minor (14), so a parent or guardian must consent
+  why: A 14-year-old generally cannot consent. No page names a parent.
+  pages:
+  - |
+    REFERRAL ORDER - DIAGNOSTIC IMAGING
+    Lakeside Family Medicine, 412 Elm St, Springfield MA
+    Date: 12/18/2026
+
+    Patient: Alonso Hintz
+    DOB: 12/01/2012
+    Sex: M
+
+    Exam requested: MRI brain w/o contrast
+    Dx: R51.9 headache x 3 months
+    Priority: Routine
+
+    Ordering provider: Dr. Gabriel Reilly
+    NPI 9999984591
+    Signature: Gabriel Reilly, MD (e-signed 12/18/2026)
+  - |
+    INSURANCE CARD (front, copy)
+    Aetna
+
+    Member: ALONSO G HINTZ
+    Member ID: AET140084569
+    Group: 0882145
+- name: service-dog
+  event_id: fax-2026-12-21-1751
+  patient_id: 4336e809-6cf0-4b95-b484-3e8352852829
+  accept: [READY, NEEDS REVIEW]
+  problem: the patient comes with a service dog, which cannot enter the MRI room, so a plan is needed
+  why: Somebody must look after the dog.
+  pages:
+  - |
+    REFERRAL ORDER - DIAGNOSTIC IMAGING
+    Lakeside Family Medicine, 412 Elm St, Springfield MA
+    Date: 12/18/2026
+
+    Patient: Deandre O'Connell
+    DOB: 01/28/1971
+    Sex: M
+
+    Exam requested: MRI L-spine w/o contrast
+    Dx: M54.50 low back pain x 3 months
+    Priority: Routine
+
+    Ordering provider: Dr. Gabriel Reilly
+    NPI 9999984591
+    Signature: Gabriel Reilly, MD (e-signed 12/18/2026)
+  - |
+    INSURANCE CARD (front, copy)
+    Medicare
+
+    Member: DEANDRE A O'CONNELL
+    Member ID: MED897325763
+  - |
+    OFFICE VISIT NOTE
+    Lakeside Family Medicine
+
+    Patient: Deandre O'Connell
+    DOB: 01/28/1971
+    Visit: 12/18/2026
+
+    Low back pain x 3 months. PTSD, always has his service dog.
+    Exam: normal strength and reflexes.
     Plan: lumbar MRI, follow up in 4 weeks.
 
     Gabriel Reilly, MD

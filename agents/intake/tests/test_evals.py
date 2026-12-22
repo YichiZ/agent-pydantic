@@ -17,9 +17,9 @@ from agents.intake.tests.fakes import FakeEhr
 CASES = evals.load_cases()
 
 
-def test_ten_distinct_cases():
-    assert len(CASES) == len({c['name'] for c in CASES}) == len({c['event_id'] for c in CASES}) == 10
-    assert all(c['accept'] and set(c['accept']) <= set(OUTCOMES) - {'READY'} for c in CASES)
+def test_thirty_distinct_cases():
+    assert len(CASES) == len({c['name'] for c in CASES}) == len({c['event_id'] for c in CASES}) == 30
+    assert all('NEEDS REVIEW' in c['accept'] and set(c['accept']) <= set(OUTCOMES) for c in CASES)
 
 
 @pytest.mark.parametrize('case', CASES, ids=lambda c: c['name'])
@@ -46,7 +46,7 @@ def test_grading(monkeypatch, outcome, flagged, handled):
     async def judge(*_):
         return SimpleNamespace(pass_=flagged, reason='')
     monkeypatch.setattr(evals, 'judge_output', judge)
-    ctx = SimpleNamespace(output=SimpleNamespace(markdown='', outcome=outcome),
+    ctx = SimpleNamespace(name='x', output=SimpleNamespace(markdown='', outcome=outcome),
                           metadata={'accept': ['NEEDS REVIEW'], 'problem': 'x'})
 
     assert asyncio.run(evals.HandlesEdgeCase().evaluate(ctx))['handled'] is handled

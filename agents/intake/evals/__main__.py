@@ -29,8 +29,9 @@ from agents.intake.models import Event
 from agents.intake.pdf import load_event
 
 HERE = Path(__file__).parent
-CONCURRENCY = 12  # trials at once; they mostly wait on the model
+CONCURRENCY = 8  # trials at once; they mostly wait on the model
 OCR_PROCESSES = 6
+TRIAL_TIMEOUT = 300  # seconds; a stuck model call becomes an error instead of holding up the run
 JUDGE_MODEL = 'openai-codex:gpt-6.1-terra'  # the Codex subscription, like the agent
 
 RUBRIC = '''The summary is written for a clinic's intake coordinator. The referral has this problem: {problem}.
@@ -73,6 +74,7 @@ class HandlesEdgeCase(Evaluator[Event, Result, dict]):
     async def evaluate(self, ctx: EvaluatorContext[Event, Result, dict]) -> dict[str, bool | EvaluationReason]:
         grade = await judge_output(ctx.output.markdown, RUBRIC.format(problem=ctx.metadata['problem']), JUDGE_MODEL)
         outcome_ok = ctx.output.outcome in ctx.metadata['accept']
+        print(f'{ctx.name}  {ctx.output.outcome}  handled={outcome_ok and grade.pass_}', file=sys.stderr, flush=True)
         return {'outcome': outcome_ok, 'flagged': EvaluationReason(grade.pass_, grade.reason), 'handled': outcome_ok and grade.pass_}
 
 
@@ -87,7 +89,8 @@ async def evaluate(cases: list[dict], trials: int, deps: Deps):
     async def intake(event: Event) -> Result:
         return await asyncio.to_thread(run_trial, event, deps)
 
-    return await dataset.evaluate(intake, name='intake edge cases', max_concurrency=CONCURRENCY, repeat=trials)
+    return await dataset.evaluate(intake, name='intake edge cases', max_concurrency=CONCURRENCY, repeat=trials,
+                                  task_timeout=TRIAL_TIMEOUT, progress=False)
 
 
 def summarise(report) -> dict[str, list[dict]]:
