@@ -3,7 +3,7 @@ from pydantic_ai.models.function import FunctionModel
 
 from agents.intake.agent import Deps, outcome_of, prompt, run_event
 from agents.intake.medplum import MedplumError
-from agents.intake.models import Event
+from agents.intake.models import Event, Page
 from agents.intake.tests.fakes import FakeEhr, scripted_model
 
 EVENT = Event.model_validate({
@@ -27,6 +27,12 @@ def test_prompt_has_pages_and_received_at():
     assert 'Northside Imaging' in text
     assert '<page n="1">Patient: Maria Garcia  DOB: 04/07/1961</page>' in text
     assert '<page n="2">PT notes</page>' in text
+
+
+def test_prompt_leaves_out_word_boxes():
+    word = {'text': 'Maria', 'box': (0.1, 0.1, 0.2, 0.2), 'reading': 0}
+    boxed = EVENT.model_copy(update={'pages': [Page(**{**p.model_dump(), 'words': [word]}) for p in EVENT.pages]})
+    assert prompt(boxed) == prompt(EVENT)
 
 
 def test_tools_reach_ehr_and_rules():

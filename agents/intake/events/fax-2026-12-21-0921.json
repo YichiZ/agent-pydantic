@@ -6,15 +6,5 @@
     "fax": "+1-555-0142",
     "email": null
   },
-  "recipient": "Northside Imaging",
-  "pages": [
-    {
-      "page": 1,
-      "text": "LAKESIDE FAMILY MEDICINE\n412 Elm St, Springfield MA  Fax (555) 014-2200\n\nREFERRAL ORDER — DIAGNOSTIC IMAGING\nDate: 12/18/2026\nPatient: Ferdinand Braun   DOB: 05/15/1936   Sex: M\nExam requested: MRI lumbar spine without contrast\nDx: M48.061 spinal stenosis, lumbar region; neurogenic claudication\nPriority: Routine\nOrdering provider: Dr. Brittanie Krajcik   NPI 9999982199\nSignature: Brittanie Krajcik, MD (e-signed)"
-    },
-    {
-      "page": 2,
-      "text": "INSURANCE CARD (front, copy)\nMedicare\nMember: FERDINAND R BRAUN\nMember ID: MED611796499\nGroup: Part B\n"
-    }
-  ]
+  "recipient": "Northside Imaging"
 }

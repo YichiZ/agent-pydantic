@@ -6,19 +6,5 @@
     "fax": null,
     "email": "referrals@harbor-ortho.example"
   },
-  "recipient": "Northside Imaging",
-  "pages": [
-    {
-      "page": 1,
-      "text": "Harbor Orthopedic Associates\n90 Wharf Rd, Salem MA\n\nDecember 18, 2026\n\nTo: Northside Imaging, Scheduling\nRe: Imaging referral for Jesusa Bartell (DOB 07/23/1991)\n\nDear colleagues,\n\nPlease schedule Ms. Bartell for an MRI of the right knee without contrast. Diagnosis: M23.91 internal derangement of the right knee, pain and locking for 4 months.\nUrgency: routine.\nInsurance: UnitedHealthcare, member ID UNI670388108. A copy of the card is attached.\n\nOrdering physician: Ronald Emard, MD (NPI 9999990390)\n\nThank you,\nRonald Emard, MD"
-    },
-    {
-      "page": 2,
-      "text": "INSURANCE CARD (front, copy)\nUnitedHealthcare\nMember: JESUSA G BARTELL\nMember ID: UNI670388108\nGroup: 7731020\n"
-    },
-    {
-      "page": 3,
-      "text": "PHYSICAL THERAPY PROGRESS NOTE\nPatient: Jesusa Bartell\nRiverbend Physical Therapy\nTreatment: PT 2x/week since 10/26/2026, 8 weeks; home exercise program for the right knee.\nStatus 12/14/2026: pain 6/10, unchanged; conservative therapy has not resolved symptoms. Recommend imaging.\nTherapist: Dana Ruiz, DPT"
-    }
-  ]
+  "recipient": "Northside Imaging"
 }

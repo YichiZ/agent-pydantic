@@ -1,7 +1,7 @@
 import httpx
 import pytest
 
-from agents.intake.medplum import Medplum, MedplumError
+from agents.intake.medplum import Medplum, MedplumError, dotenv_settings
 
 BASE = 'http://medplum.test/'
 
@@ -166,3 +166,16 @@ def test_from_env_names_missing_variable(monkeypatch):
         Medplum.from_env()
     monkeypatch.setenv('MEDPLUM_CLIENT_SECRET', 'secret')
     Medplum.from_env().close()
+
+
+def test_dotenv_settings_takes_only_what_intake_needs(tmp_path, monkeypatch):
+    env = tmp_path / '.env'
+    env.write_text('MEDPLUM_BASE_URL=http://ehr\nLOGFIRE_TOKEN=t\nDATABASE_URL=postgresql://db\n'
+                   'OPENAI_API_KEY=paid\nMEDPLUM_CLIENT_ID=from-file\n')
+    monkeypatch.setattr('agents.intake.medplum.find_dotenv', lambda: str(env))
+    for name in ('MEDPLUM_BASE_URL', 'LOGFIRE_TOKEN', 'DATABASE_URL'):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv('MEDPLUM_CLIENT_ID', 'already-set')
+
+    assert dotenv_settings() == {
+        'MEDPLUM_BASE_URL': 'http://ehr', 'LOGFIRE_TOKEN': 't', 'DATABASE_URL': 'postgresql://db'}

@@ -6,15 +6,5 @@
     "fax": "+1-555-0142",
     "email": null
   },
-  "recipient": "Northside Imaging",
-  "pages": [
-    {
-      "page": 1,
-      "text": "LAKESIDE FAMILY MEDICINE\n412 Elm St, Springfield MA  Fax (555) 014-2200\n\nREFERRAL ORDER — DIAGNOSTIC IMAGING\nDate: 12/18/2026\nPatient: Garland Runolfsdottir   DOB: 12/23/1945   Sex: M\nExam requested: CT chest w/o contrast\nDx: R04.2 hemoptysis x 2 days; r/o mass\nPriority: STAT — please call the office with results today\nOrdering provider: Dr. Brittanie Krajcik   NPI 9999982199\nSignature: Brittanie Krajcik, MD (e-signed)"
-    },
-    {
-      "page": 2,
-      "text": "INSURANCE CARD (front, copy)\nMedicare\nMember: GARLAND A RUNOLFSDOTTIR\nMember ID: MED907465431\nGroup: Part B\n"
-    }
-  ]
+  "recipient": "Northside Imaging"
 }

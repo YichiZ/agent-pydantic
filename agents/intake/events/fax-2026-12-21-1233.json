@@ -6,15 +6,5 @@
     "fax": "+1-555-0142",
     "email": null
   },
-  "recipient": "Northside Imaging",
-  "pages": [
-    {
-      "page": 1,
-      "text": "LAKESIDE FAMILY MEDICINE\n412 Elm St, Springfield MA  Fax (555) 014-2200\n\nREFERRAL ORDER — DIAGNOSTIC IMAGING\nDate: 12/18/2026\nPatient: Shaun Reynolds   DOB: 12/10/2016   Sex: M\nExam requested: CT chest w/o contrast\nDx: R91.1 solitary pulmonary nodule, follow-up\nPriority: Routine\nOrdering provider: Dr. Gabriel Reilly   NPI 9999984591\nSignature: Gabriel Reilly, MD (e-signed)"
-    },
-    {
-      "page": 2,
-      "text": "INSURANCE CARD (front, copy)\nUnitedHealthcare\nMember: ROBERT REYNOLDS (subscriber)\nMember ID: UNI859597206\nGroup: 7731020\nSubscriber DOB: 09/30/1981"
-    }
-  ]
+  "recipient": "Northside Imaging"
 }

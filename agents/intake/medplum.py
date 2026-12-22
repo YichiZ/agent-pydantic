@@ -11,10 +11,12 @@ COVERAGE_PAGE_SIZE = 100  # every coverage period a Synthea patient has fits in 
 
 
 def dotenv_settings() -> dict[str, str]:
-    """The MEDPLUM_* values and LOGFIRE_TOKEN from the repo's .env (found by walking up from here, so a worktree finds
-    the main checkout's), minus any already set. Only these: the rest of .env holds paid API keys and other services."""
+    """The MEDPLUM_* values, LOGFIRE_TOKEN and DATABASE_URL (the viewer's jobs table) from the repo's .env (found by
+    walking up from here, so a worktree finds the main checkout's), minus any already set. Only these: the rest of
+    .env holds paid API keys and other services."""
     return {k: v for k, v in dotenv_values(find_dotenv()).items()
-            if (k.startswith('MEDPLUM_') or k == 'LOGFIRE_TOKEN') and v and k not in os.environ}
+            if (k.startswith('MEDPLUM_') or k in ('LOGFIRE_TOKEN', 'DATABASE_URL')) and v and k not in os.environ}
+
 
 class MedplumError(Exception):
     """A non-2xx response from Medplum."""
