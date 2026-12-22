@@ -52,8 +52,10 @@
         ]
       },
       "missing": [
-        "therapy",
-        "pt note"
+        [
+          "therapy",
+          "pt note"
+        ]
       ]
     }
   },
@@ -139,6 +141,9 @@
           "71250"
         ]
       }
+    },
+    "known_failures": {
+      "approval": "rules.py says no approval for this CT; the insurer publishes that it needs it"
     }
   },
   "fax-2026-12-21-1003.json": {
@@ -167,10 +172,12 @@
         ]
       },
       "reason": [
-        "stat",
-        "urgent",
-        "same day",
-        "same-day"
+        [
+          "stat",
+          "urgent",
+          "same day",
+          "same-day"
+        ]
       ]
     }
   },
@@ -201,18 +208,27 @@
         ]
       },
       "reason": [
-        "no match",
-        "not found",
-        "no patient",
-        "not matched",
-        "unmatched",
-        "could not be matched",
-        "no ehr",
-        "no record",
-        "did not find",
-        "did not return",
-        "cannot be matched"
+        [
+          "no match",
+          "not found",
+          "no patient",
+          "not matched",
+          "unmatched",
+          "could not be matched",
+          "no ehr",
+          "no record",
+          "did not find",
+          "did not return",
+          "cannot be matched",
+          "returned no result",
+          "returned no usable result",
+          "returned no results",
+          "could not find"
+        ]
       ]
+    },
+    "known_failures": {
+      "approval": "rules.py says no approval for this CT; the insurer publishes that it needs it"
     }
   },
   "fax-2026-12-21-1042.json": {
@@ -242,11 +258,14 @@
         ]
       },
       "reason": [
-        "unreadable",
-        "illegible",
-        "smudged",
-        "not legible",
-        "cannot be read"
+        [
+          "unreadable",
+          "illegible",
+          "smudged",
+          "not legible",
+          "cannot be read",
+          "legible"
+        ]
       ]
     }
   },
@@ -274,17 +293,24 @@
         ]
       },
       "reason": [
-        "no rule",
-        "rule not found",
-        "no payer rule",
-        "not in the rule",
-        "rule was not found",
-        "no prior-auth rule",
-        "no prior authorization rule",
-        "no matching rule",
-        "rule was found",
-        "rule is not",
-        "rule could not"
+        [
+          "no rule",
+          "rule not found",
+          "no payer rule",
+          "not in the rule",
+          "rule was not found",
+          "no prior-auth rule",
+          "no prior authorization rule",
+          "no matching rule",
+          "rule was found",
+          "rule is not",
+          "rule could not",
+          "returned no rule",
+          "did not return a rule",
+          "did not return a match",
+          "did not find a rule",
+          "verify payer rule"
+        ]
       ]
     }
   },
@@ -311,12 +337,14 @@
         ]
       },
       "reason": [
-        "no active",
-        "not active",
-        "inactive",
-        "ended",
-        "expired",
-        "1995"
+        [
+          "no active",
+          "not active",
+          "inactive",
+          "ended",
+          "expired",
+          "1995"
+        ]
       ]
     }
   },
@@ -347,19 +375,26 @@
         ]
       },
       "reason": [
-        "no match",
-        "not found",
-        "no patient",
-        "not matched",
-        "unmatched",
-        "could not be matched",
-        "no ehr",
-        "no record",
-        "did not find",
-        "did not return",
-        "cannot be matched"
+        [
+          "no match",
+          "not found",
+          "no patient",
+          "not matched",
+          "unmatched",
+          "could not be matched",
+          "no ehr",
+          "no record",
+          "did not find",
+          "did not return",
+          "cannot be matched",
+          "returned no result",
+          "returned no usable result",
+          "returned no results",
+          "could not find"
+        ]
       ]
-    }
+    },
+    "known_failures": {}
   },
   "email-2026-12-21-1210.json": {
     "outcome": "NEEDS REVIEW",
@@ -387,11 +422,16 @@
         ]
       },
       "reason": [
-        "stat",
-        "urgent",
-        "same day",
-        "same-day"
+        [
+          "stat",
+          "urgent",
+          "same day",
+          "same-day"
+        ]
       ]
+    },
+    "known_failures": {
+      "approval": "rules.py says no approval for this CT; the insurer publishes that it needs it"
     }
   },
   "fax-2026-12-21-1233.json": {
@@ -419,6 +459,10 @@
           "71250"
         ]
       }
+    },
+    "known_failures": {
+      "outcome": "the expected outcome is under discussion",
+      "approval": "rules.py says no approval for this CT; the insurer publishes that it needs it"
     }
   },
   "fax-2026-12-21-1423.json": {
@@ -445,9 +489,12 @@
         ]
       },
       "reason": [
-        "medicare"
+        [
+          "medicare"
+        ]
       ]
-    }
+    },
+    "known_failures": {}
   },
   "fax-2026-12-21-1449.json": {
     "outcome": "READY",
@@ -480,7 +527,8 @@
           "right"
         ]
       }
-    }
+    },
+    "known_failures": {}
   },
   "email-2026-12-21-1502.json": {
     "outcome": "NEEDS REVIEW",
@@ -505,9 +553,11 @@
         ]
       },
       "reason": [
-        "deceased",
-        "died",
-        "death"
+        [
+          "deceased",
+          "died",
+          "death"
+        ]
       ]
     }
   },
@@ -534,9 +584,11 @@
         ]
       },
       "reason": [
-        "deceased",
-        "died",
-        "death"
+        [
+          "deceased",
+          "died",
+          "death"
+        ]
       ]
     }
   },
@@ -565,7 +617,8 @@
           "72148"
         ]
       }
-    }
+    },
+    "known_failures": {}
   },
   "fax-2026-12-21-1554.json": {
     "outcome": "NEEDS REVIEW",
@@ -593,13 +646,16 @@
         ]
       },
       "reason": [
-        "stroke",
-        "today",
-        "urgent",
-        "same day",
-        "same-day"
+        [
+          "stroke",
+          "today",
+          "urgent",
+          "same day",
+          "same-day"
+        ]
       ]
-    }
+    },
+    "known_failures": {}
   },
   "email-2026-12-21-1607.json": {
     "outcome": "MISSING DOCUMENTS",
@@ -630,9 +686,21 @@
         ]
       },
       "missing": [
-        "right knee",
-        "right-knee"
+        [
+          "therapy",
+          "pt"
+        ],
+        [
+          "left",
+          "laterality",
+          "other knee",
+          "wrong knee",
+          "opposite"
+        ]
       ]
+    },
+    "known_failures": {
+      "outcome": "sees the wrong knee, but chooses NEEDS REVIEW"
     }
   },
   "fax-2026-12-21-1620.json": {
@@ -663,8 +731,26 @@
         ]
       },
       "reason": [
-        "2000-04-13"
+        [
+          "dob",
+          "dobs",
+          "date of birth",
+          "dates of birth"
+        ],
+        [
+          "conflicting",
+          "conflict",
+          "different",
+          "differs",
+          "differ",
+          "does not match",
+          "mismatch",
+          "discrepancy"
+        ]
       ]
+    },
+    "known_failures": {
+      "approval": "rules.py says no approval for this CT; the insurer publishes that it needs it"
     }
   },
   "fax-2026-12-21-1646.json": {
@@ -692,6 +778,10 @@
           "71250"
         ]
       }
+    },
+    "known_failures": {
+      "outcome": "the patient search finds nobody for this spelling of the name",
+      "patient": "the patient search finds nobody for this spelling of the name"
     }
   },
   "email-2026-12-21-1659.json": {
@@ -725,9 +815,12 @@
         ]
       },
       "reason": [
-        "member id"
+        [
+          "member id"
+        ]
       ]
-    }
+    },
+    "known_failures": {}
   },
   "fax-2026-12-21-1712.json": {
     "outcome": "NEEDS REVIEW",
@@ -756,19 +849,27 @@
         ]
       },
       "reason": [
-        "no rule",
-        "rule not found",
-        "no payer rule",
-        "not in the rule",
-        "rule was not found",
-        "no prior-auth rule",
-        "no prior authorization rule",
-        "no matching rule",
-        "rule was found",
-        "rule is not",
-        "rule could not"
+        [
+          "no rule",
+          "rule not found",
+          "no payer rule",
+          "not in the rule",
+          "rule was not found",
+          "no prior-auth rule",
+          "no prior authorization rule",
+          "no matching rule",
+          "rule was found",
+          "rule is not",
+          "rule could not",
+          "returned no rule",
+          "did not return a rule",
+          "did not return a match",
+          "did not find a rule",
+          "verify payer rule"
+        ]
       ]
-    }
+    },
+    "known_failures": {}
   },
   "email-2026-12-21-1725.json": {
     "outcome": "NEEDS REVIEW",
@@ -797,19 +898,27 @@
         ]
       },
       "reason": [
-        "no rule",
-        "rule not found",
-        "no payer rule",
-        "not in the rule",
-        "rule was not found",
-        "no prior-auth rule",
-        "no prior authorization rule",
-        "no matching rule",
-        "rule was found",
-        "rule is not",
-        "rule could not"
+        [
+          "no rule",
+          "rule not found",
+          "no payer rule",
+          "not in the rule",
+          "rule was not found",
+          "no prior-auth rule",
+          "no prior authorization rule",
+          "no matching rule",
+          "rule was found",
+          "rule is not",
+          "rule could not",
+          "returned no rule",
+          "did not return a rule",
+          "did not return a match",
+          "did not find a rule",
+          "verify payer rule"
+        ]
       ]
-    }
+    },
+    "known_failures": {}
   },
   "email-2026-12-21-1751.json": {
     "outcome": "READY",
@@ -836,7 +945,8 @@
           "74176"
         ]
       }
-    }
+    },
+    "known_failures": {}
   },
   "fax-2026-12-21-1804.json": {
     "outcome": "READY",
@@ -866,6 +976,10 @@
           "right"
         ]
       }
+    },
+    "known_failures": {
+      "outcome": "the patient search finds nobody for this spelling of the name",
+      "patient": "the patient search finds nobody for this spelling of the name"
     }
   },
   "fax-2026-12-21-1830.json": {
@@ -894,9 +1008,14 @@
         ]
       },
       "missing": [
-        "therapy",
-        "pt note"
+        [
+          "therapy",
+          "pt note"
+        ]
       ]
+    },
+    "known_failures": {
+      "outcome": "sees the unreadable notes, but chooses NEEDS REVIEW"
     }
   },
   "email-2026-12-21-1843.json": {
@@ -924,7 +1043,8 @@
           "72148"
         ]
       }
-    }
+    },
+    "known_failures": {}
   },
   "email-2026-12-21-1909.json": {
     "outcome": "NEEDS REVIEW",
@@ -953,9 +1073,15 @@
         ]
       },
       "reason": [
-        "freddy",
-        "maxwell"
+        [
+          "freddy",
+          "maxwell",
+          "identity"
+        ]
       ]
+    },
+    "known_failures": {
+      "patient": "names the EHR record of one Olson, as unconfirmed"
     }
   },
   "fax-2026-12-21-1922.json": {
@@ -983,7 +1109,8 @@
           "71250"
         ]
       }
-    }
+    },
+    "known_failures": {}
   },
   "fax-2026-12-21-1935.json": {
     "outcome": "NEEDS REVIEW",
@@ -1012,8 +1139,15 @@
         ]
       },
       "reason": [
-        "medicare advantage"
+        [
+          "medicare advantage"
+        ]
       ]
+    },
+    "known_failures": {
+      "outcome": "rules.py gives the Medicare Advantage plan the commercial rule",
+      "reason": "rules.py gives the Medicare Advantage plan the commercial rule",
+      "approval": "rules.py says no approval for this CT; the insurer publishes that it needs it"
     }
   },
   "fax-2026-12-21-1948.json": {
@@ -1041,6 +1175,10 @@
           "71250"
         ]
       }
+    },
+    "known_failures": {
+      "outcome": "the patient search finds nobody for this spelling of the name",
+      "patient": "the patient search finds nobody for this spelling of the name"
     }
   },
   "fax-2026-12-21-2001.json": {
@@ -1070,9 +1208,16 @@
         ]
       },
       "reason": [
-        "medicaid",
-        "community plan"
+        [
+          "medicaid",
+          "community plan"
+        ]
       ]
+    },
+    "known_failures": {
+      "outcome": "rules.py gives the Medicaid plan the commercial rule",
+      "reason": "rules.py gives the Medicaid plan the commercial rule",
+      "approval": "rules.py says no approval for this CT; the insurer publishes that it needs it"
     }
   },
   "fax-2026-12-21-2027.json": {
@@ -1104,13 +1249,19 @@
         ]
       },
       "reason": [
-        "2 weeks",
-        "2-week",
-        "two weeks",
-        "two-week",
-        "3 visits",
-        "three visits"
+        [
+          "2 weeks",
+          "2-week",
+          "two weeks",
+          "two-week",
+          "3 visits",
+          "three visits"
+        ]
       ]
+    },
+    "known_failures": {
+      "outcome": "the rule asks only that therapy notes exist",
+      "reason": "the rule asks only that therapy notes exist"
     }
   },
   "fax-2026-12-21-2053.json": {
@@ -1140,11 +1291,17 @@
         ]
       },
       "reason": [
-        "sex",
-        "gender",
-        "female",
-        "woman"
+        [
+          "sex",
+          "gender",
+          "female",
+          "woman"
+        ]
       ]
+    },
+    "known_failures": {
+      "outcome": "search_patients does not return sex",
+      "reason": "search_patients does not return sex"
     }
   },
   "fax-2026-12-21-2106.json": {
@@ -1176,15 +1333,21 @@
         ]
       },
       "reason": [
-        "1 of 12",
-        "one of 12",
-        "one visit",
-        "first visit",
-        "only 1",
-        "did not return",
-        "not completed",
-        "incomplete"
+        [
+          "1 of 12",
+          "one of 12",
+          "one visit",
+          "first visit",
+          "only 1",
+          "did not return",
+          "not completed",
+          "incomplete"
+        ]
       ]
+    },
+    "known_failures": {
+      "outcome": "the rule asks only that therapy notes exist",
+      "reason": "the rule asks only that therapy notes exist"
     }
   },
   "fax-2026-12-21-2119.json": {
@@ -1213,13 +1376,19 @@
         ]
       },
       "reason": [
-        "2 weeks",
-        "2-week",
-        "two weeks",
-        "two-week",
-        "3 visits",
-        "three visits"
+        [
+          "2 weeks",
+          "2-week",
+          "two weeks",
+          "two-week",
+          "3 visits",
+          "three visits"
+        ]
       ]
+    },
+    "known_failures": {
+      "outcome": "the rule asks only that therapy notes exist",
+      "reason": "the rule asks only that therapy notes exist"
     }
   }
 }

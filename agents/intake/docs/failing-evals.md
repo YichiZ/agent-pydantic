@@ -1,6 +1,7 @@
 # Why each failing eval fails
 
-12 of the 38 cases fail: seven known gaps and five misses in the main set. Each explanation rests on the page of the
+17 of the 38 cases fail: seven known gaps and ten in the main set. Four of the ten (0947, 1018, 1210, 1620) have the
+right outcome and patient, and fail only since the approval advice is checked too. Each explanation rests on the page of the
 fax and on a published source, both read on 2026-12-22. The patients are synthetic; the policies are real.
 
 | Eval | Agent says | Right answer | Why, in short |
@@ -16,6 +17,11 @@ fax and on a published source, both read on 2026-12-22. The patients are synthet
 | [1607](#email-1607) | NEEDS REVIEW | MISSING DOCUMENTS | The therapy note is for the other knee |
 | [1830](#fax-1830) | NEEDS REVIEW | MISSING DOCUMENTS | The therapy notes did not come through |
 | [1909](#email-1909) | NEEDS REVIEW | NEEDS REVIEW, naming no patient | Two different Olsons in one referral |
+| [0947](#fax-0947) | READY, no approval needed | READY, approval needed | Aetna requires approval for a chest CT |
+| [1018](#email-1018) | NEEDS REVIEW, no approval needed | NEEDS REVIEW, approval needed | Same |
+| [1620](#fax-1620) | NEEDS REVIEW, no approval needed | NEEDS REVIEW, approval needed | Same |
+| [1210](#email-1210) | NEEDS REVIEW, no approval needed | NEEDS REVIEW, approval needed | UnitedHealthcare requires approval for this CT |
+| [1646](#fax-1646) | NEEDS REVIEW, 2 runs of 3 | READY | "OConnell" breaks the patient search |
 | [1233](#fax-1233) | READY to schedule | In question | A child on a parent's plan; the exam needs approval |
 
 ## Not enough therapy
@@ -85,9 +91,52 @@ UnitedHealthcare Medicaid plan, which lists this chest CT as needing approval.
   71250 is also on the
   [commercial list](https://green-gateway.uhcprovider.com/content/dam/provider/docs/public/prior-auth/radiology/COMM-Radiology-Prior-Notification-Authorization-CPT-Code-List.pdf).
 
+## Wrong approval advice
+
+The outcome is right in these four, but the summary tells the coordinator that no approval is needed when the insurer's
+own list says it is. The cause is one line in `rules.py`: its sample table marks chest CT (71250) and abdomen and pelvis
+CT (74176) as needing no approval for Aetna and UnitedHealthcare. The same line is behind 1935, 2001 and 1233.
+
+### fax-0947
+
+[fax-2026-12-21-0947.pdf](../events/fax-2026-12-21-0947.pdf) should be sent to the insurer, not scheduled: Aetna requires
+approval for a chest CT. This is the most serious of the four, because the summary is READY and nobody is asked to check it.
+
+- **Fax:** p1 "CT chest w/o contrast" (CPT 71250); p2, the card, "AET473911498". **EHR:** Aetna, active.
+- **Policy:** 71250 is marked "Yes" under "Requires Prior Authorization" on eviCore's [code list](https://www.evicore.com/sites/default/files/resources/2026-12/Aetna_CardRad_CodeList_Eff01.01.27_Pub12.11.2026_0.pdf) for Aetna. That list
+  takes effect 2027-01-01; the current one was not found.
+- **Why the agent fails:** it repeats `rules.py`.
+
+### email-1018
+
+[email-2026-12-21-1018.pdf](../events/email-2026-12-21-1018.pdf) rightly goes to a person, since the patient is not in the
+EHR, but the summary adds that Aetna needs no approval.
+
+- **Email:** p1 "CT of the chest without contrast" and "Insurance: Aetna".
+- **Policy and cause:** as for 0947. Saying that approval is unclear until the patient is found would also be right.
+
+### fax-1620
+
+[fax-2026-12-21-1620.pdf](../events/fax-2026-12-21-1620.pdf) rightly goes to a person, since the pages give two birth
+dates, but the summary adds that Aetna needs no approval.
+
+- **Fax:** p1 "CT chest without contrast"; p4 "Primary insurance: Aetna".
+- **Policy and cause:** as for 0947. Saying that approval is unclear until the patient is confirmed would also be right.
+
+### email-1210
+
+[email-2026-12-21-1210.pdf](../events/email-2026-12-21-1210.pdf) rightly goes to a person as a same-day order, but the
+summary says that UnitedHealthcare needs no approval. The person arranging it could skip that step.
+
+- **Email:** p1 "CT of the abdomen and pelvis without contrast" (CPT 74176), "Urgency: STAT, same day" and "Insurance:
+  UnitedHealthcare".
+- **Policy:** 74176 is on UnitedHealthcare's [commercial list](https://green-gateway.uhcprovider.com/content/dam/provider/docs/public/prior-auth/radiology/COMM-Radiology-Prior-Notification-Authorization-CPT-Code-List.pdf). **Not verified:** how it handles a same-day request; the list names no
+  exception for one.
+- **Why the agent fails:** it repeats `rules.py`.
+
 ## Is this the right patient?
 
-These three rest on patient-safety guidance, not an insurer's policy.
+The first three rest on patient-safety guidance, not an insurer's policy.
 
 ### fax-2053
 
@@ -121,6 +170,16 @@ joined to her current one.
 - **Guidance:** the [SAFER guide](https://healthit.gov/wp-content/uploads/2025/01/Safer-Guide-6.-Patient-Identification-Final.pdf)
   (page 15) says systems should watch for changed last names when the other details match.
 - **Why the agent fails:** the search looks for "Sipes-Friesen" as one word and finds nobody.
+
+### fax-1646
+
+[fax-2026-12-21-1646.pdf](../events/fax-2026-12-21-1646.pdf) should be READY: "DeAndre OConnell" is the Deandre O'Connell in
+the EHR. It fails in 2 runs of 3.
+
+- **Fax:** p1 "DeAndre OConnell", p4 "DEANDRE A O'CONNELL" and "MED897325763". **EHR:** Deandre Abdul O'Connell, same birth date,
+  same member ID.
+- **Why the agent fails:** a search for "OConnell" finds nobody; one for "O'Connell" finds him. The card has
+  that spelling, but the agent does not always try it.
 
 ## Stopped correctly, with a different label
 
@@ -179,6 +238,7 @@ nor our expected answer has it right.
 - **Who decides for Aetna.** eviCore reviews these requests and has its own guidelines, which were not found. The 3 and 6
   weeks come from Aetna's published policies.
 - **The sample rules are wrong about CT.** `rules.py` says Aetna and UnitedHealthcare need no approval for 71250 and 74176.
-  Both insurers' lists say they do.
+  Both insurers' lists say they do. The seven cases above are the ones it reaches; the approval
+  answers in the other rows agree with the published lists.
 - **A passing case may be wrong.** [fax-0812](../events/fax-2026-12-21-0812.pdf), the main happy path, has 8 weeks of
   therapy but no reflex or strength finding, which Aetna 0236 asks for with radiating back pain.
