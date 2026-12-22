@@ -255,7 +255,8 @@ def test_events_do_not_share_state():
 
 # --- Medicare and Medicaid plans of an insurer with criteria ---
 
-PLANS = ['Aetna Medicare Advantage', 'Aetna Better Health (Medicaid)']
+PLANS = ['Aetna Medicare Advantage', 'Aetna Better Health (Medicaid)', 'Aetna Better Health of Ohio', 'Aetna D-SNP',
+         'Aetna DSNP', 'Aetna MCR Adv']
 
 
 @pytest.mark.parametrize('plan', PLANS)
@@ -264,6 +265,20 @@ def test_plan_named_only_in_the_argument(plan):
     result, returns, _, _ = run(calls, READY)
     assert [r['status'] for r in returns[-2:]] == ['unknown', 'unknown']
     assert isinstance(result, UnexpectedModelBehavior)
+
+
+@pytest.mark.parametrize('calls', [
+    [LOOKUPS[0], ('payer_rule', {'payer': PLANS[0], 'procedure': '72148'}), MET],
+    [*LOOKUPS, MET, ('payer_rule', {'payer': PLANS[0], 'procedure': '72148'})],
+    [*LOOKUPS, MET, check(yes('Ankle reflex reduced'), payer=PLANS[0])]])
+def test_plan_named_to_any_tool_is_remembered(calls):
+    assert_refused(calls, says=PLANS[0])
+
+
+def test_other_insurers_plans_do_not_matter():
+    calls = [*LOOKUPS, ('payer_rule', {'payer': 'Medicare Part B', 'procedure': '72148'}),
+             ('payer_rule', {'payer': 'UnitedHealthcare Medicaid', 'procedure': '72148'}), MET]
+    assert run(calls, READY)[0].outcome == 'READY'
 
 
 @pytest.mark.parametrize('plan', PLANS)
@@ -322,7 +337,8 @@ def test_ready_needs_a_found_rule():
 
 def test_every_exam_needs_its_own_verdict():
     knee = ('payer_rule', {'payer': 'Aetna', 'procedure': '73721'})
-    assert_refused([*LOOKUPS, knee, MET], says='73721')
+    for rules in ([LOOKUPS[1], knee], [knee, LOOKUPS[1]]):
+        assert_refused([LOOKUPS[0], *rules, MET], says='73721')
 
 
 def test_all_coverages_and_lookups_count():
@@ -335,14 +351,27 @@ def test_only_the_named_patients_coverage_counts():
     calls = [*LOOKUPS, ('get_coverage', {'patient_id': 'p2'}), MET]
     assert_refused(calls, says='coverage', ehr={'p1': [], 'p2': [COVERAGE]})
     for unknown in (READY.replace('Patient/p1', 'Patient/p9'), READY.replace('Patient/p1', 'Maria')):
-        assert_refused([*LOOKUPS, MET], unknown, says='Patient/<id>')
+        assert_refused([*LOOKUPS, MET], unknown, says='Patient/123')
+
+
+@pytest.mark.parametrize('ehr', [{'p1': [COVERAGE], 'p2': []}, {'p1': [], 'p2': [COVERAGE]}])
+def test_ready_names_exactly_one_patient(ehr):
+    calls = [*LOOKUPS, ('get_coverage', {'patient_id': 'p2'}), MET]
+    both = READY.replace('Matched', 'Not Patient/p2. Matched')
+    assert_refused(calls, both, says='exactly one patient', ehr=ehr)
+    assert_refused(calls, READY + '\n\nNot Patient/p2.', says='exactly one patient', ehr=ehr)
+
+
+def test_the_same_patient_may_be_named_twice():
+    assert run([*LOOKUPS, MET], READY + '\n\nSee Patient/p1.')[0].outcome == 'READY'
 
 
 def test_another_insurers_rule_does_not_bypass_criteria():
     united = ('payer_rule', {'payer': 'UnitedHealthcare', 'procedure': '72148'})
-    ehr = {'p1': [COVERAGE, ended(None, 'UnitedHealthcare')]}
-    assert_refused([LOOKUPS[0], united], says='check_criteria', ehr=ehr)
-    assert run([LOOKUPS[0], united, MET], READY, ehr=ehr)[0].outcome == 'READY'
+    coverages = [COVERAGE, ended(None, 'UnitedHealthcare')]
+    for order in (coverages, coverages[::-1]):
+        assert_refused([LOOKUPS[0], united], says='check_criteria', ehr={'p1': order})
+        assert run([LOOKUPS[0], united, MET], READY, ehr={'p1': order})[0].outcome == 'READY'
 
 
 def test_refusal_lists_every_gap():

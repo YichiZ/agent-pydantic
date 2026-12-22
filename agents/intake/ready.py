@@ -12,6 +12,8 @@ from agents.intake.models import OUTCOMES, TITLE_ENDING, Event
 
 Exam = tuple[str | None, str | None]  # payer key, CPT code
 PATIENT_ID = re.compile(r'\bPatient/([\w-]+)')
+# Names of Medicare and Medicaid plans that don't say so. Only for insurers' names: in a page they could mean anything.
+PLAN_NAME = re.compile(r'\bbetter\W*health\b|\bD\W?SNP\b|\bMCR\b', re.IGNORECASE)
 
 
 class Ehr(Protocol):
@@ -27,6 +29,7 @@ class Deps:
     event: Event | None = None
     coverage: dict[str, list[dict]] = field(default_factory=dict)  # by patient id
     rules: list[dict] = field(default_factory=list)
+    plans: dict[str | None, str] = field(default_factory=dict)  # payer key -> Medicare or Medicaid name given to a tool
     verdicts: dict[Exam, Verdict] = field(default_factory=dict)  # the first one stands
     corrected: dict[Exam, int] = field(default_factory=dict)  # the step in which bad quotes were sent back
 
@@ -48,7 +51,13 @@ def _active_payers(coverage: list[dict], event: Event) -> list[str]:
 
 def _other_plan(payer: str) -> bool:
     """Whether the name is of a Medicare or Medicaid plan, which the commercial criteria are not for."""
-    return bool(OTHER_PLAN.search(re.sub(r'[\W_]+', '', payer).lower()))
+    return bool(OTHER_PLAN.search(re.sub(r'[\W_]+', '', payer).lower()) or PLAN_NAME.search(payer))
+
+
+def remember_plan(deps: Deps, payer: str) -> None:
+    """Keep a Medicare or Medicaid name given to a tool, so that naming only the insurer later doesn't hide it."""
+    if _other_plan(payer):
+        deps.plans.setdefault(rules.payer_key(payer), payer)
 
 
 def _ehr_says_other_plan(deps: Deps, key: str) -> bool:
@@ -77,19 +86,18 @@ def check_criteria(ctx: RunContext[Deps], payer: str, cpt: str, facts: Facts) ->
     - warning_signs: only those the pages report as possible or present; otherwise an empty list."""
     deps, key, code = ctx.deps, rules.payer_key(payer), rules.cpt_code(cpt)
     exam = key, code
+    remember_plan(deps, payer)
     if not has_criteria(key, code):
         return {**check(key, code, facts, deps.event).model_dump(), 'looked_for': f'payer {payer}, exam {cpt}'}
-    if _ehr_says_other_plan(deps, key):
+    if key in deps.plans or _ehr_says_other_plan(deps, key):
         return check(None, code, facts, deps.event).model_dump()
     if exam in deps.verdicts:
         return deps.verdicts[exam].model_dump()
-    # Tool calls can run in parallel threads: setdefault keeps the first verdict.
-    if _other_plan(payer):
-        return deps.verdicts.setdefault(exam, check(None, code, facts, deps.event)).model_dump()
     problems = unsupported(facts, deps.event.pages)
     if problems and deps.corrected.setdefault(exam, ctx.run_step) == ctx.run_step:  # a later step is the correction
         return {'error': 'No verdict yet. Correct these quotes from the pages, or answer "unclear" if the pages do not '
                          f'say, then call check_criteria once more: {"; ".join(problems)}'}
+    # Tool calls can run in parallel threads: setdefault keeps the first verdict.
     return deps.verdicts.setdefault(exam, check(key, code, facts, deps.event)).model_dump()
 
 
@@ -108,17 +116,18 @@ def refuse_unsupported_ready(ctx: RunContext[Deps], markdown: str) -> str:
 
 def _gaps(deps: Deps, markdown: str) -> list[str]:
     """Everything READY still needs: active coverage, a rule for it, and the criteria met for every such insurer."""
-    named = PATIENT_ID.search(markdown)
-    coverage = deps.coverage.get(named[1]) if named else None
+    named = set(PATIENT_ID.findall(markdown))
+    patient = named.pop() if len(named) == 1 else None
+    coverage = deps.coverage.get(patient)
     active = _active_payers(coverage or [], deps.event)
     # Without active coverage, still say what the looked-up rules need.
     insurers = dict.fromkeys(map(rules.payer_key, active) if active else (rule['payer'] for rule in deps.rules))
     gaps = []
     if coverage is None:
-        gaps.append('The summary names no patient whose coverage was looked up. Call get_coverage for the matched '
-                    'patient and name them as Patient/<id>.')
+        gaps.append('The summary must name exactly one patient, whose coverage was looked up. Call get_coverage for '
+                    'the matched patient, name them by their id, such as Patient/123, and name no other Patient id.')
     elif not active:
-        gaps.append(f'get_coverage found no coverage of Patient/{named[1]} that is active on the received date.')
+        gaps.append(f'get_coverage found no coverage of Patient/{patient} that is active on the received date.')
     if not any(rule['rule_found'] and rule['payer'] in insurers for rule in deps.rules):
         gaps.append(f'No rule was found for an insurer with active coverage ({", ".join(active) or "none known yet"}). '
                     'Call payer_rule for it and the exam, then check_criteria if the rule says criteria: true.')
@@ -129,14 +138,16 @@ def _gaps(deps: Deps, markdown: str) -> list[str]:
 
 def _criteria_gap(deps: Deps, active: list[str], exam: Exam) -> str | None:
     key, cpt = exam
-    plan = next((name for name in active if rules.payer_key(name) == key and _other_plan(name)), None)
+    in_ehr = (name for name in active if rules.payer_key(name) == key and _other_plan(name))
+    plan = deps.plans.get(key) or next(in_ehr, None)
     if plan:
-        return f'The EHR says "{plan}". There are no criteria for a Medicare or Medicaid plan; a person must check it.'
+        return (f'The insurer was named "{plan}". There are no criteria for a Medicare or Medicaid plan; a person must '
+                'check it.')
     verdict = deps.verdicts.get(exam)
     if verdict is None:
         return f'There is no verdict for {key}, CPT {cpt}. Call check_criteria with the facts in the pages.'
     if verdict.status == 'met':
         return None
-    return (f'check_criteria says "{verdict.status}" for {key}, CPT {cpt}, with outcome {verdict.outcome}. Put these in '
-            f'Next action. Reasons: {" ".join(verdict.reasons)} '
+    return (f'check_criteria says "{verdict.status}" for {key}, CPT {cpt}, with outcome {verdict.outcome}. Put these '
+            f'in Next action. Reasons: {" ".join(verdict.reasons)} '
             f'Questions for the ordering provider: {" ".join(verdict.questions) or "none"}')

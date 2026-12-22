@@ -13,7 +13,7 @@ from pydantic_ai.models import Model
 from agents.intake import rules
 from agents.intake.medplum import MedplumError
 from agents.intake.models import Event
-from agents.intake.ready import Deps, check_criteria, outcome_of, refuse_unsupported_ready
+from agents.intake.ready import Deps, check_criteria, outcome_of, refuse_unsupported_ready, remember_plan
 
 MODEL = os.environ.get('INTAKE_MODEL', 'openai-codex:gpt-6.1-terra')
 TOOLS = ('search_patients', 'get_coverage', 'payer_rule', 'check_criteria')
@@ -29,14 +29,13 @@ or end >= the received date).
 3. Look up the payer's rule for the procedure with payer_rule: whether prior auth is needed and which documents.
 4. If the rule says criteria: true, read the pages for the facts and call check_criteria once. Quote the page for \
 every answer, "no" as well as "yes"; use "unclear" when the pages do not say, and never guess. List only courses of \
-treatment that the pages give dates or a length for, and quote the whole sentence for each date or length. Give the \
-start and end dates whenever the pages have them: a length alone can only show that treatment was too short. Never \
-leave out a date to clear an error. Planned treatment is not treatment. Any note of such a course counts as the \
-conservative therapy notes. Use the outcome it returns unless something else is worse: an unknown patient, an urgent \
-order or inactive coverage is still NEEDS REVIEW. Put its reasons, and its questions addressed to the ordering \
-provider, in Next action. Under Prior authorization, give its policy link if it returns one, and if it says "met", \
-say that this means the insurer's published policy is met, not that approval is certain. If the rule needs documents \
-and criteria is false, write "criteria not checked" there.
+treatment that the pages give dates or a length for, and quote the whole sentence for each date or length. Planned \
+treatment is not treatment. Any note of such a course counts as the conservative therapy notes. Use the outcome it \
+returns unless something else is worse: an unknown patient, an urgent order or inactive coverage is still NEEDS \
+REVIEW. Put its reasons, and its questions addressed to the ordering provider, in Next action. Under Prior \
+authorization, give its policy link if it returns one, and if it says "met", say that this means the insurer's \
+published policy is met, not that approval is certain. If the rule needs documents and criteria is false, write \
+"criteria not checked" there.
 5. Check that every required document is in the pages.
 6. Write a Markdown summary for the coordinator in this layout:
 
@@ -112,6 +111,7 @@ def payer_rule(ctx: RunContext[Deps], payer: str, procedure: str) -> dict:
     call again with the code."""
     rule = rules.payer_rule(payer, procedure)
     ctx.deps.rules.append(rule)
+    remember_plan(ctx.deps, payer)
     return rule
 
 

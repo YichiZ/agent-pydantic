@@ -125,7 +125,8 @@ Before a summary is accepted, code checks it against this run's tool calls:
 
 1. The title must end in one of the three outcomes. "READY to schedule" or a bold READY is sent back, not ignored.
 2. For READY, `payer_rule` found a rule for an insurer the patient has active coverage with, according to the EHR.
-3. For READY, if any rule looked up in the run has criteria, `check_criteria` returned "met".
+3. For READY, every insurer with active coverage for the patient, and with criteria for the exam, needs "met" from
+   `check_criteria`.
 
 If a check fails, the model gets the reason and writes the summary again, at most twice. If it still fails, the run ends
 with an error and nothing is shown as READY. This uses Pydantic AI's output validator; nothing new to install.
@@ -194,6 +195,7 @@ that is not on its page, a date that is not in its quote, a changed answer after
 - **Policies change.** The review date is shown, but nothing warns us when Aetna updates a page.
 - **Aetna Medicare Advantage** must not get these criteria. If the words "Medicare" or "Medicaid" appear anywhere in an
   Aetna fax, the verdict is unknown and the referral goes to review. Fixing the rule lookup itself is the next change.
+- **A Medicare or Medicaid plan whose name doesn't show it** is not recognised, in the EHR or in a tool call.
 - **UnitedHealthcare spine and knee MRIs stay as they are**, checked only for a note. The summary says "criteria not
   checked".
 
