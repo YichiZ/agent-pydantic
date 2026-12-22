@@ -6,15 +6,5 @@
     "fax": "+1-555-0142",
     "email": null
   },
-  "recipient": "Northside Imaging",
-  "pages": [
-    {
-      "page": 1,
-      "text": "LAKESIDE FAMILY MEDICINE\n412 Elm St, Springfield MA  Fax (555) 014-2200\n\nREFERRAL ORDER — DIAGNOSTIC IMAGING\nDate: 12/18/2026\nPatient: Jada Windler   DOB: 02/25/1963   Sex: F\nExam requested: CT chest w/o contrast\nDx: R91.1 solitary pulmonary nodule on chest x-ray, follow-up\nPriority: Routine\nOrdering provider: Dr. Gabriel Reilly   NPI 9999984591\nSignature: Gabriel Reilly, MD (e-signed)"
-    },
-    {
-      "page": 2,
-      "text": "INSURANCE CARD (front, copy)\nAetna\nMember: JADA WINDLER\nMember ID: AET473911498\nGroup: 0882145\n"
-    }
-  ]
+  "recipient": "Northside Imaging"
 }

@@ -1,16 +1,22 @@
 import json
 import warnings
+from contextlib import nullcontext
 from pathlib import Path
 
+import psycopg
+import pypdfium2
 import pytest
+import uvicorn
 from opentelemetry.instrumentation.httpx import HTTPXClientInstrumentor
 from pydantic_ai import Agent
+from pydantic_ai.messages import ModelResponse, TextPart
 from pydantic_ai.models.function import FunctionModel
 
+from agents.intake import jobs, pdf
 from agents.intake.__main__ import main
 from agents.intake.agent import Deps
 from agents.intake.medplum import ENV_VARS, MedplumError
-from agents.intake.models import load_event
+from agents.intake.models import Page
 from agents.intake.tests.fakes import FakeEhr, scripted_model
 
 PATIENT = {'id': 'p1', 'name': 'Maria Garcia', 'birthdate': '1961-04-07', 'deceased': False}
@@ -32,6 +38,13 @@ def quiet_logfire(monkeypatch, tmp_path):
     HTTPXClientInstrumentor().uninstrument()
 
 
+@pytest.fixture(autouse=True)
+def fake_ocr(monkeypatch):
+    """Every PDF reads as one page, without pdfium or Tesseract."""
+    monkeypatch.setattr(pypdfium2, 'PdfDocument', lambda path: nullcontext([path]))
+    monkeypatch.setattr(pdf, 'read_page', lambda _page, n: Page(page=n, text='Patient: Maria Garcia  DOB: 04/07/1961'))
+
+
 def write_event(folder, name: str, event_id: str) -> None:
     (folder / f'{name}.json').write_text(json.dumps({
         'event_id': event_id,
@@ -39,8 +52,8 @@ def write_event(folder, name: str, event_id: str) -> None:
         'received_at': '2026-12-21T08:12:00-05:00',
         'sender': {'fax': '+1-555-0142', 'email': None},
         'recipient': 'Northside Imaging',
-        'pages': [{'page': 1, 'text': 'Patient: Maria Garcia  DOB: 04/07/1961'}],
     }))
+    (folder / f'{name}.pdf').touch()
 
 
 def deps(**kwargs) -> Deps:
@@ -65,19 +78,30 @@ def test_run_folder_prints_and_saves(tmp_path, capsys):
     assert lines[-1].startswith('2 events  READY 2  $-  mean ')
 
 
-def test_run_pdf_keeps_the_json_summary(tmp_path, monkeypatch):
+@pytest.mark.parametrize('name', ['a.json', 'a.pdf'])
+def test_either_file_runs_the_event(tmp_path, name):
     write_event(tmp_path, 'a', 'fax-1')
-    (tmp_path / 'a.md').write_text('from the json run')
-    monkeypatch.setattr('agents.intake.__main__.pdf_to_event', lambda file: load_event(file.with_suffix('.json')))
 
-    assert main(['run', str(tmp_path / 'a.pdf')], deps=deps(), model=scripted_model([SEARCH], READY)) == 0
+    assert main(['run', str(tmp_path / name)], deps=deps(), model=scripted_model([SEARCH], READY)) == 0
 
-    assert (tmp_path / 'a.pdf.md').read_text() == READY
-    assert (tmp_path / 'a.md').read_text() == 'from the json run'
+    assert (tmp_path / 'a.md').read_text() == READY
+    assert not (tmp_path / 'a.pdf.md').exists()
+
+
+@pytest.mark.parametrize(('given', 'missing'), [('a.json', 'a.pdf'), ('a.pdf', 'a.json')])
+def test_missing_partner_file(tmp_path, capsys, given, missing):
+    write_event(tmp_path, 'a', 'fax-1')
+    (tmp_path / missing).unlink()
+
+    assert main(['run', str(tmp_path / given)], deps=deps(), model=scripted_model([], READY)) == 1
+
+    [error] = [line for line in capsys.readouterr().out.splitlines() if '  ERROR  ' in line]
+    assert missing in error
 
 
 def test_run_skips_invalid_event(tmp_path, capsys):
     (tmp_path / 'a.json').write_text('{"event_id": "fax-0"}')
+    (tmp_path / 'a.pdf').touch()
     write_event(tmp_path, 'b', 'fax-2')
 
     code = main(['run', str(tmp_path)], deps=deps(), model=scripted_model([], READY))
@@ -145,3 +169,192 @@ def test_run_reports_save_error(tmp_path, capsys, monkeypatch):
     assert not any(line.startswith('fax-1  READY') for line in lines)
     assert (tmp_path / 'b.md').read_text() == READY
     assert lines[-1].startswith('2 events  READY 1  ERROR 1')
+
+
+# --- jobs for the viewer ---
+
+class DeadConnection:
+    """A connection whose every query fails; `closed` says whether the server dropped it."""
+
+    def __init__(self, closed: bool):
+        self.closed = closed
+
+    def execute(self, *_args):
+        raise psycopg.OperationalError('server closed the connection')
+
+    def close(self):
+        pass
+
+
+def job_rows(conn) -> list[dict]:
+    return [jobs.get_job(conn, row['id']) for row in jobs.list_jobs(conn)]
+
+
+def test_fake_deps_never_open_the_database(tmp_path, monkeypatch):
+    write_event(tmp_path, 'a', 'fax-1')
+    monkeypatch.setenv('DATABASE_URL', 'postgresql://live.example/db')
+    monkeypatch.setattr(psycopg, 'connect', lambda *_a, **_k: pytest.fail('opened the database'))
+
+    assert main(['run', str(tmp_path)], deps=deps(), model=scripted_model([], READY)) == 0
+
+
+def test_run_records_jobs(tmp_path, database):
+    write_event(tmp_path, 'a', 'fax-1')
+    (tmp_path / 'b.json').write_text('{"event_id": "fax-0"}')  # not an event: no job
+    (tmp_path / 'b.pdf').touch()
+    seen = []
+
+    def model(_messages, _info):
+        seen.extend(job_rows(database))
+        return ModelResponse(parts=[TextPart(READY)])
+
+    assert main(['run', str(tmp_path)], deps=deps(), model=FunctionModel(model), connect=jobs.connect) == 1
+
+    assert [row['status'] for row in seen] == ['in_progress']
+    [job] = job_rows(database)
+    assert (job['event_id'], job['status'], job['decision'], job['output_md']) == ('fax-1', 'completed', 'ready', READY)
+    assert job['seconds'] >= 0
+
+
+@pytest.mark.parametrize('name', ['a.json', 'a.pdf'])
+def test_run_records_the_absolute_pdf_path(tmp_path, database, monkeypatch, name):
+    write_event(tmp_path, 'a', 'fax-1')
+    monkeypatch.chdir(tmp_path)
+
+    main(['run', name], deps=deps(), model=scripted_model([], READY), connect=jobs.connect)
+
+    assert job_rows(database)[0]['pdf_path'] == str((tmp_path / 'a.pdf').resolve())
+
+
+def test_run_records_a_failure(tmp_path, database):
+    write_event(tmp_path, 'a', 'fax-1')
+
+    def broken(_messages, _info):
+        raise RuntimeError('rate limited\nretry later')
+
+    assert main(['run', str(tmp_path)], deps=deps(), model=FunctionModel(broken), connect=jobs.connect) == 1
+
+    [job] = job_rows(database)
+    assert (job['status'], job['error']) == ('failed', 'RuntimeError: rate limited retry later')
+
+
+def test_ctrl_c_marks_the_job_cancelled(tmp_path, database):
+    write_event(tmp_path, 'a', 'fax-1')
+
+    def interrupted(_messages, _info):
+        raise KeyboardInterrupt
+
+    with pytest.raises(KeyboardInterrupt):
+        main(['run', str(tmp_path)], deps=deps(), model=FunctionModel(interrupted), connect=jobs.connect)
+
+    assert job_rows(database)[0]['status'] == 'cancelled'
+
+
+def test_summary_the_database_refuses_fails_the_job(tmp_path, database):
+    write_event(tmp_path, 'a', 'fax-1')
+
+    assert main(['run', str(tmp_path)], deps=deps(), model=scripted_model([], READY + '\0'),
+                connect=jobs.connect) == 0  # Postgres text can't hold a NUL
+
+    assert job_rows(database)[0]['status'] == 'failed'
+
+
+def test_summary_file_not_saved_keeps_the_job(tmp_path, database):
+    write_event(tmp_path, 'a', 'fax-1')
+    (tmp_path / 'a.md').mkdir()
+
+    assert main(['run', str(tmp_path)], deps=deps(), model=scripted_model([], READY), connect=jobs.connect) == 1
+
+    assert [job_rows(database)[0][k] for k in ('status', 'output_md', 'error')] == ['completed', READY, None]
+
+
+def test_recording_resumes_after_an_outage(tmp_path, database, capsys):
+    write_event(tmp_path, 'a', 'fax-1')
+    write_event(tmp_path, 'b', 'fax-2')
+    outcomes = iter([jobs.Unavailable('down'), None])
+
+    def connect():
+        if error := next(outcomes):
+            raise error
+        return jobs.connect()
+
+    assert main(['run', str(tmp_path)], deps=deps(), model=scripted_model([], READY), connect=connect) == 0
+
+    assert [row['event_id'] for row in job_rows(database)] == ['fax-2']
+    assert 'fax-1 not recorded' in capsys.readouterr().out
+
+
+def test_connection_dropped_during_the_agent_call(tmp_path, database, capsys):
+    write_event(tmp_path, 'a', 'fax-1')
+    opened = []
+
+    def connect():
+        opened.append(jobs.connect())
+        return opened[-1]
+
+    def slow(_messages, _info):
+        database.execute('SELECT pg_terminate_backend(%s)', [opened[0].info.backend_pid])
+        return ModelResponse(parts=[TextPart(READY)])
+
+    assert main(['run', str(tmp_path)], deps=deps(), model=FunctionModel(slow), connect=connect) == 0
+
+    assert [row['status'] for row in job_rows(database)] == ['completed']
+    assert len(opened) == 2
+    assert 'not recorded' not in capsys.readouterr().out
+
+
+def test_database_down_for_good_mid_run(tmp_path, capsys, monkeypatch):
+    write_event(tmp_path, 'a', 'fax-1')
+    write_event(tmp_path, 'b', 'fax-2')
+    monkeypatch.setattr(jobs, 'init_db', lambda conn: None)
+    monkeypatch.setattr(jobs, 'start_job', lambda *_args: 'job-1')
+    connections = iter([DeadConnection(closed=True)])
+
+    def connect():
+        try:
+            return next(connections)
+        except StopIteration:
+            raise jobs.Unavailable("can't reach the database") from None
+
+    assert main(['run', str(tmp_path)], deps=deps(), model=scripted_model([], READY), connect=connect) == 0
+
+    out = capsys.readouterr().out
+    assert (tmp_path / 'a.md').read_text() == (tmp_path / 'b.md').read_text() == READY
+    assert 'fax-1 not recorded' in out and 'fax-2 not recorded' in out
+
+
+def test_a_failed_write_does_not_stop_the_run(tmp_path, capsys, monkeypatch):
+    write_event(tmp_path, 'a', 'fax-1')
+    monkeypatch.setattr(jobs, 'init_db', lambda conn: None)
+
+    code = main(['run', str(tmp_path)], deps=deps(), model=scripted_model([], READY),
+                connect=lambda: DeadConnection(closed=False))
+
+    out = capsys.readouterr().out
+    assert code == 0
+    assert (tmp_path / 'a.md').read_text() == READY
+    assert out.count('not recorded') == 1 and 'OperationalError' in out
+
+
+def test_run_without_database_url(tmp_path, capsys, monkeypatch):
+    """The real path: main() builds the EHR and opens the database itself."""
+    write_event(tmp_path, 'a', 'fax-1')
+    monkeypatch.setattr('agents.intake.__main__.Medplum.from_env', lambda: nullcontext())
+
+    assert main(['run', str(tmp_path)], model=scripted_model([], READY)) == 0
+
+    out = capsys.readouterr().out
+    assert out.count('DATABASE_URL is not set') == 1
+    assert (tmp_path / 'a.md').read_text() == READY
+
+
+def test_serve_is_local_only_and_needs_no_medplum(monkeypatch):
+    for name in ENV_VARS:
+        monkeypatch.delenv(name, raising=False)
+    calls = []
+    monkeypatch.setattr(uvicorn, 'run', lambda app, **kwargs: calls.append((app, kwargs)))
+
+    assert main(['serve']) == 0
+    assert main(['serve', '--port', '9000']) == 0
+
+    assert calls == [('agents.intake.server:app', {'host': '127.0.0.1', 'port': port}) for port in (8010, 9000)]

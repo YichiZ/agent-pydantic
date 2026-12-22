@@ -3,7 +3,7 @@ import json
 import pytest
 from pydantic import ValidationError
 
-from agents.intake.models import Event, load_event
+from agents.intake.models import Event, load_metadata
 
 EXAMPLE = {
     'event_id': 'fax-2026-12-21-0812', 'source': 'fax', 'received_at': '2026-12-21T08:12:00-05:00',
@@ -36,7 +36,11 @@ def test_rejects_unknown_field():
         Event.model_validate({**EXAMPLE, 'priority': 'urgent'})
 
 
-def test_load_event_reads_file(tmp_path):
+def test_event_json_is_metadata_only(tmp_path):
     path = tmp_path / 'event.json'
-    path.write_text(json.dumps(EXAMPLE))
-    assert load_event(path) == Event.model_validate(EXAMPLE)
+    path.write_text(json.dumps({k: v for k, v in EXAMPLE.items() if k != 'pages'}))
+    assert load_metadata(path).event_id == 'fax-2026-12-21-0812'
+
+    path.write_text(json.dumps(EXAMPLE))  # typed text must not slip past OCR
+    with pytest.raises(ValidationError, match='pages'):
+        load_metadata(path)

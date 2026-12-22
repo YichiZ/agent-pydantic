@@ -195,46 +195,32 @@ its token, which model runs extraction.
 Each iteration starts by adding the failing cases to the events, shows the failure, then fixes it. Order is a
 proposal; the live run of iteration 1 may change it.
 
-1. **PDFs in.** `python -m agents.intake run referral.pdf` works next to `*.json`. A `pdf_to_event()` front step draws
-   each page (`pypdfium2`) and reads it with Tesseract, then builds the same event; the agent doesn't change.
-   - Always OCR, never the PDF's text layer: real faxes are images. The test PDFs carry a hidden text layer that
-     matches the event text word for word, so reading it would hide every OCR error.
+1. **PDFs in (done).** `python -m agents.intake run referral.pdf`. A front step draws each page (`pypdfium2`), reads it
+   with Tesseract and builds the event; the agent doesn't change.
+   - OCR is the only way page text gets in: the event JSON is refused if it has `pages`, and the test PDFs have no text
+     layer.
    - Read each page twice (200 dpi `--psm 4`, 300 dpi `--psm 6`) and give the agent both. One pass silently drops
      lines: mode 6 lost the `Priority:` row on several faxes, mode 4 lost "Aetna" in the card's dark banner.
    - Not covered: a line both readings drop, and pages scanned sideways.
-   - Each word's box, for the viewer's highlights, is added with the viewer.
-   - Metadata (source, sender, received time) comes from the matching event JSON for now; from the fax webhook or
-     email later.
-   - Test data: `events/<event_id>.pdf`, one fax-like PDF per event, with the same expected answers. Misreads already
-     seen: "Iola" as "lola", "R05.9" as "RO5.9", and a space inside a member ID.
+   - The event JSON next to the PDF gives sender and received time for now; the fax webhook or email will later.
    - PDFs stay on local disk; storing them in Medplum (`Binary` and `DocumentReference`) comes with write-back.
-2. **See it: read-only viewer.** Referral list, the page image with the cited quote highlighted, the summary. Clicking
-   a quote opens its page. Vite and React in `web/intake/` over read-only FastAPI endpoints, like `web/tutor/`. Runs
-   locally, no login. It reads a `jobs` table in Supabase, schema **`healthcare_intake`**, created by `init_db` the way
-   `agents/tutor/db.py` creates `tutor`; `run` writes one row per event. No Temporal yet.
+2. **See it: read-only viewer (done).** Referral list, the page image with the cited quote highlighted, the summary.
+   Clicking a quote opens its page; code checks that every quote is on the page it cites, and the page says when it
+   isn't. Vite and React in `web/intake/`, served by `python -m agents.intake serve`; local only, no login. `run`
+   writes one row per event to `healthcare_intake.jobs` in Supabase (`jobs.py`): the event with each OCR word's box,
+   `pdf_path`, `status`, `decision`, `output_md`, `error`, time and cost. No Temporal yet.
+3. **Temporal.** `submit` validates the event, inserts the `jobs` row (`pending`) and starts a workflow whose id is the
+   job id; the agent runs as an activity that loads the event by job id, so Temporal only sees ids. Fills `job_steps`,
+   which the viewer then shows as a timeline. `completed` is written together with `output_md`; the workflow's
+   try/except records `failed` (with the error) or `cancelled`. Statuses decided with the user, 2026-12-20. Adds
+   `current_step` to `jobs`, and:
 
    ```
-   healthcare_intake.jobs
-     id uuid PK                 -- also the Temporal workflow id
-     event_id text UNIQUE
-     event jsonb
-     status text                -- pending | in_progress | completed | failed | cancelled
-     current_step text
-     decision text              -- ready | needs_review | missing_docs
-     output_md text
-     error text
-     created_at, started_at, completed_at timestamptz
-
    healthcare_intake.job_steps
      job_id uuid FK, step text, output jsonb,
      started_at, finished_at, cost_usd
      PRIMARY KEY (job_id, step)
    ```
-
-3. **Temporal.** `submit` validates the event, inserts the `jobs` row (`pending`) and starts a workflow whose id is the
-   job id; the agent runs as an activity that loads the event by job id, so Temporal only sees ids. Fills `job_steps`,
-   which the viewer then shows as a timeline. `completed` is written together with `output_md`; the workflow's
-   try/except records `failed` (with the error) or `cancelled`. Statuses decided with the user, 2026-12-20.
 4. **Chat (read-only).** The second input. A Pydantic AI agent with read-only tools over the jobs (find jobs by
    patient or status, get a job's summary and steps, list held jobs) and Medplum (look up a patient and their
    coverage). Every claim cites a job, and a page and quote where one exists; code rejects an answer that cites

@@ -7,8 +7,8 @@ summary ends in one of `READY`, `NEEDS REVIEW` or `MISSING DOCUMENTS` with the n
 every value it used.
 
 ```
-event.pdf ─► OCR, page by page (pdf.py) ─► event
-event.json ─► intake agent (Pydantic AI) ─► Markdown summary (printed and saved next to the event)
+event.pdf  ─► OCR of each page's image (pdf.py) ─┐
+event.json ─► sender, received time ────────────┴─► intake agent (Pydantic AI) ─► Markdown summary ─► viewer
                  │ tools
                  ├─ search_patients(name, dob)    → Medplum FHIR: Patient?birthdate=…&name=…
                  ├─ get_coverage(patient_id)      → Medplum FHIR: Coverage?beneficiary=Patient/…
@@ -22,14 +22,14 @@ decision out of the model and into code.
 
 ## Main flow, step by step
 
-The happy path is [`events/fax-2026-12-21-0812.json`](events/fax-2026-12-21-0812.json): Willard Erdman, an Aetna
+The happy path is [`events/fax-2026-12-21-0812.pdf`](events/fax-2026-12-21-0812.pdf): Willard Erdman, an Aetna
 lumbar MRI with physical therapy notes attached, outcome `READY`. Steps 1 and 2 are plain Python. Steps 3 to 9 are one
 agent run: the model asks for a tool, Python runs it and hands back the result, and so on until the model returns the
 summary. Reading, extracting and deciding have no code of their own; they happen in the model.
 
 | # | Step | Who | What happens for 0812 |
 |---|---|---|---|
-| 1 | Event arrives | Code | A 3-page fax. p1 is the order (patient, DOB 03/05/1982, MRI L-spine w/o contrast, Dx M54.50, Priority: Routine, Dr. Gabriel Reilly). p2 is the Aetna card (member ID AET938368902). p3 is a PT note: 8 weeks of PT, no improvement. `models.load_event()` validates it: known fields only, a timezone on `received_at`, a `source` of `fax` or `email`, at least one page. |
+| 1 | Event arrives | Code | A 3-page fax. p1 is the order (patient, DOB 03/05/1982, MRI L-spine w/o contrast, Dx M54.50, Priority: Routine, Dr. Gabriel Reilly). p2 is the Aetna card (member ID AET938368902). p3 is a PT note: 8 weeks of PT, no improvement. `pdf.load_event()` reads each page's image with OCR, takes the sender and received time from the JSON of the same name, and validates it: known fields only, a timezone on `received_at`, a `source` of `fax` or `email`, at least one page. |
 | 2 | Prompt built | Code | `agent.prompt()` puts a header and each page in `<page n="N">` tags. The fixed instructions give the steps, the date rules, the summary layout and the three outcomes. |
 | 3 | Read and extract | Model | Pulls out name, DOB, exam, diagnosis, priority, payer, member ID and the PT evidence. The DOB is US format: 03/05/1982 is 5 March, so `1982-03-05`. |
 | 4 | Find the patient | Tool | `search_patients("Willard Erdman", "1982-03-05")` runs `Patient?name=Erdman&birthdate=1982-03-05` on Medplum and returns one patient, `021491e7-…`. The search matches on the last name and birth date only; the prompt doesn't ask the model to compare full names. |
@@ -88,22 +88,22 @@ in [docs/iteration-1-plan.md](docs/iteration-1-plan.md)). The offline tests do n
 ## Run
 
 ```bash
-uv run python -m agents.intake run path/to/event.json
-uv run python -m agents.intake run path/to/event.pdf # read with OCR
-uv run python -m agents.intake run path/to/events/   # every *.json, sorted
+uv run python -m agents.intake run path/to/event.pdf # or event.json: both files are needed, name either
+uv run python -m agents.intake run path/to/events/   # every event in the folder, sorted
 uv run pytest agents/intake                          # offline: fake EHR, scripted model
 uv run pytest -m e2e agents/intake -v                # live: events/ against Medplum
 ```
 
-For each event it prints the summary, saves it next to the event as `<event>.md` (`<event>.pdf.md` for a PDF), and
+For each event it prints the summary, saves it next to the event as `<event>.md`, and
 prints one line:
 
 ```
 fax-2026-12-21-0812  READY  14.2s  $0.0123  3 tool calls
 ```
 
-A PDF supplies only the pages. The sender and received time come from the event JSON of the same name, which must sit
-next to it. The page image is always read with OCR, twice (about 1.5 s per page), never the PDF's hidden text.
+Page text comes only from OCR of the page images (each page read twice, about 1.5 s per page). The event JSON holds
+the sender, recipient and received time, and is refused if it has `pages`. The PDFs in `events/` have no text layer,
+and a test keeps it that way.
 
 An invalid event, an EHR failure the agent cannot recover from or a model error prints `<file>  ERROR  <reason>`
 and the run moves on to the next event. The last line totals the run: events, count per outcome, total cost and
@@ -111,6 +111,24 @@ mean seconds. The exit code is 1 if any event errored.
 
 Cost is the model's list price for the tokens used (`$-` when the price is unknown). On the Codex subscription it is
 what the run would cost on the API, not what is billed.
+
+## Viewer
+
+A read-only page for checking a summary against the fax: the referral list, the page image, and the summary. Clicking
+a quote opens its page and highlights it; a quote that isn't on the page it cites says so.
+
+```bash
+(cd web/intake && npm ci && npm run build)   # once, and after changing web/intake
+uv run python -m agents.intake serve         # http://localhost:8010
+```
+
+`run` records each event in the Postgres table `healthcare_intake.jobs` (Supabase, through `DATABASE_URL`): one row per
+event, replaced when the event runs again. Without a database, `run` says so and still prints and saves the summary.
+The viewer has no login, so it is served only to this machine. It draws pages from the PDF on disk; if the file is
+gone or has changed since it was read, it shows the OCR text instead. A `run` killed outright (not Ctrl-C) leaves its
+event "In progress" until it is run again.
+
+For page development: `serve` in one terminal, `cd web/intake && npm run dev` in another.
 
 ## Environment
 
@@ -120,6 +138,7 @@ what the run would cost on the API, not what is billed.
 | `MEDPLUM_BASE_URL` | none | The Medplum server, from `.env`. |
 | `MEDPLUM_CLIENT_ID` | none | Client credentials, from `.env`. |
 | `MEDPLUM_CLIENT_SECRET` | none | Client credentials, from `.env`. |
+| `DATABASE_URL` | none | Supabase Postgres, from `.env`. Optional for `run`, needed by the viewer. |
 | `LOGFIRE_TOKEN` | none | Send traces to Pydantic Logfire. Read from the repo's `.env` like the Medplum values, so worktree runs are traced too. A `.logfire/` folder from `logfire auth` works as well. Without either, nothing is sent. |
 
 ## Observability
@@ -161,7 +180,17 @@ $0.133 at list price ($0.066 per 13 events). From Logfire, where each case is an
 The one miss is the same as on the old data: the subscriber-DOB case (`fax-2026-12-21-1233`, Shaun Reynolds, card
 names only the subscriber Robert Reynolds with another DOB) comes out READY in both runs.
 
+### OCR only (2026-12-21)
+
+The typed page text was removed from the event JSON and the hidden text layer from the PDFs (the drawn pages are
+pixel-identical). One run of the 13 events: normal 10/10, tricky 2/3 (the miss is `1233`, as before); the happy-path
+test passed 3 of 3. The viewer found all 134 quotes the
+summaries attribute to a page. That checks the quote is there, not that the conclusion drawn from it is right.
+
 ### PDFs (2026-12-21)
+
+This compared typed JSON pages with OCR, before the typed text was removed.
+
 
 Each event also exists as a fax-like PDF: `events/<event_id>.pdf`, with a fax header, speckle and a tilted insurance
 card. The agent is unchanged; only the page text now comes from OCR.

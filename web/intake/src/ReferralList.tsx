@@ -1,0 +1,59 @@
+import type { Job } from './api.ts'
+import { labelOf, nameOf, outcomeOf, receivedAt, sourceOf, totals } from './labels.ts'
+
+type Props = {
+  jobs?: Job[]
+  error?: string
+  loading: boolean
+  selected: string | null
+  onRefresh: () => void
+}
+
+export function ReferralList({ jobs, error, loading, selected, onRefresh }: Props) {
+  return (
+    <nav className="list" aria-label="Referrals">
+      <header>
+        <h1>Referrals</h1>
+        <button type="button" className="plain" onClick={onRefresh} aria-busy={loading}>
+          Refresh
+        </button>
+      </header>
+      {error && (
+        <p className="alert" role="alert">
+          {error}
+        </p>
+      )}
+      {!jobs && !error && <p className="note">Loading referrals</p>}
+      {jobs?.length === 0 && (
+        <div className="empty">
+          <p>No referrals yet. To add the ones in the events folder, run this command, then refresh:</p>
+          <code>uv run python -m agents.intake run agents/intake/events/*.pdf</code>
+        </div>
+      )}
+      {jobs && jobs.length > 0 && (
+        <>
+          <ul className="totals" aria-label="Totals">
+            {totals(jobs).map(({ outcome, count }) => (
+              <li key={outcome}>
+                <b>{count}</b> {labelOf(outcome)}
+              </li>
+            ))}
+          </ul>
+          <ol className="jobs" aria-label="Newest first">
+            {jobs.map((job) => (
+              <li key={job.id}>
+                <a href={`#${job.id}`} aria-current={job.id === selected ? 'page' : undefined}>
+                  <span className="name">{nameOf(job)}</span>{' '}
+                  <span className={`tag ${outcomeOf(job)}`}>{labelOf(outcomeOf(job))}</span>{' '}
+                  <span className="meta">
+                    {sourceOf(job)}, {receivedAt(job.received_at)}
+                  </span>
+                </a>
+              </li>
+            ))}
+          </ol>
+        </>
+      )}
+    </nav>
+  )
+}

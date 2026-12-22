@@ -133,6 +133,7 @@ agents/
     docs/              # design notes and plans
 providers/medplum/     # local FHIR EHR with Synthea patients, for the intake agent
 web/tutor/             # React web app for the tutor
+web/intake/            # React page for checking intake summaries against the fax
 supabase/functions/    # Edge Functions for the tutor web app
 ```
 

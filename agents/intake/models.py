@@ -1,4 +1,4 @@
-"""The referral event: one fax or email, its pages already turned into text."""
+"""The referral event: one fax or email. Its metadata comes from a JSON file, its pages from OCR of the PDF."""
 
 from pathlib import Path
 from typing import Literal
@@ -8,11 +8,20 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 FORBID_EXTRA = ConfigDict(extra='forbid')
 
 
+class Word(BaseModel):
+    model_config = FORBID_EXTRA
+
+    text: str
+    box: tuple[float, float, float, float]  # x0, y0, x1, y1 as fractions of the page, origin top left
+    reading: int  # which OCR reading of the page saw it: 0 or 1
+
+
 class Page(BaseModel):
     model_config = FORBID_EXTRA
 
     page: int = Field(ge=1)
     text: str
+    words: list[Word] = []  # for the viewer's highlights; the agent sees only the text
 
 
 class Sender(BaseModel):
@@ -22,7 +31,8 @@ class Sender(BaseModel):
     email: str | None = None
 
 
-class Event(BaseModel):
+class Metadata(BaseModel):
+    """What the event JSON holds. It refuses `pages`: page text comes only from OCR."""
     model_config = FORBID_EXTRA
 
     event_id: str = Field(min_length=1)
@@ -30,8 +40,11 @@ class Event(BaseModel):
     received_at: AwareDatetime
     sender: Sender
     recipient: str
+
+
+class Event(Metadata):
     pages: list[Page] = Field(min_length=1)
 
 
-def load_event(path: Path) -> Event:
-    return Event.model_validate_json(path.read_text())
+def load_metadata(path: Path) -> Metadata:
+    return Metadata.model_validate_json(path.read_text())
