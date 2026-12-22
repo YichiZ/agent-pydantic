@@ -71,9 +71,11 @@ def payer_key(payer: str) -> str | None:
 
 
 def cpt_code(procedure: str) -> str | None:
-    """The CPT code of a procedure: the only known code in the text, or a wording the table knows."""
-    codes = CPT_DESCRIPTIONS.keys() & re.findall(r'(?<!\d)\d{5}(?!\d)', procedure)
-    return codes.pop() if len(codes) == 1 else PROCEDURE_ALIASES.get(_normalise(procedure))
+    """The CPT code of a procedure: the only code in the text, if known, or a wording the table knows."""
+    codes = set(re.findall(r'(?<!\d)\d{5}(?!\d)', procedure))
+    if codes:
+        return codes.pop() if len(codes) == 1 and codes <= CPT_DESCRIPTIONS.keys() else None
+    return PROCEDURE_ALIASES.get(re.sub(r'^cpt\W+', '', _normalise(procedure)))
 
 
 def payer_rule(payer: str, procedure: str) -> dict:

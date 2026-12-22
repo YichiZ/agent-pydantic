@@ -64,13 +64,14 @@ def test_knee_side_wordings():
 
 
 @pytest.mark.parametrize('wording', ['72148', ' 72148. ', 'CPT 72148', 'cpt: 72148', 'CPT code 72148', 'Lumbar  MRI',
-                                     '72148 - MRI lumbar spine without contrast', '72148-26'])
+                                     '72148 - MRI lumbar spine without contrast', '72148-26',
+                                     'CPT: MRI L-spine w/o contrast', '72148 (CPT 72148)'])
 def test_cpt_code_of_a_wording(wording):
     assert cpt_code(wording) == '72148'
     assert payer_rule('Aetna', wording)['cpt'] == '72148'
 
 
-@pytest.mark.parametrize('text', ['72148 and 73721', '1721480', '99999', ''])
+@pytest.mark.parametrize('text', ['72148 and 73721', '72148 and 72149', '72149, not 72148', '1721480', '99999', ''])
 def test_no_cpt_code_unless_exactly_one_is_known(text):
     assert cpt_code(text) is None
 

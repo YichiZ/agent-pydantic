@@ -362,6 +362,20 @@ def test_ready_names_exactly_one_patient(ehr):
     assert_refused(calls, READY + '\n\nNot Patient/p2.', says='exactly one patient', ehr=ehr)
 
 
+@pytest.mark.parametrize('text', ['Patient/Guardian signature on file', 'Patient/family educated', 'Not Patient/p9'])
+def test_only_ids_the_tools_saw_are_patients(text):
+    assert run([*LOOKUPS, MET], f'{READY}\n\n{text}.')[0].outcome == 'READY'
+    assert_refused([*LOOKUPS, MET], READY.replace('Matched `Patient/p1`', text), says='exactly one patient')
+
+
+def test_a_patient_only_searched_for_counts_as_named():
+    other = {**PATIENT, 'id': 'p2'}
+    search = ('search_patients', {'name': 'Maria Garcia', 'birthdate': '1961-04-07'})
+    model = scripted_model([search, *LOOKUPS, MET], READY + '\n\nNot Patient/p2.')
+    with pytest.raises(UnexpectedModelBehavior):
+        run_event(FAX, Deps(ehr=FakeEhr([PATIENT, other], {'p1': [COVERAGE]})), model=model)
+
+
 def test_the_same_patient_may_be_named_twice():
     assert run([*LOOKUPS, MET], READY + '\n\nSee Patient/p1.')[0].outcome == 'READY'
 

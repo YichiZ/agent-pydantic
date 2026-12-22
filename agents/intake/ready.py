@@ -27,6 +27,7 @@ class Deps:
     """The EHR, and what one run's tools found. `run_event` makes a new one for each event."""
     ehr: Ehr
     event: Event | None = None
+    patients: set[str] = field(default_factory=set)  # ids that search_patients returned
     coverage: dict[str, list[dict]] = field(default_factory=dict)  # by patient id
     rules: list[dict] = field(default_factory=list)
     plans: dict[str | None, str] = field(default_factory=dict)  # payer key -> Medicare or Medicaid name given to a tool
@@ -116,7 +117,8 @@ def refuse_unsupported_ready(ctx: RunContext[Deps], markdown: str) -> str:
 
 def _gaps(deps: Deps, markdown: str) -> list[str]:
     """Everything READY still needs: active coverage, a rule for it, and the criteria met for every such insurer."""
-    named = set(PATIENT_ID.findall(markdown))
+    # Only ids the tools have seen: "Patient/Guardian signature" names no patient.
+    named = set(PATIENT_ID.findall(markdown)) & (deps.patients | deps.coverage.keys())
     patient = named.pop() if len(named) == 1 else None
     coverage = deps.coverage.get(patient)
     active = _active_payers(coverage or [], deps.event)

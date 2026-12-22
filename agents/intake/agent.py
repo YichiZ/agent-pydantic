@@ -88,9 +88,11 @@ def search_patients(ctx: RunContext[Deps], name: str, birthdate: str) -> list[di
     """Search the EHR for patients. `birthdate` is YYYY-MM-DD. Returns up to 10 patients, each with id, name,
     birthdate and deceased, or {'error': ...} if the EHR fails."""
     try:
-        return ctx.deps.ehr.search_patients(name, birthdate)
+        found = ctx.deps.ehr.search_patients(name, birthdate)
     except MedplumError as e:
         return {'error': str(e)}
+    ctx.deps.patients.update(patient['id'] for patient in found)
+    return found
 
 
 def get_coverage(ctx: RunContext[Deps], patient_id: str) -> list[dict] | dict:
