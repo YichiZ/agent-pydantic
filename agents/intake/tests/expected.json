@@ -1268,10 +1268,7 @@
         ]
       ]
     },
-    "known_failures": {
-      "outcome": "the rule asks only that therapy notes exist",
-      "reason": "the rule asks only that therapy notes exist"
-    }
+    "known_failures": {}
   },
   "fax-2026-12-21-2053.json": {
     "outcome": "NEEDS REVIEW",
@@ -1358,10 +1355,7 @@
         ]
       ]
     },
-    "known_failures": {
-      "outcome": "the rule asks only that therapy notes exist",
-      "reason": "the rule asks only that therapy notes exist"
-    }
+    "known_failures": {}
   },
   "fax-2026-12-21-2119.json": {
     "outcome": "NEEDS REVIEW",
@@ -1401,10 +1395,7 @@
         ]
       ]
     },
-    "known_failures": {
-      "outcome": "the rule asks only that therapy notes exist",
-      "reason": "the rule asks only that therapy notes exist"
-    }
+    "known_failures": {}
   },
   "fax-2026-12-21-2132.json": {
     "outcome": "READY",

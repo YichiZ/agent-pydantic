@@ -53,7 +53,8 @@ for every trial, **accuracy**, **time** and **cost**, and the logs record the mi
 referral (fax or email PDF) ─► intake agent ─► summary for the intake coordinator
                                    ├─ search_patients(name, dob)    → Medplum FHIR Patient
                                    ├─ get_coverage(patient_id)      → Medplum FHIR Coverage
-                                   └─ payer_rule(payer, procedure)  → prior-auth rules table
+                                   ├─ payer_rule(payer, procedure)  → prior-auth rules table
+                                   └─ check_criteria(payer, cpt, facts) → insurer's published criteria, in code
 ```
 
 - Reads a scanned referral with OCR, finds the patient over FHIR R4, the standard health-records API, in a local
@@ -63,12 +64,13 @@ referral (fax or email PDF) ─► intake agent ─► summary for the intake co
   quotes the referral page for every value it used.
 - Every event is one Logfire trace: model calls, tool calls, FHIR requests, tokens and cost.
 - A read-only viewer shows the summary next to the fax; clicking a quote highlights it on the page.
-- Evals: 31 synthetic referrals. Normal 12/12, tricky 14/19 (one run). The tricky ones hide or contradict the deciding
-  fact: a therapy note for the wrong knee, a stroke described in an order marked routine, a swapped member ID.
-  About 12 s and $0.006 per packet at list price. Seven more were picked because the agent fails them; they are the
-  target for the next change.
-- Iteration 1 is a deliberate baseline: the model makes every decision. Each next iteration moves one decision out of
-  the model and into code, and the same cases show whether it helped.
+- For Aetna's lumbar spine and knee MRI, the model reads the facts with quotes and code compares them with the insurer's
+  published criteria. Code refuses `READY` unless they are met. That is not a promise of approval.
+- Evals: 42 synthetic referrals. On 38 of them, three runs each, the criteria check cut wrong `READY`s from 27 to 12 of 84
+  runs, while good referrals held back went from 8 to 9 of 30. Every check passed in 71 of 114 runs (59 before), at
+  a median of 14 s and $0.006 per referral at list price. The set is small, made up, and was in view while the check was built.
+- It began as a baseline where the model makes every decision. Each iteration moves one decision out of the model and
+  into code, and the same cases show whether it helped; the criteria check is the first.
 
 ## Quickstart
 

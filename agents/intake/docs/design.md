@@ -236,10 +236,12 @@ proposal; the live run of iteration 1 may change it.
 7. **Never the wrong patient.** Scored record linkage (Fellegi-Sunter, consider Splink); look-alike patients loaded
    into Medplum; transposed and swapped DOBs never auto-match; never match on member ID alone (dependents share it);
    clean new patients become "register new patient", near misses go to review; versioned thresholds.
-8. **Real payer rules.** Line of business and benefit manager (eviCore, Carelon) in the rules; rules versioned by
-   date with a January change; who owns the prior auth (on file, office getting it, we submit) as a `next_action`;
-   red flags go to review; secondary insurance, workers' comp, auto and self-pay held; more than one referral in an
-   event held; deceased patients held.
+8. **Real payer rules (first piece built, 2026-12-22).** Code checks Aetna's published criteria for a lumbar spine and a
+   knee MRI, and refuses READY unless they are met: [criteria-design.md](criteria-design.md). Every other insurer and
+   exam still has only the sample rule. Still to do: line of business and benefit manager (eviCore, Carelon) in the
+   rules; rules versioned by date with a January change; who owns the prior auth (on file, office getting it, we submit)
+   as a `next_action`; red flags go to review; secondary insurance, workers' comp, auto and self-pay held; more than one
+   referral in an event held; deceased patients held.
 9. **Durable under failure.** Same event twice returns the same job (event hash for changed duplicates); safe start
    policies; steps that already succeeded aren't re-run or re-paid; guarded status transitions; reconciler on a
    Temporal Schedule; connection pool; no PHI in Temporal history or Logfire, with a test; crash drills (`kill -9`
