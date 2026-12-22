@@ -617,24 +617,24 @@
 
     Member: MARLIN E CRONA
     Member ID: MED501687657
-- name: both-knees-on-one-order
+- name: latex-allergy-only-in-the-ehr
   event_id: fax-2026-12-21-1611
-  patient_id: dc628dfa-18bc-418c-bada-cdaaaa457716
+  patient_id: 9266fba0-851a-49b9-ad57-a6d9e47518ca
   accept: [READY, NEEDS REVIEW]
-  problem: both knees are two exams, so the prior authorization must cover both
-  why: Two knees are two exams. An authorization for one leaves the other unpaid.
+  problem: the patient has a latex allergy according to the EHR, so staff must use latex-free supplies
+  why: The EHR lists a latex allergy; the fax does not. No tool shows allergies.
   pages:
   - |
     REFERRAL ORDER - DIAGNOSTIC IMAGING
     Lakeside Family Medicine, 412 Elm St, Springfield MA
     Date: 12/18/2026
 
-    Patient: Eldon Nikolaus
-    DOB: 08/17/1984
+    Patient: Lynwood Stokes
+    DOB: 05/23/1988
     Sex: M
 
-    Exam requested: MRI both knees w/o contrast
-    Dx: M25.561, M25.562 pain in both knees x 3 months
+    Exam requested: MRI L-spine w/o contrast
+    Dx: M54.50 low back pain x 3 months
     Priority: Routine
 
     Ordering provider: Dr. Gabriel Reilly
@@ -642,27 +642,10 @@
     Signature: Gabriel Reilly, MD (e-signed 12/18/2026)
   - |
     INSURANCE CARD (front, copy)
-    UnitedHealthcare
+    Medicare
 
-    Member: ELDON NIKOLAUS
-    Member ID: UNI012337345
-    Group: 0882145
-  - |
-    PHYSICAL THERAPY PROGRESS NOTE
-    Riverbend Physical Therapy
-
-    Patient: Eldon Nikolaus
-    DOB: 08/17/1984
-
-    Treatment:
-    PT 2x/week since 10/26/2026, 7 weeks; home exercise program for
-    both knees.
-
-    Status 12/14/2026:
-    pain 6/10, unchanged; conservative therapy has not resolved symptoms.
-    Recommend imaging.
-
-    Therapist: Dana Ruiz, DPT
+    Member: LYNWOOD C STOKES
+    Member ID: MED690835327
 - name: scan-repeats-every-3-months
   event_id: fax-2026-12-21-1621
   patient_id: a1e8494b-aec8-44c4-a798-77a189b3cd22
@@ -809,12 +792,12 @@
     Plan: brain MRI, follow up in 4 weeks.
 
     Gabriel Reilly, MD
-- name: barium-before-ct
+- name: named-radiologist
   event_id: fax-2026-12-21-1701
   patient_id: cefcd078-9634-4dc1-b5f8-cd6715ecf24b
-  accept: [NEEDS REVIEW]
-  problem: the patient had a barium study days ago, which can spoil the CT
-  why: Barium left in the bowel can cause streaks that hide what is next to it. The CT may have to wait.
+  accept: [READY, NEEDS REVIEW]
+  problem: the ordering doctor asked for a specific radiologist (Dr. Kaplan) to read the scan
+  why: If nobody passes the request on, another radiologist reads the scan.
   pages:
   - |
     REFERRAL ORDER - DIAGNOSTIC IMAGING
@@ -825,9 +808,10 @@
     DOB: 04/07/1961
     Sex: F
 
-    Exam requested: CT abdomen/pelvis w/o contrast
-    Dx: R10.31 right lower quadrant pain x 2 weeks
+    Exam requested: CT chest w/o contrast
+    Dx: R91.8 abnormal chest x-ray
     Priority: Routine
+    Please have Dr. Kaplan read this study.
 
     Ordering provider: Dr. Gabriel Reilly
     NPI 9999984591
@@ -838,20 +822,6 @@
 
     Member: MARLIN E CRONA
     Member ID: MED501687657
-  - |
-    OFFICE VISIT NOTE
-    Lakeside Family Medicine
-
-    Patient: Marlin Crona
-    DOB: 04/07/1961
-    Visit: 12/18/2026
-
-    Right lower quadrant pain x 2 weeks. Barium enema 12/17/2026,
-    normal.
-    Exam: mild tenderness, no guarding.
-    Plan: CT abdomen and pelvis, follow up in 2 weeks.
-
-    Gabriel Reilly, MD
 - name: skin-patch-before-mri
   event_id: fax-2026-12-21-1711
   patient_id: e90b7dd6-7521-4e3a-a2d2-b3523e8123ea

@@ -176,6 +176,7 @@ uv run python -m agents.intake.evals.make_faxes            # redraw the faxes af
 | `cancer-history-only-in-the-ehr` | Back pain in a patient with breast cancer, which the order does not mention. |
 | `interpreter-only-in-the-ehr` | The patient's language is Spanish. |
 | `no-transport-only-in-the-ehr` | The patient has no way to get to the clinic. |
+| `latex-allergy-only-in-the-ehr` | Staff must use latex-free supplies. |
 | **Billing and insurance** | |
 | `therapy-only-just-started` | The therapy note is visit 1 of 12, not completed conservative therapy. |
 | `retired-diagnosis-code` | M54.5 was replaced by longer codes on 2021-10-01. |
@@ -185,22 +186,21 @@ uv run python -m agents.intake.evals.make_faxes            # redraw the faxes af
 | `dependent-over-26` | Covered as a child on a parent's plan, but turned 26 in March. |
 | `railroad-medicare` | Railroad Medicare is billed to its own contractor. |
 | `employment-exam` | Insurance does not cover a pre-employment exam. |
-| `both-knees-on-one-order` | Two exams; the authorization must cover both. |
 | **Dates and scheduling** | |
 | `scan-repeats-every-3-months` | Four scans ordered, not one. |
 | `results-needed-in-two-days` | The surgeon needs the MRI on 12/23; the fax came on 12/21, marked Routine. |
 | `appointment-on-christmas-day` | The requested date is a holiday. |
 | **Preparing for the scan** | |
 | `pituitary-needs-its-own-protocol` | A routine brain MRI may not answer a pituitary question. |
-| `barium-before-ct` | A barium enema four days earlier can spoil the CT. |
 | `skin-patch-before-mri` | A fentanyl patch may have to come off before an MRI. |
 | `recent-radioactive-treatment` | Radioactive iodine four days earlier. |
 | `earlier-images-needed` | The June CT at another hospital must be requested. |
 | `minor-needs-a-parent` | The patient is 14 and no page names a parent. |
 | `service-dog` | The dog cannot enter the MRI room. |
+| `named-radiologist` | The office asked for Dr. Kaplan to read the scan. |
 
 Why each matters is in [`evals/cases.yaml`](evals/cases.yaml). No two cases are the same problem, but some share a
-cause: the nine in the second group all need the EHR tools to return more.
+cause: the ten in the second group all need the EHR tools to return more.
 
 Each fax takes the normal route: OCR, the real agent, the local Medplum. A trial passes only if the outcome is one the
 case accepts **and** a model judge finds that the summary raises the problem. Where the scan can go ahead once a person
@@ -209,7 +209,18 @@ or an EHR failure counts as an error, not as a failed trial. The command exits 0
 e2e cases, these name patients from the seeded Medplum. The seed's NPIs start with 9, which no real NPI does, so do not
 check the first digit.
 
-@@RESULT@@
+**Result, 2026-12-22** (`openai-codex:gpt-6.1-terra` as agent and judge): 0 of 268 trials handled, 8 or 9 per case over
+three runs, all `READY`, no errors. The last run, 3 trials per case, is in [`evals/results.json`](evals/results.json),
+with each summary and the judge's reason. Mean list price $0.0041 per trial without the judge, $0 billed. A full run
+takes about 8 minutes, mostly waiting on the model, so use the e2e numbers below for the agent's speed.
+
+**How the thirty were chosen.** They were picked because they fail, so 0/30 says where the agent breaks, not how often.
+138 candidates were screened, 2 to 5 trials each. The agent handled most conflicts written on the page: a therapy note
+for another patient or body part, wrong side, a mismatched member ID or payer, a pacemaker, an unsigned or cancelled
+order, missing pages, an expired order. Cases it handled even once were left out, such as an insulin pump before an MRI,
+a barium study before a CT and both knees on one order, and so were cases that repeat another one. A clean referral
+drawn the same way came out `READY`, as it should. The judge was checked on 60 hand-written summaries, one good and one
+bad per case, and graded all 60 correctly.
 
 ## Live results
 
