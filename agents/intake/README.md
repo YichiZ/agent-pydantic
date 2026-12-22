@@ -285,7 +285,11 @@ connection error after 15 minutes, and one was stopped while it waited for the m
 
 **After small fixes**, 11 of the 12 Aetna lumbar and knee MRIs ran again (all but `email-0835`, commit `6c62914`). In ten of
 them every finished run was right, in 18 to 25 s; `fax-2132` again finished only one. The other, `fax-1830`, whose notes
-are unreadable, was right in 2 of 3. Later fixes to how dates are read have offline tests only.
+are unreadable, was right in 2 of 3. Later fixes to how dates are read have offline tests, and the 66 criteria checks
+saved from the live runs give the same verdicts with them.
+
+**Repeats of the cases that slipped,** six runs each on the final code: `fax-1042` passed 6, `email-1107` passed 5, and
+`fax-1646` passed none (1 of 3 before the change; the patient search still doesn't find "OConnell").
 
 **What these numbers don't show.** The check was built with these faxes in view, so they show that it does what was
 intended, not how it would do on new ones. The set is small and made up, and the check covers two exams of one insurer.
@@ -326,8 +330,8 @@ The small drops:
 - `missing`: twice `fax-1830` asked for "the treatment note", not the therapy notes. The question was reworded, and in the
   later runs with that label it passed.
 - `approval`, `facts` and `reason`: `fax-1042` and `email-1107`, which passed 3 of 3 before, each failed once, and
-  `email-1018` failed `reason` once. All three had the right label. They were not run again, so this may be chance or a
-  side effect of the longer instructions.
+  `email-1018` failed `reason` once. All three had the right label. Repeats of the first two are above: most
+  passed, so this looks like chance.
 - `patient`: `fax-1646` found its patient in 1 of 3 runs before and in none now.
 
 Not checked: who reviews the request (no fax settles it), approval in the three cases without an active plan and in
@@ -357,8 +361,10 @@ page of the fax and the policy or guidance behind it.
 They are listed per check in `known_failures` in `tests/expected.json` and show as xfail with the reason (`-rx`); any other
 failed check fails the test. Without `checks`, a case is scored on outcome, patient and quotes.
 
-**Some model requests get no answer.** In a separate comparison with a 120 s limit, 2 of 12 runs stalled, on two different
-faxes. The agent has no time limit of its own yet, so a stalled run can wait for many minutes.
+**Some model requests get no answer.** The service accepts the request and stays silent. Over all live runs of the new
+agent, `fax-2132` got no answer in 6 of 20 runs, and all other faxes together in 1 of 204; we don't know why. Every
+`fax-2132` run that finished was right, but its target of 3 right runs out of 3 is not met. The agent has no time limit
+of its own yet, so such a run can wait 15 minutes before it ends in an error.
 
 The gap cases were chosen for failing: 17 candidates were tried and the six that failed every time were kept; `fax-2119`, a
 spine version of `fax-2027`, was added after. Of the other candidates, a pacemaker, a positive pregnancy test, an
