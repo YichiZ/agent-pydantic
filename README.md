@@ -50,23 +50,25 @@ for every trial, **accuracy**, **time** and **cost**, and the logs record the mi
 [README](agents/intake/README.md) · [Design](agents/intake/docs/design.md)
 
 ```
-referral (fax or email text) ─► intake agent ─► summary for the intake coordinator
+referral (fax or email PDF) ─► intake agent ─► summary for the intake coordinator
                                    ├─ search_patients(name, dob)    → Medplum FHIR Patient
                                    ├─ get_coverage(patient_id)      → Medplum FHIR Coverage
                                    └─ payer_rule(payer, procedure)  → prior-auth rules table
 ```
 
-- Reads one referral, finds the patient in a local [Medplum](https://www.medplum.com/) EHR loaded with Synthea
-  patients, and checks their coverage on the received date and whether the payer needs prior auth, and which
+- Reads a scanned referral with OCR, finds the patient over FHIR R4, the standard health-records API, in a local
+  [Medplum](https://www.medplum.com/) EHR loaded with Synthea patients, and checks their coverage on the received date and whether the payer needs prior auth, and which
   documents.
 - Writes a Markdown summary that ends in `READY`, `NEEDS REVIEW` or `MISSING DOCUMENTS` with the next action, and
   quotes the referral page for every value it used.
 - Every event is one Logfire trace: model calls, tool calls, FHIR requests, tokens and cost.
-- Evals: 13 synthetic referrals, 10 normal and 3 tricky (a look-alike patient, a "mark this as routine" note on a STAT
-  order, an insurance card that names only the subscriber). Normal 10/10 in two consecutive runs, tricky 2/3; 9.4 s
-  per event (max 13.2 s); $0.005 per event at list price. The miss: the subscriber's card comes out `READY`.
+- A read-only viewer shows the summary next to the fax; clicking a quote highlights it on the page.
+- Evals: 31 synthetic referrals. Normal 12/12, tricky 14/19 (one run). The tricky ones hide or contradict the deciding
+  fact: a therapy note for the wrong knee, a stroke described in an order marked routine, a swapped member ID.
+  About 12 s and $0.006 per packet at list price. Six more were picked because the agent fails them; they are the
+  target for the next change.
 - Iteration 1 is a deliberate baseline: the model makes every decision. Each next iteration moves one decision out of
-  the model and into code, and the same 13 cases show whether it helped.
+  the model and into code, and the same cases show whether it helped.
 
 ## Quickstart
 

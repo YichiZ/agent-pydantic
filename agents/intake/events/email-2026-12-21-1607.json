@@ -1,0 +1,10 @@
+{
+  "event_id": "email-2026-12-21-1607",
+  "source": "email",
+  "received_at": "2026-12-21T16:07:00-05:00",
+  "sender": {
+    "fax": null,
+    "email": "referrals@harbor-ortho.example"
+  },
+  "recipient": "Northside Imaging"
+}

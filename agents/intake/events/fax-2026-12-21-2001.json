@@ -1,0 +1,10 @@
+{
+  "event_id": "fax-2026-12-21-2001",
+  "source": "fax",
+  "received_at": "2026-12-21T20:01:00-05:00",
+  "sender": {
+    "fax": "+1-555-0142",
+    "email": null
+  },
+  "recipient": "Northside Imaging"
+}

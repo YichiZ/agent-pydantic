@@ -3,6 +3,7 @@ import shutil
 from pathlib import Path
 
 import pypdf
+import pypdfium2
 import pytest
 
 from agents.intake import pdf
@@ -10,10 +11,14 @@ from agents.intake.pdf import load_event
 
 EVENTS = Path(__file__).parents[1] / 'events'
 PDFS = sorted(EVENTS.glob('*.pdf'))
-# What each fax's order says; the emails have no priority row.
-PRIORITIES = {'fax-2026-12-21-0812': 'Routine', 'fax-2026-12-21-0921': 'Routine', 'fax-2026-12-21-0947': 'Routine',
-              'fax-2026-12-21-1003': 'STAT', 'fax-2026-12-21-1042': 'Routine', 'fax-2026-12-21-1126': 'Routine',
-              'fax-2026-12-21-1149': 'Routine', 'fax-2026-12-21-1233': 'Routine'}
+# The page with each fax's order, and its priority; the emails have no priority row.
+PRIORITIES = {'0812': (1, 'Routine'), '0921': (1, 'Routine'), '0947': (1, 'Routine'), '1003': (1, 'STAT'),
+              '1042': (1, 'Routine'), '1126': (1, 'Routine'), '1149': (1, 'Routine'), '1233': (1, 'Routine'),
+              '1423': (1, 'Routine'), '1449': (1, 'Routine'), '1515': (1, 'Routine'), '1528': (2, 'Routine'),
+              '1554': (1, 'Routine'), '1620': (1, 'Routine'), '1646': (1, 'Routine'), '1712': (1, 'Routine'),
+              '1804': (2, 'Routine'), '1830': (2, 'Routine'), '1922': (2, 'Routine'),
+              '1935': (1, 'Routine'), '1948': (1, 'Routine'), '2001': (1, 'Routine'), '2027': (1, 'Routine'),
+              '2053': (1, 'Routine'), '2106': (1, 'Routine')}
 needs_tesseract = pytest.mark.skipif(not shutil.which('tesseract'), reason='needs tesseract')
 
 
@@ -32,14 +37,17 @@ def test_reads_each_page_and_the_metadata_from_either_file(suffix):
 
 
 @needs_tesseract
-@pytest.mark.parametrize(('name', 'priority'), PRIORITIES.items())
-def test_keeps_the_priority_row(name, priority):
+@pytest.mark.parametrize(('time', 'order'), PRIORITIES.items())
+def test_keeps_the_priority_row(time, order):
     """A single Tesseract pass drops this table row on some faxes; a dropped STAT would look routine."""
-    assert re.search(rf'Priority:?\W+{priority}', load_event(EVENTS / f'{name}.pdf').pages[0].text)
+    number, priority = order
+    with pypdfium2.PdfDocument(EVENTS / f'fax-2026-12-21-{time}.pdf') as document:
+        text = pdf.read_page(document[number - 1], number).text
+    assert re.search(rf'Priority:?\W+{priority}', text)
 
 
 def test_every_fax_has_an_expected_priority():
-    assert set(PRIORITIES) == {file.stem for file in PDFS if file.stem.startswith('fax-')}
+    assert {f'fax-2026-12-21-{time}' for time in PRIORITIES} == {f.stem for f in PDFS if f.stem.startswith('fax-')}
 
 
 @pytest.mark.parametrize('file', PDFS, ids=lambda file: file.stem)
