@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
-import type { Citation, Page } from './api.ts'
+import type { Citation, Page, Shown } from './api.ts'
 import { PageImage, PageText } from './PageView.tsx'
 
 type Props = {
   pages: Page[]
   citations: Citation[]
-  page: number
-  active: { index: number } | null
+  /** A new object on every click, so clicking the same quote again scrolls back to it. */
+  shown: Shown
+  empty: string
   onPage: (page: number) => void
 }
 
@@ -19,12 +20,13 @@ function describe(citation: Citation, page: Page | undefined): string {
   return `Showing “${citation.quote}” on page ${citation.page}`
 }
 
-export function FaxPane({ pages, citations, page, active, onPage }: Props) {
+export function FaxPane({ pages, citations, shown, empty, onPage }: Props) {
+  const { page, cite } = shown
   const [zoomed, setZoomed] = useState(false)
   const [ready, setReady] = useState<string | null>(null)
   const scroller = useRef<HTMLDivElement>(null)
   const current = pages.find((candidate) => candidate.page === page)
-  const cited = active ? citations[active.index] : undefined
+  const cited = typeof cite === 'number' ? citations[cite] : (cite ?? undefined)
   const onThisPage = cited?.page === page ? cited : undefined
 
   // Center the quote. Runs again once the image has loaded, because the boxes have no place before that.
@@ -38,7 +40,7 @@ export function FaxPane({ pages, citations, page, active, onPage }: Props) {
       top: view.scrollTop + inner.top - outer.top - (outer.height - inner.height) / 2,
       left: view.scrollLeft + inner.left - outer.left - (outer.width - inner.width) / 2,
     })
-  }, [active, page, ready, zoomed])
+  }, [shown, ready, zoomed])
 
   return (
     <section className="fax" aria-label="Pages">
@@ -66,12 +68,12 @@ export function FaxPane({ pages, citations, page, active, onPage }: Props) {
         {cited && describe(cited, current)}
       </p>
       <div className="scroller" ref={scroller} tabIndex={0} role="region" aria-label={`Page ${page} content`}>
-        {!current && <p className="placeholder">This referral has no pages.</p>}
+        {!current && <p className="placeholder">{empty}</p>}
         {current?.image_url && (
           <PageImage
             key={current.image_url}
             page={current}
-            citations={citations}
+            citations={cited && !citations.includes(cited) ? [...citations, cited] : citations}
             active={onThisPage}
             zoomed={zoomed}
             onReady={() => setReady(current.image_url)}

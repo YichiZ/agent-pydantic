@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import type { JobDetail } from './api.ts'
+import type { ReactNode } from 'react'
+import { hasEnded, type JobDetail, type Run, type Shown } from './api.ts'
 import { FaxPane } from './FaxPane.tsx'
 import { labelOf, nameOf, outcomeOf, receivedAt, sourceOf } from './labels.ts'
 import { Summary } from './Summary.tsx'
@@ -14,50 +14,63 @@ const WAITING: Partial<Record<JobDetail['status'], string>> = {
 
 const capitalized = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
 
-/** Mount with the job's id and start time as key: the page and quote on screen belong to one run of one referral. */
-export function Referral({ job }: { job: JobDetail }) {
-  const [page, setPage] = useState(job.pages[0]?.page ?? 1)
-  // A new object on every click, so clicking the same quote again scrolls back to it.
-  const [active, setActive] = useState<{ index: number } | null>(null)
+type Props = {
+  job: JobDetail | Run
+  /** What the reader chose to see, or null for the first page. */
+  shown: Shown | null
+  onShow: (shown: Shown) => void
+  /** Starting a run, or its steps. */
+  children?: ReactNode
+}
 
-  const cite = (index: number) => {
-    const cited = job.citations[index].page
-    if (job.pages.some((candidate) => candidate.page === cited)) setPage(cited)
-    setActive({ index })
+export function Referral({ job, shown, onShow, children }: Props) {
+  const has = (page: number) => job.pages.some((candidate) => candidate.page === page)
+  const current: Shown =
+    shown && has(shown.page) ? shown : { page: job.pages[0]?.page ?? 1, cite: shown?.cite ?? null }
+  const { cite } = current
+  const onCite = (index: number) => {
+    const { page } = job.citations[index]
+    onShow({ page: has(page) ? page : current.page, cite: index })
   }
-  const from = job.sender.fax ?? job.sender.email
+
+  const from = job.sender?.fax ?? job.sender?.email
   const outcome = outcomeOf(job)
+  const running = 'steps' in job && !hasEnded(job)
 
   return (
     <article className="referral">
       <header className="heading">
         <h2>{nameOf(job)}</h2>
         <p className="meta">
-          {sourceOf(job)}
-          {from && ` from ${from}`}
-          {job.recipient && ` to ${job.recipient}`}, received {receivedAt(job.received_at)}
+          {job.source && job.received_at ? (
+            <>
+              {sourceOf({ source: job.source })}
+              {from && ` from ${from}`}
+              {job.recipient && ` to ${job.recipient}`}, received {receivedAt(job.received_at)}
+            </>
+          ) : (
+            'Not read yet'
+          )}
         </p>
       </header>
       <FaxPane
         pages={job.pages}
         citations={job.citations}
-        page={page}
-        active={active}
-        onPage={(next) => {
-          setPage(next)
-          setActive(null)
-        }}
+        shown={current}
+        empty={running ? 'The pages appear here once they are read.' : 'This referral has no pages.'}
+        onPage={(next) => onShow({ page: next, cite: null })}
       />
       <section className="outcome" aria-label="Outcome">
         <div className={`decision ${outcome}`}>
           <h3>{labelOf(outcome)}</h3>
           {job.action && <p>{capitalized(job.action)}</p>}
         </div>
+        {children}
         {job.error && <p className="alert">{job.error}</p>}
         {job.markdown ? (
-          <Summary markdown={job.markdown} citations={job.citations} active={active?.index ?? null} onCite={cite} />
+          <Summary markdown={job.markdown} citations={job.citations} active={typeof cite === 'number' ? cite : null} onCite={onCite} />
         ) : (
-          <p className="note">{WAITING[job.status]}</p>
+          <p className="note">{running ? 'The outcome appears here when the run ends.' : WAITING[job.status]}</p>
         )}
       </section>
     </article>

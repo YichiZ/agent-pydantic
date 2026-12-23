@@ -209,7 +209,8 @@ proposal; the live run of iteration 1 may change it.
    isn't. Vite and React in `web/intake/`, served by `python -m agents.intake serve`; local only, no login. `run`
    writes one row per event to `healthcare_intake.jobs` in Supabase (`jobs.py`): the event with each OCR word's box,
    `pdf_path`, `status`, `decision`, `output_md`, `error`, time and cost. No Temporal yet.
-3. **Temporal.** `submit` validates the event, inserts the `jobs` row (`pending`) and starts a workflow whose id is the
+3. **Temporal.** Designed with step 4 and public hosting in [temporal-chat-design.md](temporal-chat-design.md), which
+   replaces the details below. `submit` validates the event, inserts the `jobs` row (`pending`) and starts a workflow whose id is the
    job id; the agent runs as an activity that loads the event by job id, so Temporal only sees ids. Fills `job_steps`,
    which the viewer then shows as a timeline. `completed` is written together with `output_md`; the workflow's
    try/except records `failed` (with the error) or `cancelled`. Statuses decided with the user, 2026-12-20. Adds

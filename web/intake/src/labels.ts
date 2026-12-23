@@ -1,4 +1,4 @@
-import type { Job } from './api.ts'
+import type { Job, Step } from './api.ts'
 
 const DECISIONS = { ready: 'Ready', needs_review: 'Needs review', missing_docs: 'Missing documents' }
 const STATUSES = {
@@ -11,7 +11,7 @@ const STATUSES = {
 
 export type Outcome = keyof typeof DECISIONS | keyof typeof STATUSES
 
-export const outcomeOf = (job: Job): Outcome => (job.status === 'completed' && job.decision) || job.status
+export const outcomeOf = (job: Pick<Job, 'status' | 'decision'>): Outcome => (job.status === 'completed' && job.decision) || job.status
 
 export const labelOf = (outcome: Outcome): string => ({ ...DECISIONS, ...STATUSES })[outcome]
 
@@ -23,9 +23,9 @@ export function totals(jobs: Job[]): { outcome: Outcome; count: number }[] {
     .filter(({ outcome, count }) => count > 0 || outcome in DECISIONS)
 }
 
-export const nameOf = (job: Job): string => job.title ?? job.event_id
+export const nameOf = (job: Pick<Job, 'title' | 'event_id'>): string => job.title ?? job.event_id
 
-export const sourceOf = (job: Job): string => (job.source === 'fax' ? 'Fax' : 'Email')
+export const sourceOf = (job: Pick<Job, 'source'>): string => (job.source === 'fax' ? 'Fax' : 'Email')
 
 /** The clinic's own clock time, so it matches the time printed on the fax. A UTC time is shown in local time. */
 export function receivedAt(iso: string): string {
@@ -39,3 +39,20 @@ export function receivedAt(iso: string): string {
     timeZone: clinicOffset ? 'UTC' : undefined,
   })
 }
+
+export const STEPS: Record<Step['step'], string> = {
+  read: 'Read the fax',
+  agent: 'Check the referral',
+  finish: 'Save the result',
+}
+
+export const STEP_STATUSES: Record<Step['status'], { mark: string; label: string }> = {
+  pending: { mark: '○', label: 'waiting' },
+  in_progress: { mark: '…', label: 'working' },
+  completed: { mark: '✓', label: 'done' },
+  failed: { mark: '✗', label: 'failed' },
+}
+
+export const secondsOf = (seconds: number): string => (seconds < 1 ? 'under 1 s' : `${Math.round(seconds)} s`)
+
+export const WAKING = 'The server is waking up. This can take about 20 seconds.'

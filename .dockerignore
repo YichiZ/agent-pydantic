@@ -1,0 +1,10 @@
+# The one image built from this folder is agents/intake/hosted/Dockerfile. Only the server's code and the samples get in,
+# so a new file with a secret or a patient in it can't. If code in a new folder is missing, the build's import fails.
+*
+!pyproject.toml
+!uv.lock
+!agents/__init__.py
+!agents/intake/*.py
+!agents/intake/hosted/*.py
+!agents/intake/events/*.pdf
+!agents/intake/events/*.json
