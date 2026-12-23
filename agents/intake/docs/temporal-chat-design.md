@@ -243,7 +243,8 @@ once.
 - Crash drill: killed during the agent step, the job finished and the fax was read once. Killed after the result was
   saved, the model was called once in all.
 - A citation check proves that the quote is on the page, not that the sentence follows from it.
-- Not timed yet: the first request after a quiet period.
+- Starting the server took 9 to 15 s in Google's log, three times. A visitor's first request after a quiet period waits
+  about that long; we have not timed one, because the server was still awake after 17 idle minutes.
 
 ## Known limits
 

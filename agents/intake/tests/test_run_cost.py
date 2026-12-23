@@ -46,7 +46,8 @@ def spend(event, growth: int) -> tuple[float, int]:
 
 
 @pytest.mark.skipif(not shutil.which('tesseract'), reason='needs tesseract')
-def test_the_dearest_run_costs_no_more_than_its_reservation():
+def test_the_dearest_run_costs_no_more_than_its_reservation(monkeypatch):
+    monkeypatch.setenv('OMP_THREAD_LIMIT', '1')  # as on the server: one Tesseract per core already fills the machine
     faxes = sorted(EVENTS.glob('*.pdf'))
     assert len(faxes) == 42
     with ProcessPoolExecutor() as pool:
