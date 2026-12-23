@@ -3,9 +3,10 @@ import os
 import logfire
 import psycopg
 import pytest
-from psycopg.conninfo import conninfo_to_dict
+from psycopg.conninfo import conninfo_to_dict, make_conninfo
 
 from agents.intake import jobs
+from agents.intake.hosted import store
 
 DATABASE_URL_TEST = os.environ.get('DATABASE_URL_TEST',
                                    'postgresql://postgres:postgres@localhost:5434/book_study_test')
@@ -41,4 +42,19 @@ def database(monkeypatch):
         jobs.init_db(conn)
         yield conn
         conn.close()
+        cleaner.execute(drop)
+
+
+@pytest.fixture
+def public_database(database, monkeypatch):
+    """The hosted server's own login on an empty intake_public schema. DATABASE_URL is that login's, so tests run with
+    only the rights `store.init` grants. `database` is still the owner's connection."""
+    drop = f'DROP SCHEMA IF EXISTS intake_public CASCADE; DROP ROLE IF EXISTS {store.APP_ROLE}'
+    with psycopg.connect(DATABASE_URL_TEST, autocommit=True) as cleaner:
+        cleaner.execute(drop)
+        cleaner.execute(f"CREATE ROLE {store.APP_ROLE} LOGIN PASSWORD 'test'")
+        store.init(database)
+        monkeypatch.setenv('DATABASE_URL', make_conninfo(DATABASE_URL_TEST, user=store.APP_ROLE, password='test'))
+        with jobs.connect() as conn:
+            yield conn
         cleaner.execute(drop)
