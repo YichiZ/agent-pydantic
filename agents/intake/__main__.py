@@ -16,6 +16,7 @@ from pydantic import ValidationError
 
 from agents.intake import jobs
 from agents.intake.agent import Deps, Result, run_event
+from agents.intake.export import export
 from agents.intake.medplum import Medplum, dotenv_settings
 from agents.intake.models import OUTCOMES
 from agents.intake.pdf import load_event, sha256
@@ -145,9 +146,14 @@ def main(argv: list[str] | None = None, deps: Deps | None = None, model=None,
     run.add_argument('paths', nargs='+', type=Path)
     serve = commands.add_parser('serve', help='serve the viewer on this machine')
     serve.add_argument('--port', type=int, default=PORT)
+    site = commands.add_parser('export', help='write the viewer and its synthetic referrals as static files')
+    site.add_argument('out', type=Path, help='a folder that does not exist yet')
     args = parser.parse_args(argv)
     if args.command == 'serve':
         uvicorn.run('agents.intake.server:app', host=HOST, port=args.port)
+        return 0
+    if args.command == 'export':
+        print(f'{export(args.out)} referrals written to {args.out}')
         return 0
     trace_to_logfire()
 
