@@ -127,8 +127,12 @@ class Service:
                 raise HTTPException(404, 'This chat has ended. Start a new one.')
             if body.chat_id and store.count_turns(conn, body.chat_id) >= QUESTIONS_PER_CHAT:
                 raise HTTPException(429, f'A chat has at most {QUESTIONS_PER_CHAT} questions. Start a new one.')
-            if body.run_id and store.get_run(conn, body.run_id) is None:
-                raise HTTPException(404, 'The open referral no longer exists.')
+            if body.run_id:
+                run = store.get_run(conn, body.run_id)
+                if run is None:
+                    raise HTTPException(404, 'The open referral no longer exists.')
+                if run['event'] is None and run['status'] in store.ACTIVE:  # "not found" would be wrong
+                    raise HTTPException(409, 'The open fax is still being read. Ask again when its pages appear.')
             history = ModelMessagesTypeAdapter.validate_python(saved)
             return history, store.reserve(conn, visitor, 'chat', CHAT_RESERVE_USD)
 

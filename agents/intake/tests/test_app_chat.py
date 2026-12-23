@@ -95,6 +95,13 @@ def test_refusals_cost_nothing(hosted, client):
     assert hosted.rows('SELECT * FROM intake_public.usage') == []
 
 
+def test_a_question_waits_until_the_open_fax_is_read(hosted, client, public_database):
+    run = store.create_run(public_database, PUBLISHED['event_id'], 'x.pdf', 'a' * 64, 'someone')
+    response = ask(client, run_id=str(run))
+    assert (response.status_code, response.json()['error'][:36]) == (409, 'The open fax is still being read. As')
+    assert public_database.execute('SELECT count(*) FROM intake_public.usage').fetchone()[0] == 0
+
+
 def test_the_31st_question_and_the_days_budget(hosted, client):
     hosted.conn.execute("""INSERT INTO intake_public.usage (day, visitor, kind, reserved_usd)
         SELECT (now() AT TIME ZONE 'utc')::date, %s, 'chat', 0 FROM generate_series(1, 30)""",

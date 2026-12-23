@@ -336,7 +336,7 @@ def test_no_response_holds_a_secret(hosted, client):
     headers = {'x-forwarded-for': '203.0.113.7'}
     started = client.post('/api/runs', json={'event_id': SAMPLE}, headers=headers)
     responses = [started, client.get(f'/api/runs/{started.json()["id"]}', headers=headers),
-                 client.post('/api/chat', json={'question': 'Why?', 'run_id': started.json()['id']}, headers=headers),
+                 client.post('/api/chat', json={'question': 'Why?', 'run_id': str(PUBLISHED['id'])}, headers=headers),
                  client.get(f'/api/runs/{PUBLISHED["id"]}')]
     assert [r.status_code for r in responses] == [202, 200, 200, 200]
     assert hosted.rows('SELECT DISTINCT visitor FROM intake_public.jobs WHERE visitor IS NOT NULL') == [(visitor,)]

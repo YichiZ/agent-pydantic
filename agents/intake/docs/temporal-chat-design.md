@@ -231,6 +231,20 @@ once.
 - On the public site: a run and a chat from start to finish; the page closed in the middle of a run; the first request
   after a quiet period, timed.
 
+## Results, 2026-12-23
+
+| Check | Accuracy | Time | Cost |
+|---|---|---|---|
+| 42 samples through the workflow, with the text that the server's image reads and the patients from Google | 34 of 42 decisions right, and all 42 the same as before the move | 16.1 s each, mean | $0.29 list price, not billed (Codex login) |
+| 15 chat questions | 15 right on the last run. 14 on the two before it, by the final checks; then one prompt line was added | 16.7 s each, mean | $0.11 list price, not billed |
+| Public site: 3 runs | Each gave the published decision | 31 to 47 s: reading the fax takes 10 to 20 s on Cloud Run | about $0.011 each |
+
+- The 15 questions also shaped the prompt, so they show that it works on them, not how it does on new ones.
+- Crash drill: killed during the agent step, the job finished and the fax was read once. Killed after the result was
+  saved, the model was called once in all.
+- A citation check proves that the quote is on the page, not that the sentence follows from it.
+- Not timed yet: the first request after a quiet period.
+
 ## Known limits
 
 - The first run after a quiet period is slow.

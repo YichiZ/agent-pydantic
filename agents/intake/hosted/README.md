@@ -30,7 +30,7 @@ page ── POST /api/chat ─► the chat agent, read-only
 | `POST /api/runs` `{event_id}` | 202 `{id}`; 404 not a sample; 429 a limit; 503 paused or not queued |
 | `GET /api/runs/{id}` | A run or a published result, with its steps; 404 |
 | `GET /api/runs/{id}/pages/{n}.png` | A page's image, kept by the browser for a year; 404 |
-| `POST /api/chat` `{question, chat_id?, run_id?}` | `{chat_id, answer}`; 404 no such chat or referral; 409 the last question is still being answered; 422 the question's length; 429 a limit; 503 paused or no answer |
+| `POST /api/chat` `{question, chat_id?, run_id?}` | `{chat_id, answer}`; 404 no such chat or referral; 409 the last question is still being answered, or the open fax is still being read; 422 the question's length; 429 a limit; 503 paused or no answer |
 | `POST /internal/work` `{job_id}` | For Cloud Tasks only. 200 when the run has ended, or was shown as failed before it could start; 403 wrong secret; 5xx to be called again |
 | `GET /health` | 200 |
 

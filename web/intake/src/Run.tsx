@@ -35,7 +35,7 @@ export function StartRun({ eventId, onStarted }: { eventId: string; onStarted: (
         </p>
       )}
       <p className="meta">
-        This runs the real agent and takes about 20 seconds, more if the server was asleep. The new result can be wrong.
+        This runs the real agent and takes about 45 seconds, more if the server was asleep. The new result can be wrong.
       </p>
       <p className="note" role="status">
         {waking && WAKING}

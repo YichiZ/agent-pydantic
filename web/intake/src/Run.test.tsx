@@ -60,7 +60,7 @@ test('running a sample again opens the run at its own address and shows its step
   replies[START] = { status: 202, body: { id: 'r1' } }
   replies[RUN] = { body: newRun() }
   await show()
-  expect(screen.getByText(/real agent.*about 20 seconds.*asleep/)).toBeTruthy()
+  expect(screen.getByText(/real agent.*about 45 seconds.*asleep/)).toBeTruthy()
   fireEvent.click(runButton())
   await pass(10)
   expect(calls.find(({ method }) => method === 'POST')?.body).toEqual({ event_id: 'fax-a' })
