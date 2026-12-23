@@ -153,7 +153,10 @@ export function App() {
                 Close
               </button>
             </header>
-            <p className="meta">Answers can be wrong. Don't enter patient details.</p>
+            <p className="meta">
+              Answers can be wrong. Questions go to OpenAI and are kept in our logs and database for at least 30 days.
+              Don't enter patient details.
+            </p>
             <Chat
               open={id && !(error && !job) ? { id: runId ?? id, isRun: runId !== null } : null}
               active={current?.cite}

@@ -31,8 +31,10 @@ page ── POST /api/chat ─► the chat agent, read-only
 | `GET /api/runs/{id}` | A run or a published result, with its steps; 404 |
 | `GET /api/runs/{id}/pages/{n}.png` | A page's image, kept by the browser for a year; 404 |
 | `POST /api/chat` `{question, chat_id?, run_id?}` | `{chat_id, answer}`; 404 no such chat or referral; 409 the last question is still being answered; 422 the question's length; 429 a limit; 503 paused or no answer |
-| `POST /internal/work` `{job_id}` | For Cloud Tasks only. 200 when the run has ended; 403 wrong secret; 5xx to be called again |
+| `POST /internal/work` `{job_id}` | For Cloud Tasks only. 200 when the run has ended, or was shown as failed before it could start; 403 wrong secret; 5xx to be called again |
 | `GET /health` | 200 |
+
+Any of them answers 408 if the request's body takes more than 10 seconds to arrive.
 
 ## Settings
 
@@ -40,7 +42,7 @@ A missing one stops the server at start, with a message that names it. A newline
 
 | Variable | Needed | What |
 |---|---|---|
-| `DATABASE_URL` | Always | The login `intake_public_app`, never the owner. On Supabase use the **session** pooler (port 5432): the transaction pooler drops the timeouts we set |
+| `DATABASE_URL` | Always | The login `intake_public_app`, never the owner. On Supabase use the **session** pooler (port 5432): the transaction pooler drops the timeouts we set. On Cloud Run it must end in `?sslmode=require` (or `verify-ca`, `verify-full`): by default Postgres goes on without encryption if TLS is refused |
 | `INTAKE_SECRET` | Always | At least 32 random characters: `openssl rand -hex 32`. Changing it gives every visitor a new day's limits |
 | `ALLOWED_ORIGIN` | Always | The page's address, such as `https://main.APP.amplifyapp.com` |
 | `TEMPORAL_ADDRESS` | Always | `localhost:7233` locally |
@@ -161,10 +163,14 @@ without `VITE_API_URL`.
 
 | What | Cost | Limit |
 |---|---|---|
-| OpenAI | About $0.006 a run | $5 a UTC day for everyone together, reserved before each call; 5 runs and 30 questions a visitor |
+| OpenAI | About $0.006 a run | $5 a UTC day for everyone together, reserved before each call; $1.50, 5 runs and 30 questions a visitor |
 | Cloud Run | About $0 when idle | None: one instance kept busy all month is about $65. A budget email goes out at $5 |
 | Cloud Tasks, Healthcare API, Secret Manager, image storage | Within the free amounts at this size | None |
 | Temporal Cloud, Supabase, Logfire | The plans already in use | |
 
 A failed run or question keeps its whole reservation, because OpenAI may have billed it. So a bad day at OpenAI can use
-up the $5 with little spent.
+up the $5 with little spent. For the first 5 minutes such a reservation counts as in progress, and the page says that it
+is busy; after that, that the budget is used up.
+
+Questions stay in Logfire as long as its plan keeps them (30 days on Personal and Team), and in the database until the
+first new run after 30 days. The page says "at least 30 days": change that line if either gets shorter.

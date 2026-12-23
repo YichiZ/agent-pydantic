@@ -3,6 +3,7 @@ never in Temporal. Its errors reach Temporal as a type and a fixed message, beca
 page's text."""
 
 import contextvars
+import time
 from collections.abc import Callable, Iterator
 from concurrent.futures import Future, wait
 from contextlib import contextmanager
@@ -28,8 +29,8 @@ from pydantic_ai.usage import UsageLimits
 from temporalio import activity
 from temporalio.exceptions import ApplicationError, CancelledError
 
-from agents.intake import pdf
-from agents.intake.agent import run_event
+from agents.intake import jobs, pdf
+from agents.intake.agent import Result, run_event
 from agents.intake.hosted import store
 from agents.intake.models import Event
 from agents.intake.ready import Deps, Ehr
@@ -47,7 +48,8 @@ LIMITS = UsageLimits(request_limit=MAX_REQUESTS, per_request_input_tokens_limit=
 SETTINGS = ModelSettings(request_timeout=REQUEST_SECONDS, timeout=REQUEST_SECONDS, max_retries=0,
                          max_tokens=MAX_OUTPUT_TOKENS)
 TRY_LATER = {408, 409, 429}  # the 4xx answers that another try can change
-ACTIVE = ('pending', 'in_progress')
+WAIT_S = 60  # for room in a busy page's budget, and for the database when an answer is paid for
+RETRY_S = 3
 FAILED = {'read': 'The fax could not be read.', 'agent': 'The referral could not be checked.'}
 FAILED_OTHERWISE = 'The run could not be finished.'
 
@@ -116,8 +118,8 @@ def _watch(call: Callable[[UUID], None], job_id: str) -> None:
 
 def _active_job(conn: psycopg.Connection, job_id: UUID) -> dict:
     """The job, if it can still run. Temporal forgets an old workflow's id, so a late second call could start again."""
-    job = store.get_run(conn, job_id)
-    if job is None or job['status'] not in ACTIVE:
+    job = store.get_active(conn, job_id)
+    if job is None:
         raise _refusal('JobEnded')
     return job
 
@@ -175,14 +177,37 @@ class Activities:
             job = _active_job(conn, job_id)
             if store.begin_step(conn, job_id, 'agent') is not None:
                 return  # paid for already
-            try:
-                reservation = store.reserve(conn, job['visitor'], 'run', RUN_RESERVE_USD)
-            except store.LimitReached as e:
-                store.fail(conn, job_id, str(e))
-                raise _refusal('LimitReached') from None
+        reservation = self._reserve(job_id, job['visitor'])
         # If this raises, the reservation stands: OpenAI may have billed the request.
         result = run_event(Event.model_validate(job['event']), Deps(ehr=self._ehr), self._model,
                            _settings(self._model), LIMITS)
-        with self._connect() as conn:  # a new one: the first could have died while the model was thinking
-            store.end_step(conn, job_id, 'agent', asdict(result), result.cost_usd)
-            store.settle(conn, reservation, result.cost_usd)
+        self._save(job_id, reservation, result)
+
+    def _reserve(self, job_id: UUID, visitor: str) -> int:
+        """Set the run's money aside. While the page is only busy, wait for room, with no connection open."""
+        give_up = time.monotonic() + WAIT_S
+        while True:
+            if activity.is_cancelled():  # `_watch` has left, and another attempt may be paying
+                raise CancelledError('Cancelled')
+            with self._connect() as conn:
+                _active_job(conn, job_id)  # it could have been ended meanwhile
+                try:
+                    return store.reserve(conn, visitor, 'run', RUN_RESERVE_USD)
+                except store.LimitReached as e:
+                    if not isinstance(e, store.Busy) or time.monotonic() >= give_up:
+                        store.fail(conn, job_id, str(e))
+                        raise _refusal('LimitReached') from None
+            time.sleep(RETRY_S)
+
+    def _save(self, job_id: UUID, reservation: int, result: Result) -> None:
+        """Keep trying while the database is away: the answer is paid for. Saving it twice changes nothing."""
+        give_up = time.monotonic() + WAIT_S
+        while True:
+            try:
+                with self._connect() as conn:  # a new one: the first could have died while the model was thinking
+                    store.end_step(conn, job_id, 'agent', asdict(result), result.cost_usd)
+                    return store.settle(conn, reservation, result.cost_usd)
+            except (jobs.Unavailable, psycopg.OperationalError):
+                if time.monotonic() >= give_up:
+                    raise
+            time.sleep(RETRY_S)

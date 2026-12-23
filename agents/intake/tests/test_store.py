@@ -225,11 +225,11 @@ def test_a_visitors_31st_question_is_refused(public_database):
 
 
 def test_parallel_reservations_stay_under_the_days_total(public_database):
-    results = in_parallel(20, lambda conn: store.reserve(conn, 'ann', 'run', 0.45))
+    results = in_parallel(20, lambda conn: store.reserve(conn, str(uuid4()), 'run', 0.45))
     assert len(accepted(results)) == 11
     assert float(public_database.execute('SELECT sum(reserved_usd) FROM intake_public.usage').fetchone()[0]) == 4.95
     store.reserve(public_database, 'ann', 'chat', 0.05)  # exactly $5
-    with pytest.raises(store.LimitReached, match='budget'):
+    with pytest.raises(store.Busy):
         store.reserve(public_database, 'bob', 'chat', 0.001)
 
 
@@ -242,18 +242,14 @@ def test_retries_reserve_money_and_do_not_count_as_runs(public_database):
 
 
 def test_a_reservation_counts_in_full_until_settled(public_database):
-    first = store.reserve(public_database, 'ann', 'run', 5)
+    first = store.reserve(public_database, 'ann', 'run', 1.5)
     with pytest.raises(store.LimitReached):
         store.reserve(public_database, 'ann', 'run', 0.01)
-    with pytest.raises(store.LimitReached, match='budget'):
-        new_run(public_database)
-    assert count(public_database, 'jobs') == 0
     store.settle(public_database, first, None)  # unknown cost
     with pytest.raises(store.LimitReached):
         store.reserve(public_database, 'ann', 'run', 0.01)
     store.settle(public_database, first, 0.006)
-    store.reserve(public_database, 'ann', 'run', 4.9)
-    new_run(public_database)
+    store.reserve(public_database, 'ann', 'run', 1.4)
 
 
 @pytest.mark.parametrize('usd', [-1, float('nan'), float('inf')])
@@ -271,14 +267,14 @@ def test_yesterday_in_utc_does_not_count(public_database, zone):
     for _ in range(5):
         new_run(public_database)
     for _ in range(30):
-        store.reserve(public_database, 'ann', 'chat', 0.1)
+        store.reserve(public_database, 'ann', 'chat', 0.04)
     assert public_database.execute("SELECT DISTINCT day = (now() AT TIME ZONE 'utc')::date FROM intake_public.usage"
                                    ).fetchall() == [(True,)]
     public_database.execute("UPDATE intake_public.jobs "
                             "SET created_at = date_trunc('day', now(), 'UTC') - interval '1 minute'")
     public_database.execute('UPDATE intake_public.usage SET day = day - 1')
     new_run(public_database)
-    store.reserve(public_database, 'ann', 'chat', 5)
+    store.reserve(public_database, 'ann', 'chat', 1.5)
 
 
 # Chats and deletion

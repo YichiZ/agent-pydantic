@@ -18,10 +18,12 @@ from threading import Lock
 import logfire
 import psycopg
 import pytest
+from psycopg.rows import dict_row
 
 from agents.intake import jobs
 from agents.intake.__main__ import trace_to_logfire
-from agents.intake.chat import Answer, ChatDeps, ask, find_local
+from agents.intake.chat import Answer, ChatDeps, ask
+from agents.intake.hosted import store
 from agents.intake.medplum import Medplum, dotenv_settings
 
 DOTENV = dotenv_settings()  # read at import, set only inside the live fixture
@@ -36,6 +38,20 @@ pytestmark = [
                        reason='needs MEDPLUM_BASE_URL and DATABASE_URL in .env'),
     pytest.mark.skipif(not (Path.home() / '.codex' / 'auth.json').exists(), reason='needs `codex login`'),
 ]
+
+
+def find_referrals(conn: psycopg.Connection, text: str, decision: str | None) -> tuple[int, list[dict]]:
+    """`store.find` for healthcare_intake, where the results behind the evals are."""
+    rows = conn.cursor(row_factory=dict_row).execute("""
+        SELECT id, event_id, event - 'pages' AS event, status, decision, output_md, count(*) OVER () AS total
+        FROM healthcare_intake.jobs
+        WHERE (%(decision)s::text IS NULL OR decision = %(decision)s)
+          AND concat_ws(' ', event_id, output_md, (SELECT string_agg(page->>'text', ' ')
+                FROM jsonb_array_elements(event->'pages') page)) ~* ALL (%(words)s::text[])
+        ORDER BY (event->>'received_at')::timestamptz DESC, event_id LIMIT %(limit)s""",
+        {'decision': decision, 'words': [rf'\m{word}' for word in re.findall(r'\w+', text)],
+         'limit': store.MAX_FOUND}).fetchall()
+    return rows[0]['total'] if rows else 0, rows
 
 
 def problems(case: dict, answer: Answer, events: dict) -> list[str]:
@@ -81,7 +97,7 @@ def live():
             for decision in ('ready', 'missing_docs'):
                 assert {r['event_id'] for r in rows if r['decision'] == decision} == set(FILE[decision]), \
                     'an event was run again with another decision: update chat_questions.json'
-            deps = ChatDeps(ehr=ehr, find=partial(reading, find_local), get=partial(reading, jobs.get_job))
+            deps = ChatDeps(ehr=ehr, find=partial(reading, find_referrals), get=partial(reading, jobs.get_job))
             yield deps, {r['id']: r['event_id'] for r in rows}, loop, {}
 
 

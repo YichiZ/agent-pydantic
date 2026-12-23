@@ -30,7 +30,7 @@ from temporalio.client import Client
 from agents.intake import jobs
 from agents.intake.chat import CHAT_RESERVE_USD, MAX_QUESTION, ChatDeps, ask
 from agents.intake.hosted import store
-from agents.intake.hosted.activities import ACTIVE, Activities
+from agents.intake.hosted.activities import Activities
 from agents.intake.hosted.errors import NO_RUN, PlainErrors, add_error_handlers, log_error
 from agents.intake.hosted.run import work
 from agents.intake.hosted.settings import Settings, SettingsError, cleaned, load
@@ -175,10 +175,9 @@ def find_run(job_id: UUID) -> dict:
 
 
 def can_work(job_id: UUID) -> bool:
-    """Not for a job that ended or never was: Cloud Tasks would call again for any answer but a 2xx."""
+    """Not for a job that ended, was lost or never was: Cloud Tasks would call again for any answer but a 2xx."""
     with database() as conn:
-        job = store.get_run(conn, job_id)
-    return job is not None and job['status'] in ACTIVE
+        return store.get_active(conn, job_id) is not None
 
 
 def draw(job_id: UUID, number: int) -> bytes:

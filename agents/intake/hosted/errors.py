@@ -1,6 +1,7 @@
 """One plain answer for each kind of error, and a log line with its type only: an error's message can hold a page's
 text, or the database's address."""
 
+import asyncio
 import logging
 
 from fastapi import FastAPI, Request
@@ -16,6 +17,7 @@ from agents.intake.server import error
 
 NO_RUN = 'No such run.'
 BAD_QUESTION = f'Ask a question of 1 to {MAX_QUESTION} characters.'
+BODY_S = 10  # for a request's whole body to arrive. The largest is 10 kB.
 log = logging.getLogger('intake')
 
 
@@ -23,9 +25,31 @@ def log_error(what: str, e: BaseException) -> None:
     log.error('%s: %s', what, type(e).__name__)
 
 
+def _in_time(receive: Receive) -> Receive:
+    """`receive`, refusing a body that takes too long: each request holds one of the server's 80 places. Once the body
+    is there nothing is cut: the next message is the visitor leaving, however long the answer takes."""
+    deadline, arrived = None, False
+
+    async def timed() -> Message:
+        nonlocal deadline, arrived
+        if arrived:
+            return await receive()
+        deadline = deadline or asyncio.get_running_loop().time() + BODY_S
+        try:
+            async with asyncio.timeout_at(deadline):
+                message = await receive()
+        except TimeoutError:
+            raise HTTPException(408, 'The request did not arrive in time.', {'Connection': 'close'}) from None
+        arrived = not message.get('more_body', False)
+        return message
+
+    return timed
+
+
 class PlainErrors:
     """Answers an error nobody expected. Starlette's own handler for those is outside the CORS headers, so the page
-    couldn't read its answer, and it passes the error on to Uvicorn, which logs the message."""
+    couldn't read its answer, and it passes the error on to Uvicorn, which logs the message. Also drops a request whose
+    body doesn't arrive."""
 
     def __init__(self, app: ASGIApp):
         self.app = app
@@ -39,7 +63,7 @@ class PlainErrors:
             await send(message)
 
         try:
-            await self.app(scope, receive, watched)
+            await self.app(scope, _in_time(receive), watched)
         except Exception as e:
             if started or scope['type'] != 'http':
                 raise  # such as FastAPI's own signal that it has refused a large body
@@ -50,7 +74,9 @@ class PlainErrors:
 def add_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(HTTPException)
     async def refused(_request: Request, e: HTTPException) -> JSONResponse:
-        return error(e.status_code, e.detail)
+        response = error(e.status_code, e.detail)
+        response.headers.update(e.headers or {})
+        return response
 
     @app.exception_handler(store.LimitReached)
     async def limited(_request: Request, e: store.LimitReached) -> JSONResponse:

@@ -80,6 +80,7 @@ class Hosted:
         self.path.write_bytes(b'%PDF')
         self.job_id = str(store.create_run(conn, 'fax-1', str(self.path), pdf.sha256(self.path), 'ann'))
         self.model = Counted(scripted_model([], REVIEW))
+        self.ehr = FakeEhr([PATIENT], {'p1': [COVERAGE]})
         monkeypatch.setattr(pdf, 'load_event', self._load)
 
     def _load(self, _path):
@@ -88,7 +89,7 @@ class Hosted:
 
     @property
     def activities(self) -> Activities:
-        return Activities(jobs.connect, FakeEhr([PATIENT], {'p1': [COVERAGE]}), self.model.model)
+        return Activities(jobs.connect, self.ehr, self.model.model)
 
     def fail_first(self, owner, name: str, error: Exception, times: int = 1) -> None:
         """The first calls of a function raise `error`, then it works."""
@@ -223,7 +224,8 @@ def test_ready_without_support_ends_as_in_the_terminal(hosted):
 
 
 def test_a_reached_limit_says_so_and_is_not_tried_again(hosted):
-    store.reserve(hosted.conn, 'bob', 'run', store.DAILY_USD - 0.01)
+    hosted.conn.execute("""INSERT INTO intake_public.usage (day, visitor, kind, reserved_usd, actual_usd)
+        VALUES ((now() AT TIME ZONE 'utc')::date, 'bob', 'run', 4.99, 4.99)""")
     job = hosted.work()
     assert job['status'] == 'failed'
     assert job['error'].startswith("Today's budget")
@@ -239,6 +241,12 @@ def test_a_changed_pdf_is_refused(hosted):
 def test_an_ended_job_is_not_run(hosted):
     store.fail(hosted.conn, UUID(hosted.job_id), 'It never started.')
     assert hosted.work()['error'] == 'It never started.'
+    assert (hosted.reads, hosted.model.requests) == (0, 0)
+
+
+def test_a_job_lost_before_its_first_step_is_not_run(hosted):
+    hosted.conn.execute("UPDATE intake_public.jobs SET created_at = now() - interval '6 minutes'")
+    assert hosted.work()['error'] == 'The run did not start. Try again.'
     assert (hosted.reads, hosted.model.requests) == (0, 0)
 
 

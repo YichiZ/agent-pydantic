@@ -14,6 +14,7 @@ SECRET = 'a-test-secret-of-more-than-32-characters'
 LOCAL = {'DATABASE_URL': 'postgres://db', 'TEMPORAL_ADDRESS': 'localhost:7233', 'INTAKE_SECRET': SECRET,
          'ALLOWED_ORIGIN': 'http://localhost:5173', 'INTAKE_MODEL': 'openai-codex:gpt-6.1-terra'}
 CLOUD = LOCAL | {
+    'DATABASE_URL': 'postgresql://u:hidden@db/x?sslmode=require',
     'K_SERVICE': 'intake', 'OPENAI_API_KEY': 'k', 'LOGFIRE_TOKEN': 't', 'TEMPORAL_NAMESPACE': 'n',
     'TEMPORAL_API_KEY': 'a', 'GOOGLE_FHIR_STORE': 'https://fhir', 'PUBLIC_URL': 'https://api.example',
     'TASKS_QUEUE': 'projects/p/locations/l/queues/q', 'INTAKE_MODEL': 'openai:gpt-6.1-terra'}
@@ -46,11 +47,20 @@ def test_cloud_run_needs_every_setting(name, value):
     (LOCAL | {'INTAKE_SECRET': 'short-one'}, 'at least 32'),
     (LOCAL | {'TASKS_QUEUE': CLOUD['TASKS_QUEUE']}, 'PUBLIC_URL'),
     (CLOUD | {'TASKS_QUEUE': 'my-queue'}, 'TASKS_QUEUE must'),
-    (CLOUD | {'INTAKE_MODEL': 'openai:gpt-9-dear'}, 'INTAKE_MODEL must')])
+    (CLOUD | {'INTAKE_MODEL': 'openai:gpt-9-dear'}, 'INTAKE_MODEL must'),
+    *((CLOUD | {'DATABASE_URL': f'postgresql://u:hidden@db/x{end}'}, 'DATABASE_URL must')
+      for end in ('', '?sslmode=prefer', '?sslmode=disable', '?sslmode=require&sslmode=allow', '?hidden')),
+    (CLOUD | {'DATABASE_URL': 'hidden'}, 'DATABASE_URL must')])
 def test_wrong_settings_name_the_variable_and_not_its_value(env, message):
     with pytest.raises(SettingsError, match=message) as e:
         load(env)
-    assert 'short-one' not in str(e.value) and 'dear' not in str(e.value) and 'my-queue' not in str(e.value)
+    assert not any(value in str(e.value) for value in ('short-one', 'dear', 'my-queue', 'hidden'))
+
+
+@pytest.mark.parametrize('mode', ['require', 'verify-ca', 'verify-full'])
+def test_cloud_run_takes_an_encrypted_database(mode):
+    load(CLOUD | {'DATABASE_URL': f'postgresql://u:p@db/x?sslmode={mode}'})
+    load(CLOUD | {'DATABASE_URL': f'host=db sslmode={mode}'})
 
 
 @pytest.mark.parametrize(('value', 'paused'), [('1', True), ('true\n', True), ('0', False), ('', False)])

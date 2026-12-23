@@ -14,6 +14,7 @@ from agents.intake.hosted import store
 from agents.intake.hosted.settings import load
 from agents.intake.tests.fakes import scripted_model
 from agents.intake.tests.test_app import ENV, GET, PUBLISHED, QUOTED, client, hosted, said  # noqa: F401 (fixtures)
+from agents.intake.tests.test_budget import spend
 
 BY_PATIENT = ('find_patient', {'name': 'Maria Garcia', 'birthdate': '1961-04-07'})
 
@@ -101,8 +102,25 @@ def test_the_31st_question_and_the_days_budget(hosted, client):
     refused = client.post('/api/chat', json={'question': 'Why?'}, headers={'x-forwarded-for': '203.0.113.7'})
     assert refused.status_code == 429 and '30 questions' in refused.json()['error']
     assert ask(client).status_code == 200
-    store.reserve(hosted.conn, 'bob', 'run', 4.6)
-    assert ask(client).status_code == 429
+    spent = spend(hosted.conn, 'bob', 4.99, settled=False)
+    busy = ask(client)
+    store.settle(hosted.conn, spent, 4.99)
+    used = ask(client)
+    assert (busy.status_code, used.status_code) == (429, 429)
+    assert 'in a minute' in busy.json()['error'] and 'used up' in used.json()['error']
+
+
+def test_a_visitor_whose_questions_all_fail_closes_the_chat_only_for_themselves(hosted):
+    def broken(_messages, _info):
+        raise RuntimeError
+
+    def ask_from(client, address):
+        return client.post('/api/chat', json={'question': 'Why?'}, headers={'x-forwarded-for': address}).status_code
+
+    with hosted.client(FunctionModel(broken)) as client:
+        assert [ask_from(client, '203.0.113.7') for _ in range(15)] == [503] * 4 + [429] * 11
+    with hosted.client() as client:
+        assert ask_from(client, '203.0.113.8') == 200
 
 
 def test_a_failed_question_keeps_its_reservation(hosted, caplog):

@@ -65,7 +65,7 @@ const activeBoxes = () => [...document.querySelectorAll<HTMLElement>('.box.activ
 
 test('Enter asks about the open referral, and the answer is announced', async () => {
   await show()
-  expect(screen.getByText("Answers can be wrong. Don't enter patient details.")).toBeTruthy()
+  expect(screen.getByText("Answers can be wrong. Questions go to OpenAI and are kept in our logs and database for at least 30 days. Don't enter patient details.")).toBeTruthy()
   chat = says('Aetna asks for six weeks.', cite())
   await ask('Why is this held?')
   expect(asked()).toEqual([{ question: 'Why is this held?', run_id: 'job-a' }])

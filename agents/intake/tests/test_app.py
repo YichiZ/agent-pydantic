@@ -194,6 +194,25 @@ def test_work_that_another_try_cannot_change_is_accepted(hosted, client):
     assert hosted.worked == []
 
 
+@pytest.mark.parametrize(('status', 'column', 'minutes', 'error'), [
+    ('pending', 'created_at', 6, 'The run did not start. Try again.'),
+    ('in_progress', 'started_at', 16, 'The run could not be finished.')])
+def test_a_late_task_does_not_run_what_the_page_shows_as_failed(hosted, client, status, column, minutes, error):
+    job_id = hosted.run(status=status, **{column: datetime.now(UTC) - timedelta(minutes=minutes)})
+    assert client.get(f'/api/runs/{job_id}').json()['error'] == error
+    assert client.post('/internal/work', json={'job_id': str(job_id)}, headers=work_header()).status_code == 200
+    assert hosted.worked == []
+    assert hosted.rows("SELECT status, error FROM intake_public.jobs WHERE visitor IS NOT NULL") == [('failed', error)]
+
+
+def test_a_second_delivery_joins_a_live_run_however_long_it_was_queued(hosted, client):
+    now = datetime.now(UTC)
+    job_id = hosted.run(status='in_progress', created_at=now - timedelta(minutes=30),
+                        started_at=now - timedelta(minutes=11))
+    assert client.post('/internal/work', json={'job_id': str(job_id)}, headers=work_header()).status_code == 200
+    assert hosted.worked == [job_id]
+
+
 def test_work_is_tried_again_when_temporal_is_down(hosted, client, monkeypatch, caplog):
     async def down(_self, _job_id):
         raise RuntimeError('secret detail')

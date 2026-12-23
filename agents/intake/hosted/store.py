@@ -2,7 +2,8 @@
 they have spent. A row of `jobs` with no visitor is a published result. Limits are per UTC day."""
 
 import re
-from datetime import date
+from contextlib import suppress
+from datetime import UTC, date, datetime, timedelta
 from typing import Literal
 from uuid import UUID
 
@@ -14,10 +15,22 @@ from agents.intake.jobs import DECISIONS
 from agents.intake.models import Event
 
 DAILY_USD = 5  # OpenAI, for everyone together
+VISITOR_USD = 1.5  # of it, for each visitor: a run and a question at once, and a few that fail
+# A reservation is settled by then, or its request failed: an answer takes up to 150 s and the agent step 4 minutes.
+IN_PROGRESS = timedelta(minutes=5)
 RUNS_PER_DAY = 5  # each visitor
 QUESTIONS_PER_DAY = 30  # each visitor
 KEEP_DAYS = 30
 MAX_FOUND = 100
+
+USED_UP = ("Today's budget for this page is used up. Try again after midnight UTC.",
+           "You have used your share of today's budget. Try again after midnight UTC.")
+BUSY = ('The page is busy. Try again in a minute.', 'You have too much in progress. Try again in a minute.')
+
+ACTIVE = ('pending', 'in_progress')
+# After this long nothing should be working on the run: its task was lost, or its workflow's 12 minutes are over.
+LOST = {'pending': (timedelta(minutes=5), 'created_at', 'The run did not start. Try again.'),
+        'in_progress': (timedelta(minutes=15), 'started_at', 'The run could not be finished.')}
 
 APP_ROLE = 'intake_public_app'
 TABLES = ('jobs', 'job_steps', 'chats', 'chat_messages', 'usage')
@@ -87,6 +100,10 @@ class LimitReached(Exception):
     """A limit refused the request. The message is safe to show the visitor."""
 
 
+class Busy(LimitReached):
+    """Only what is in progress stands in the way, so there may be room again in a minute."""
+
+
 def init(conn: psycopg.Connection) -> None:
     """Create what is missing and give the server's login its rights; rows are kept. The role must exist already."""
     with conn.transaction():
@@ -109,28 +126,45 @@ def _lock_today(conn: psycopg.Connection) -> date:
         FROM (SELECT (now() AT TIME ZONE 'utc')::date AS day) today""").fetchone()[0]
 
 
-def _check_budget(conn: psycopg.Connection, day: date, usd: float) -> None:
-    """Refuse unless `usd` more fits in the day's total, or any money is left when `usd` is 0."""
-    spent, total = conn.execute("""
-        SELECT spent, spent + %s::numeric FROM (
-          SELECT coalesce(sum(coalesce(actual_usd, reserved_usd)), 0) AS spent
-          FROM intake_public.usage WHERE day = %s) today""", (usd, day)).fetchone()
-    if spent >= DAILY_USD or not total.is_finite() or total > DAILY_USD:
-        raise LimitReached("Today's budget for this page is used up. Try again after midnight UTC.")
+def _is_full(conn: psycopg.Connection, day: date, visitor: str | None, usd: float, cap: float) -> tuple[bool, bool]:
+    """Whether `usd` more would pass `cap`, or nothing is left when `usd` is 0: without the money that requests in
+    progress hold, and with it. For one visitor, or for everyone if None. NaN sorts above every number in Postgres."""
+    return conn.execute("""
+        SELECT used >= %(cap)s OR used + %(usd)s::numeric > %(cap)s,
+               held >= %(cap)s OR held + %(usd)s::numeric > %(cap)s
+        FROM (SELECT coalesce(sum(coalesce(actual_usd, reserved_usd)), 0) AS held,
+                coalesce(sum(coalesce(actual_usd, reserved_usd))
+                  FILTER (WHERE actual_usd IS NOT NULL OR created_at < now() - %(in_progress)s), 0) AS used
+              FROM intake_public.usage
+              WHERE day = %(day)s AND (%(visitor)s::text IS NULL OR visitor = %(visitor)s)) today""",
+        {'cap': cap, 'usd': usd, 'in_progress': IN_PROGRESS, 'day': day, 'visitor': visitor}).fetchone()
+
+
+def _check_budget(conn: psycopg.Connection, day: date, visitor: str, usd: float) -> None:
+    """Refuse unless `usd` more fits in the day's money for everyone, and in this visitor's part of it."""
+    full = [_is_full(conn, day, None, usd, DAILY_USD), _is_full(conn, day, visitor, usd, VISITOR_USD)]
+    for (used_up, _), message in zip(full, USED_UP):
+        if used_up:
+            raise LimitReached(message)
+    for (_, busy), message in zip(full, BUSY):
+        if busy:
+            raise Busy(message)
 
 
 def create_run(conn: psycopg.Connection, event_id: str, pdf_path: str, pdf_sha256: str, visitor: str) -> UUID:
-    """A visitor's new job, pending, which counts as one of their runs today. Its money is reserved later, by each
-    attempt of the agent. Also deletes what is too old to keep."""
+    """A visitor's new job, pending, which counts as one of their runs today unless the page turns out to be too busy
+    for it. Its money is reserved later, by each attempt of the agent. Also deletes what is too old to keep."""
     if not visitor:
         raise ValueError('a run needs a visitor: a job without one is a published result')
     with conn.transaction():
         day = _lock_today(conn)
         runs = conn.execute("""SELECT count(*) FROM intake_public.jobs
-            WHERE visitor = %s AND (created_at AT TIME ZONE 'utc')::date = %s""", (visitor, day)).fetchone()[0]
+            WHERE visitor = %s AND (created_at AT TIME ZONE 'utc')::date = %s
+              AND NOT coalesce(error = ANY(%s), false)""", (visitor, day, list(BUSY))).fetchone()[0]
         if runs >= RUNS_PER_DAY:
             raise LimitReached(f'You have used your {RUNS_PER_DAY} runs for today. Try again after midnight UTC.')
-        _check_budget(conn, day, 0)
+        with suppress(Busy):  # there may be room by the time it reserves
+            _check_budget(conn, day, visitor, 0)
         delete_old(conn)
         return conn.execute("""INSERT INTO intake_public.jobs (event_id, pdf_path, pdf_sha256, visitor)
             VALUES (%s, %s, %s, %s) RETURNING id""", (event_id, pdf_path, pdf_sha256, visitor)).fetchone()[0]
@@ -192,6 +226,25 @@ def get_run(conn: psycopg.Connection, job_id: UUID) -> dict | None:
     return job | {'steps': steps}
 
 
+def lost(job: dict, now: datetime | None = None) -> str | None:
+    """What the page says about a job that nothing works on any more, or None. Such a job must not run later."""
+    limit, since, message = LOST.get(job['status'], (None, '', None))
+    return message if limit and (now or datetime.now(UTC)) - job[since] > limit else None
+
+
+def get_active(conn: psycopg.Connection, job_id: UUID) -> dict | None:
+    """The job, if it can still run. One that was lost is failed: the page shows it so, and has stopped asking."""
+    with conn.transaction():
+        conn.execute('SELECT 1 FROM intake_public.jobs WHERE id = %s FOR UPDATE', (job_id,))  # it could just start
+        job = get_run(conn, job_id)
+        if job is None or job['status'] not in ACTIVE:
+            return None
+        if message := lost(job):
+            fail(conn, job_id, message)
+            return None
+        return job
+
+
 def find(conn: psycopg.Connection, text: str, decision: str | None) -> tuple[int, list[dict]]:
     """How many published results match, and the newest of them without their pages. Each word of `text` must start a
     word of the summary or the fax: "king" finds Ethan King, not smoking."""
@@ -218,7 +271,7 @@ def reserve(conn: psycopg.Connection, visitor: str, kind: Literal['run', 'chat']
             if questions >= QUESTIONS_PER_DAY:
                 raise LimitReached(
                     f'You have asked your {QUESTIONS_PER_DAY} questions for today. Try again after midnight UTC.')
-        _check_budget(conn, day, usd)
+        _check_budget(conn, day, visitor, usd)
         return conn.execute("""INSERT INTO intake_public.usage (day, visitor, kind, reserved_usd)
             VALUES (%s, %s, %s, %s) RETURNING id""", (day, visitor, kind, usd)).fetchone()[0]
 

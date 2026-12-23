@@ -3,7 +3,6 @@ are in web/intake/src/api.ts. A row also holds the visitor's hash and a file pat
 
 from collections.abc import Callable
 from contextlib import AbstractContextManager
-from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from uuid import UUID
 
@@ -12,24 +11,12 @@ import psycopg
 from agents.intake.chat import Answer, Cite
 from agents.intake.citations import find, split_title
 from agents.intake.hosted import store
-from agents.intake.hosted.activities import ACTIVE
 from agents.intake.hosted.workflow import STEPS
 from agents.intake.models import Page, load_metadata
 from agents.intake.ready import Ehr
 from agents.intake.server import detailed
 
 EVENTS = Path(__file__).parents[1] / 'events'
-# After this long nothing is working on the run any more: its task was lost, or its workflow's 12 minutes are over.
-LOST = {'pending': (timedelta(minutes=5), 'created_at', 'The run did not start. Try again.'),
-        'in_progress': (timedelta(minutes=15), 'started_at', 'The run could not be finished.')}
-
-
-def _with_lost(job: dict, now: datetime) -> dict:
-    """The job, shown as failed if it was lost. The row stays: its task may still arrive."""
-    limit, since, message = LOST.get(job['status'], (None, '', ''))
-    if limit is None or now - job[since] <= limit:
-        return job
-    return job | {'status': 'failed', 'error': message}
 
 
 def _step(name: str, row: dict | None, status: str) -> dict:
@@ -41,13 +28,14 @@ def _step(name: str, row: dict | None, status: str) -> dict:
     elif row is None:
         shown = 'pending'
     else:
-        shown = 'in_progress' if status in ACTIVE else 'failed'
+        shown = 'in_progress' if status in store.ACTIVE else 'failed'
     return {'step': name, 'status': shown, 'seconds': seconds}
 
 
-def run_json(job: dict, now: datetime | None = None) -> dict:
+def run_json(job: dict) -> dict:
     """`job` is from `store.get_run`. Until the fax is read, its sender and time come from the sample's own file."""
-    job = _with_lost(job, now or datetime.now(UTC))
+    if message := store.lost(job):
+        job = job | {'status': 'failed', 'error': message}
     if job['event'] is None:
         metadata = load_metadata(EVENTS / f'{job["event_id"]}.json').model_dump(mode='json')
         job = job | {'event': metadata | {'pages': []}}

@@ -19,12 +19,10 @@ from pydantic_ai.messages import (
 from pydantic_ai.models.function import FunctionModel
 from pydantic_ai.usage import RequestUsage
 
-from agents.intake import chat, jobs
-from agents.intake.agent import Result
-from agents.intake.chat import UNANSWERED, ChatDeps, ask, find_local
+from agents.intake import chat
+from agents.intake.chat import UNANSWERED, ChatDeps, ask
 from agents.intake.hosted import store
 from agents.intake.medplum import MedplumError
-from agents.intake.models import Event
 from agents.intake.tests.fakes import FakeEhr, scripted_model
 from agents.intake.tests.test_agent import COVERAGE, EVENT, PATIENT
 from agents.intake.tests.test_chat_e2e import problems
@@ -277,18 +275,6 @@ def test_reserve_covers_the_most_expensive_question():
     costs = [spend(calls) for calls in range(1, 12)]
     assert max(costs) <= chat.CHAT_RESERVE_USD <= 2 * max(costs)
     assert chat.SETTINGS['max_retries'] == 0 and chat.SETTINGS['timeout'] == 90
-
-
-def test_find_local(database):
-    event = Event.model_validate(EVENT.model_dump() | {'pages': [{'page': 1, 'text': FAX, 'words': words(FAX, 0.1)}]})
-    job_id = jobs.start_job(database, event, '/x.pdf', 'abc')
-    jobs.complete_job(database, job_id, Result('fax-1', 'NEEDS REVIEW', SUMMARY, 1.0, None, 1))
-    for text, decision, total in (('', None, 1), ('King thera', 'needs_review', 1), ('ing', None, 0), ('', 'ready', 0)):
-        assert find_local(database, text, decision)[0] == total
-    local = ChatDeps(ehr=None, find=partial(find_local, database), get=partial(jobs.get_job, database))
-    cite = QUOTED | {'job_id': str(job_id)}
-    model = scripted_model([FIND, ('get_referral', {'job_id': str(job_id)})], said(cite))
-    assert asyncio.run(ask('Why?', [], local, model))[0].paragraphs[0].cites[0].job_id == job_id
 
 
 def test_hosted_tables(public_database):

@@ -9,6 +9,9 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from ipaddress import AddressValueError, IPv4Address, IPv6Address, IPv6Network, ip_address
 
+import psycopg
+from psycopg.conninfo import conninfo_to_dict
+
 from agents.intake.hosted.activities import PRICED_MODEL
 
 ALWAYS = ('DATABASE_URL', 'TEMPORAL_ADDRESS', 'INTAKE_SECRET', 'ALLOWED_ORIGIN')
@@ -17,6 +20,7 @@ ON_CLOUD_RUN = ('OPENAI_API_KEY', 'LOGFIRE_TOKEN', 'TEMPORAL_NAMESPACE', 'TEMPOR
 OPTIONAL = ('INTAKE_MODEL', 'INTAKE_PAUSED')
 MODEL = f'openai:{PRICED_MODEL}'
 MIN_SECRET = 32  # characters. Anyone who guessed it could turn a visitor's hash back into an address.
+ENCRYPTED = ('require', 'verify-ca', 'verify-full')  # Postgres's default goes on in plain text if TLS is refused
 QUEUE = re.compile(r'projects/[^/\s]+/locations/[^/\s]+/queues/[\w-]+')
 
 
@@ -60,6 +64,13 @@ class Settings:
         return hmac.new(self.visitor_key, text.encode(), hashlib.sha256).hexdigest()
 
 
+def _is_encrypted(database_url: str) -> bool:
+    try:
+        return conninfo_to_dict(database_url).get('sslmode') in ENCRYPTED
+    except psycopg.Error:  # its message quotes the address
+        return False
+
+
 def _check(env: Mapping[str, str], hosted: bool) -> None:
     model = env.get('INTAKE_MODEL') or MODEL
     needed = ALWAYS + (ON_CLOUD_RUN if hosted else ())
@@ -73,6 +84,9 @@ def _check(env: Mapping[str, str], hosted: bool) -> None:
         raise SettingsError(f'INTAKE_SECRET must have at least {MIN_SECRET} characters')
     if env.get('TASKS_QUEUE') and not QUEUE.fullmatch(env['TASKS_QUEUE']):
         raise SettingsError('TASKS_QUEUE must look like projects/P/locations/L/queues/Q')
+    if hosted and not _is_encrypted(env['DATABASE_URL']):
+        raise SettingsError(f'DATABASE_URL must be a Postgres address with sslmode={", ".join(ENCRYPTED[:2])} or '
+                            f'{ENCRYPTED[2]} on Cloud Run')
     if hosted and model != MODEL:  # the daily limit counts in this model's prices
         raise SettingsError(f'INTAKE_MODEL must be {MODEL} on Cloud Run')
 

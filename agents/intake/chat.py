@@ -11,9 +11,7 @@ from typing import Literal
 from uuid import UUID
 
 import httpx
-import psycopg
 from genai_prices import Usage, calc_price
-from psycopg.rows import dict_row
 from pydantic import BaseModel, Field
 from pydantic_ai import Agent, ModelRetry, NativeOutput, RunContext, UsageLimits
 from pydantic_ai.exceptions import UnexpectedModelBehavior
@@ -36,7 +34,6 @@ from agents.intake.medplum import Medplum, MedplumError
 from agents.intake.models import Page
 
 MAX_QUESTION = 500  # characters
-MAX_FOUND = 100
 CORRECTIONS = 2
 REQUEST_TIMEOUT_S = 90
 ANSWER_TIMEOUT_S = 150  # for the whole answer
@@ -122,27 +119,12 @@ class Seen:
 
 @dataclass
 class ChatDeps:
-    """`find` and `get` read the referrals: `store.find` and `store.get_run` when hosted, `find_local` and
-    `jobs.get_job` in the local viewer, each with its connection filled in."""
+    """`find` and `get` read the referrals: `store.find` and `store.get_run`, with their connection filled in."""
     ehr: Medplum
     find: Callable[[str, str | None], tuple[int, list[dict]]]
     get: Callable[[UUID], dict | None]
     run_id: UUID | None = None  # the referral the visitor has open
     seen: Seen = field(default_factory=Seen)
-
-
-def find_local(conn: psycopg.Connection, text: str, decision: str | None) -> tuple[int, list[dict]]:
-    """`store.find` for the local viewer's table."""
-    rows = conn.cursor(row_factory=dict_row).execute("""
-        SELECT id, event_id, event - 'pages' AS event, status, decision, output_md, count(*) OVER () AS total
-        FROM healthcare_intake.jobs
-        WHERE (%(decision)s::text IS NULL OR decision = %(decision)s)
-          AND concat_ws(' ', event_id, output_md, (SELECT string_agg(page->>'text', ' ')
-                FROM jsonb_array_elements(event->'pages') page)) ~* ALL (%(words)s::text[])
-        ORDER BY (event->>'received_at')::timestamptz DESC, event_id LIMIT %(limit)s""",
-        {'decision': decision, 'words': [rf'\m{word}' for word in re.findall(r'\w+', text)],
-         'limit': MAX_FOUND}).fetchall()
-    return rows[0]['total'] if rows else 0, rows
 
 
 def _fits(seen: Seen, result: object) -> bool:

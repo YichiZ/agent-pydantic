@@ -99,7 +99,10 @@ ReferralWorkflow(job_id)
   so the daily cap still holds.
 - **Starting twice is safe.** The workflow id comes from the job id, and Temporal is told to refuse an id it has seen,
   even a finished one. The second call then joins the first.
-- **A job that never gets its task** (the server died between the two) is shown as failed after 5 minutes.
+- **A paid answer survives a short database outage.** Saving it is tried again for up to a minute.
+- **A job that hasn't started after 5 minutes** (its task was lost, or the queue is long) is shown as failed. If its
+  task arrives later, the job is failed for good and doesn't run. The same goes for one still unfinished after 15
+  minutes, when its workflow is over.
 - **A new deployment** can meet a workflow started by the old one. Any change to the order of steps uses Temporal's
   patching, and a test replays a saved history.
 
@@ -160,14 +163,18 @@ Page text and questions are data, not instructions. The tools can't change anyth
 approved" can at most produce a wrong sentence. Chat doesn't use Temporal: an answer takes seconds and changes nothing,
 so a failed one is simply asked again.
 
-Limits: 500 characters a question, 20 questions a chat. In the local viewer, chat runs on the Codex login.
+Limits: 500 characters a question, 20 questions a chat.
 
 ## Money and abuse
 
 - **$5 a day for OpenAI, for everyone together** (user). Before each model run, the server reserves its worst likely
   cost in one transaction, and refuses when the day's total would pass $5. Afterwards the real cost replaces it. If a
   request failed, timed out or has no known cost, the reservation stands, because OpenAI may still have billed it.
-- **Per visitor, a day:** 5 runs and 30 questions (*my call*).
+- **Per visitor, a day:** 5 runs, 30 questions and $1.50 of those $5, reserved or spent (*my call*). A failed request
+  keeps its reservation, so without this one visitor could close the page for the day with 15 failing questions.
+- **Busy is not used up.** A reservation under 5 minutes old that has no cost yet is probably still in progress. If the
+  money would fit without those, the message says to try again in a minute. The agent step first waits up to a minute
+  for room, holding no lock and no connection, and a run that finds none doesn't count as one of the visitor's 5.
 - The reservation is worked out in code from the limits it enforces: number of requests, input size and output tokens for
   each. A test checks that the most expensive run those limits allow costs no more than its reservation.
 - One server instance at most, and at most 3 runs at a time. `INTAKE_PAUSED=1` stops runs and chat; the rest of the page keeps working.
@@ -176,7 +183,10 @@ Limits: 500 characters a question, 20 questions a chat. In the local viewer, cha
 - The API accepts browser calls only from the Amplify page. That is not a security boundary: anyone can call the API
   directly, which is why the limits are on the server.
 - No uploads and no free text other than chat questions, so the page never asks for patient data. A line above the chat
-  says not to enter any.
+  says not to enter any, and that questions go to OpenAI and are kept in our logs (Logfire) and database for at least
+  30 days.
+- A request whose body hasn't arrived after 10 seconds is dropped, because each one holds one of the server's 80 places.
+  This doesn't stop a real flood; pausing or deleting the service does.
 
 ## Hosting
 
@@ -205,7 +215,7 @@ Limits: 500 characters a question, 20 questions a chat. In the local viewer, cha
 - Workflow on Temporal's test server: the normal run, starting twice, each step failing and recovering, attempts used up, cancel.
 - A search of the saved workflow history for page text, names and dates of birth finds none.
 - A saved agent result is not paid for again. Replay of a saved history.
-- Two requests at once can't pass the daily cap together; per-visitor limits; unknown cost.
+- Two requests at once can't pass the daily cap together; per-visitor limits; unknown cost; busy or used up.
 - Chat: each reason for rejecting an answer; another visitor's run is not found.
 - The restricted login can't read `healthcare_intake` or the tutor's tables.
 
