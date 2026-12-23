@@ -116,7 +116,7 @@ def _check_budget(conn: psycopg.Connection, day: date, usd: float) -> None:
           SELECT coalesce(sum(coalesce(actual_usd, reserved_usd)), 0) AS spent
           FROM intake_public.usage WHERE day = %s) today""", (usd, day)).fetchone()
     if spent >= DAILY_USD or not total.is_finite() or total > DAILY_USD:
-        raise LimitReached("Today's budget for this demo is used up. Try again after midnight UTC.")
+        raise LimitReached("Today's budget for this page is used up. Try again after midnight UTC.")
 
 
 def create_run(conn: psycopg.Connection, event_id: str, pdf_path: str, pdf_sha256: str, visitor: str) -> UUID:
@@ -229,11 +229,13 @@ def settle(conn: psycopg.Connection, usage_id: int, usd: float | None) -> None:
 
 
 def delete_old(conn: psycopg.Connection, days: int = KEEP_DAYS) -> None:
-    """Delete visitors' runs and chats, with their steps and messages. Published results stay."""
+    """Delete visitors' runs and chats, with their steps, messages and spending. Published results stay."""
     with conn.transaction():
         conn.execute("""DELETE FROM intake_public.jobs
             WHERE visitor IS NOT NULL AND created_at < now() - make_interval(days => %s)""", (days,))
-        conn.execute('DELETE FROM intake_public.chats WHERE created_at < now() - make_interval(days => %s)', (days,))
+        for table in ('chats', 'usage'):
+            conn.execute(f'DELETE FROM intake_public.{table} WHERE created_at < now() - make_interval(days => %s)',
+                         (days,))
 
 
 def create_chat(conn: psycopg.Connection, visitor: str) -> UUID:

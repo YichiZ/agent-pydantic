@@ -312,7 +312,9 @@ def test_a_new_run_deletes_old_runs_and_chats_but_never_published_ones(database,
 
     for table in ('jobs', 'chats'):
         public_database.execute(f"UPDATE intake_public.{table} SET created_at = now() - interval '31 days'")
+    store.reserve(public_database, 'v1', 'chat', 0.01)
+    public_database.execute("UPDATE intake_public.usage SET created_at = now() - interval '31 days'")
     kept = new_run(public_database)
     ids = {row[0] for row in public_database.execute('SELECT id FROM intake_public.jobs WHERE visitor IS NOT NULL')}
     assert ids == {kept}
-    assert [count(public_database, t) for t in ('jobs', 'job_steps', 'chats', 'chat_messages')] == [2, 0, 0, 0]
+    assert [count(public_database, t) for t in ('jobs', 'job_steps', 'chats', 'chat_messages', 'usage')] == [2, 0, 0, 0, 0]
