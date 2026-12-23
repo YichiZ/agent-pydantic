@@ -237,7 +237,7 @@ once.
 |---|---|---|---|
 | 42 samples through the workflow, with the text that the server's image reads and the patients from Google | 34 of 42 decisions right, and all 42 the same as before the move | 16.1 s each, mean | $0.29 list price, not billed (Codex login) |
 | 15 chat questions | 15 right on the last run. 14 on the two before it, by the final checks; then one prompt line was added | 16.7 s each, mean | $0.11 list price, not billed |
-| Public site: 3 runs | Each gave the published decision | 31 to 47 s: reading the fax takes 10 to 20 s on Cloud Run | about $0.011 each |
+| Public site: 3 runs | Each gave the published decision | 31 to 47 s: reading the fax takes 10 to 20 s on Cloud Run | about $0.01 each |
 
 - The 15 questions also shaped the prompt, so they show that it works on them, not how it does on new ones.
 - Crash drill: killed during the agent step, the job finished and the fax was read once. Killed after the result was
