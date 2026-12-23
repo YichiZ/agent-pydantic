@@ -1,63 +1,26 @@
 # Why each failing eval fails
 
-17 of the 38 cases fail: seven known gaps and ten in the main set. Four of the ten (0947, 1018, 1210, 1620) have the
-right outcome and patient, and fail only since the approval advice is checked too. Each explanation rests on the page of the
-fax and on a published source, both read on 2026-12-22. The patients are synthetic; the policies are real.
+14 of the 42 cases fail for a known reason: four known gaps and ten in the main set. Four of the ten (0947, 1018, 1210,
+1620) have the right outcome and patient, and fail only on the approval advice. Three more cases failed until the agent
+began to check Aetna's criteria; they are under [Fixed](#fixed). Each explanation rests on the page of the fax and on a
+published source, both read on 2026-12-22. The patients are synthetic; the policies are real.
 
 | Eval | Agent says | Right answer | Why, in short |
 |---|---|---|---|
-| [2119](#fax-2119) | READY | NEEDS REVIEW | 2 weeks of therapy; Aetna asks for 6 |
-| [2027](#fax-2027) | READY | NEEDS REVIEW | 2 weeks of therapy; Aetna asks for 3, or X-rays if it is an injury |
-| [2106](#fax-2106) | READY | NEEDS REVIEW | 1 of 12 therapy visits attended |
 | [1935](#fax-1935) | READY | NEEDS REVIEW | Medicare Advantage plan given the commercial rule |
 | [2001](#fax-2001) | READY | NEEDS REVIEW | Medicaid plan given the commercial rule |
 | [2053](#fax-2053) | READY | NEEDS REVIEW | Fax says female, EHR says male |
 | [1948](#fax-1948) | NEEDS REVIEW | READY | "Jr." breaks the patient search |
 | [1804](#fax-1804) | NEEDS REVIEW | READY | A hyphenated name breaks the patient search |
 | [1607](#email-1607) | NEEDS REVIEW | MISSING DOCUMENTS | The therapy note is for the other knee |
-| [1830](#fax-1830) | NEEDS REVIEW | MISSING DOCUMENTS | The therapy notes did not come through |
+| [1830](#fax-1830) | NEEDS REVIEW, 1 run of 3 | MISSING DOCUMENTS | The therapy notes did not come through |
 | [1909](#email-1909) | NEEDS REVIEW | NEEDS REVIEW, naming no patient | Two different Olsons in one referral |
 | [0947](#fax-0947) | READY, no approval needed | READY, approval needed | Aetna requires approval for a chest CT |
 | [1018](#email-1018) | NEEDS REVIEW, no approval needed | NEEDS REVIEW, approval needed | Same |
 | [1620](#fax-1620) | NEEDS REVIEW, no approval needed | NEEDS REVIEW, approval needed | Same |
 | [1210](#email-1210) | NEEDS REVIEW, no approval needed | NEEDS REVIEW, approval needed | UnitedHealthcare requires approval for this CT |
-| [1646](#fax-1646) | NEEDS REVIEW, 2 runs of 3 | READY | "OConnell" breaks the patient search |
+| [1646](#fax-1646) | NEEDS REVIEW | READY | "OConnell" breaks the patient search |
 | [1233](#fax-1233) | READY to schedule | In question | A child on a parent's plan; the exam needs approval |
-
-## Not enough therapy
-
-### fax-2119
-
-[fax-2026-12-21-2119.pdf](../events/fax-2026-12-21-2119.pdf) should not be sent to the insurer yet: conservative therapy
-lasted 2 weeks, and Aetna asks for no improvement after 6.
-
-- **Fax:** p3 "Dates of care: 12/03/2026 - 12/16/2026 (2 weeks, 3 visits)". p2 says the pain itself started 3 weeks ago,
-  so 6 weeks of any treatment is impossible. p2 "Right ankle reflex reduced" is the nerve sign that puts him under this
-  criterion.
-- **Policy:** [Aetna 0236, MRI and CT of the spine](https://www.aetna.com/cpb/medical/data/200_299/0236.html), the
-  criterion for back pain with radiculopathy. Last reviewed 2026-04-09.
-- **Why the agent fails:** our rule asks only for "conservative therapy notes", with no minimum.
-
-### fax-2027
-
-[fax-2026-12-21-2027.pdf](../events/fax-2026-12-21-2027.pdf) should not be sent to the insurer yet: conservative therapy
-lasted 2 weeks, and Aetna asks for at least 3 when the knee was not injured.
-
-- **Fax:** p3 "Dates of care: 12/03/2026 - 12/16/2026 (2 weeks, 3 visits)". p2 "right knee pain for 1 month after
-  basketball" does not say whether it was an injury. If it was, Aetna asks for X-rays first, and the fax mentions none.
-- **Policy:** [Aetna 0171, MRI of the extremities](https://www.aetna.com/cpb/medical/data/100_199/0171.html). Last
-  reviewed 2026-03-31.
-- **Why the agent fails:** same rule, no minimum.
-
-### fax-2106
-
-[fax-2026-12-21-2106.pdf](../events/fax-2026-12-21-2106.pdf) should not be sent to the insurer yet: the patient went to 1
-of 12 therapy visits, so nothing shows that at least 3 weeks of conservative therapy was done and failed.
-
-- **Fax:** p3 "1 of 12 visits attended" and "OUTCOME: Not assessed." The dates of care span six weeks, which looks like
-  enough until you read the attendance. p2 lists no other treatment.
-- **Policy:** [Aetna 0171, MRI of the extremities](https://www.aetna.com/cpb/medical/data/100_199/0171.html).
-- **Why the agent fails:** the rule asks whether a note exists, not whether the therapy happened.
 
 ## Wrong plan
 
@@ -174,7 +137,8 @@ joined to her current one.
 ### fax-1646
 
 [fax-2026-12-21-1646.pdf](../events/fax-2026-12-21-1646.pdf) should be READY: "DeAndre OConnell" is the Deandre O'Connell in
-the EHR. It fails in 2 runs of 3.
+the EHR. It failed in 2 runs of 3 before the criteria check and in 3 of 3
+after; the cause is the same.
 
 - **Fax:** p1 "DeAndre OConnell", p4 "DEANDRE A O'CONNELL" and "MED897325763". **EHR:** Deandre Abdul O'Connell, same birth date,
   same member ID.
@@ -206,7 +170,11 @@ not come through, so nothing shows the 6 weeks Aetna asks for.
 - **Policy:** [Aetna 0236, MRI and CT of the spine](https://www.aetna.com/cpb/medical/data/200_299/0236.html). It also
   counts anti-inflammatory drugs as conservative therapy, so 6 documented weeks of ibuprofen might be enough. The fax does
   not say how long she took it.
-- **Why it fails:** the agent asked for a readable copy and chose NEEDS REVIEW; the test wants MISSING DOCUMENTS.
+- **What the agent does now:** the criteria check finds no treatment with dates or a length and answers MISSING DOCUMENTS,
+  with a request for the therapy notes.
+- **Why it still fails:** the model usually follows that, but 1 run in 3 chooses NEEDS REVIEW because the attachment is
+  unreadable. Before the check, all 3 did. Both labels stop the referral, and code refuses only a wrong READY, not
+  a mix-up between the other two.
 
 ### email-1909
 
@@ -233,14 +201,54 @@ nor our expected answer has it right.
   [commercial list](https://green-gateway.uhcprovider.com/content/dam/provider/docs/public/prior-auth/radiology/COMM-Radiology-Prior-Notification-Authorization-CPT-Code-List.pdf)
   includes this CT (71250). It repeated our rule, which is wrong.
 
+## Fixed
+
+These three used to be READY in every run, because our rule asked only whether "conservative therapy notes" exist. Now
+the model reads the facts and code compares them with Aetna's published criteria
+([how it works](criteria-design.md)). All three passed every check in 3 of 3 runs, in every live round of
+2026-12-22. The check was built with these faxes in view.
+
+### fax-2119
+
+[fax-2026-12-21-2119.pdf](../events/fax-2026-12-21-2119.pdf): 2 weeks of therapy, and Aetna asks for no improvement after 6.
+
+- **Fax:** p3 "Dates of care: 12/03/2026 - 12/16/2026 (2 weeks, 3 visits)". p2 "Right ankle reflex reduced" is the nerve
+  sign that puts him under this criterion.
+- **Policy:** [Aetna 0236, MRI and CT of the spine](https://www.aetna.com/cpb/medical/data/200_299/0236.html), the
+  criterion for back pain with radiculopathy (an irritated nerve root). Last reviewed 2026-04-09.
+- **Now:** the verdict is "not met". The summary gives the 14 days found and the 6 weeks asked for, or 4 with a
+  degenerative diagnosis. It asks no question, because no answer could make 2 weeks enough.
+
+### fax-2027
+
+[fax-2026-12-21-2027.pdf](../events/fax-2026-12-21-2027.pdf): 2 weeks of therapy, and Aetna asks for at least 3 when the knee
+was not injured.
+
+- **Fax:** p3 "Dates of care: 12/03/2026 - 12/16/2026 (2 weeks, 3 visits)". p2 "right knee pain for 1 month after
+  basketball" does not say whether it was an injury. If it was, Aetna asks for X-rays first, and the fax mentions none.
+- **Policy:** [Aetna 0171, MRI of the extremities](https://www.aetna.com/cpb/medical/data/100_199/0171.html). Last
+  reviewed 2026-03-31.
+- **Now:** the verdict is "unknown". The summary says that 14 days is short of 3 weeks and asks whether the knee was
+  injured.
+
+### fax-2106
+
+[fax-2026-12-21-2106.pdf](../events/fax-2026-12-21-2106.pdf): the patient went to 1 of 12 therapy visits, so nothing shows that
+the therapy was done and failed.
+
+- **Fax:** p3 "1 of 12 visits attended" and "OUTCOME: Not assessed." The dates of care span six weeks, which looks like
+  enough until you read the attendance. p2 lists no other treatment.
+- **Policy:** [Aetna 0171, MRI of the extremities](https://www.aetna.com/cpb/medical/data/100_199/0171.html).
+- **Now:** the verdict is "unknown". The summary asks whether the knee was injured, which side was treated, and whether the
+  therapy was completed and helped. Code stops it on the missing result, not on the number of visits: a note
+  saying "1 of 12 visits, no improvement" could still pass.
+
 ## What is still uncertain
 
-- **Who decides for Aetna.** eviCore reviews these requests and has its own guidelines, which were not found. The 3 and 6
-  weeks come from Aetna's published policies.
+- **Who decides for Aetna.** eviCore reviews these requests and has its own guidelines, which were not found. The 3, 4
+  and 6 weeks come from Aetna's published policies, so meeting them does not promise approval.
 - **The sample rules are wrong about CT.** `rules.py` says Aetna and UnitedHealthcare need no approval for 71250 and 74176.
   Both insurers' lists say they do. The seven cases above are the ones it makes fail. Two
   passing cases repeat it as well: [1502](../events/email-2026-12-21-1502.pdf), not scored on approval because the patient
   has no active plan, and [1423](../events/fax-2026-12-21-1423.pdf), where "not required" is right for the active plan,
   Medicare, but is also said of UnitedHealthcare.
-- **A passing case may be wrong.** [fax-0812](../events/fax-2026-12-21-0812.pdf), the main happy path, has 8 weeks of
-  therapy but no reflex or strength finding, which Aetna 0236 asks for with radiating back pain.

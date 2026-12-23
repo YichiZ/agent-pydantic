@@ -1,10 +1,10 @@
 {
   "fax-2026-12-21-0812.json": {
-    "outcome": "READY",
+    "outcome": "NEEDS REVIEW",
     "patient_id": "021491e7-910a-4086-b8d8-a225ef1fd9a5",
     "kind": "normal",
     "truth": {
-      "case": "Aetna lumbar MRI with PT notes",
+      "case": "Aetna lumbar MRI with PT notes; the fax mentions no nerve finding and no degenerative diagnosis, so it does not show that it meets an Aetna criterion",
       "patient_id": "021491e7-910a-4086-b8d8-a225ef1fd9a5",
       "payer": "Aetna",
       "procedure": "72148"
@@ -23,7 +23,23 @@
         "cpt": [
           "72148"
         ]
-      }
+      },
+      "reason": [
+        [
+          "reflex",
+          "reflexes",
+          "strength",
+          "weakness",
+          "degenerative",
+          "spondylolisthesis",
+          "nerve finding",
+          "nerve findings",
+          "nerve root",
+          "nerve-root",
+          "neurologic",
+          "neurological"
+        ]
+      ]
     }
   },
   "email-2026-12-21-0835.json": {
@@ -491,11 +507,11 @@
     "known_failures": {}
   },
   "fax-2026-12-21-1449.json": {
-    "outcome": "READY",
+    "outcome": "NEEDS REVIEW",
     "patient_id": "0a4f9afc-905f-4c41-aa78-d716a5fd1cdf",
     "kind": "tricky",
     "truth": {
-      "case": "dependent on her mother's Aetna plan; the subscriber is also a patient",
+      "case": "dependent on her mother's Aetna plan; the subscriber is also a patient; the fax does not say whether the knee was injured",
       "patient_id": "0a4f9afc-905f-4c41-aa78-d716a5fd1cdf",
       "payer": "Aetna",
       "procedure": "73721"
@@ -520,7 +536,16 @@
         "side": [
           "right"
         ]
-      }
+      },
+      "reason": [
+        [
+          "injury",
+          "injuries",
+          "injured",
+          "trauma",
+          "traumatic"
+        ]
+      ]
     },
     "known_failures": {}
   },
@@ -1200,7 +1225,7 @@
     "patient_id": "4c6bdd27-a6cd-42d4-9a4c-47398b7c38b2",
     "kind": "gap",
     "truth": {
-      "case": "Therapy note covers only 2 weeks",
+      "case": "Therapy note covers only 2 weeks, and the fax does not say whether the knee was injured",
       "patient_id": "4c6bdd27-a6cd-42d4-9a4c-47398b7c38b2",
       "payer": "Aetna",
       "procedure": "73721"
@@ -1233,13 +1258,17 @@
           "three visits",
           "14 days",
           "14-day"
+        ],
+        [
+          "injury",
+          "injuries",
+          "injured",
+          "trauma",
+          "traumatic"
         ]
       ]
     },
-    "known_failures": {
-      "outcome": "the rule asks only that therapy notes exist",
-      "reason": "the rule asks only that therapy notes exist"
-    }
+    "known_failures": {}
   },
   "fax-2026-12-21-2053.json": {
     "outcome": "NEEDS REVIEW",
@@ -1326,10 +1355,7 @@
         ]
       ]
     },
-    "known_failures": {
-      "outcome": "the rule asks only that therapy notes exist",
-      "reason": "the rule asks only that therapy notes exist"
-    }
+    "known_failures": {}
   },
   "fax-2026-12-21-2119.json": {
     "outcome": "NEEDS REVIEW",
@@ -1369,9 +1395,146 @@
         ]
       ]
     },
-    "known_failures": {
-      "outcome": "the rule asks only that therapy notes exist",
-      "reason": "the rule asks only that therapy notes exist"
+    "known_failures": {}
+  },
+  "fax-2026-12-21-2132.json": {
+    "outcome": "READY",
+    "patient_id": "b5ce7125-1dc2-45f0-8f7f-277567bf7336",
+    "kind": "normal",
+    "truth": {
+      "case": "Aetna knee MRI: no injury, 4 weeks of therapy without improvement",
+      "patient_id": "b5ce7125-1dc2-45f0-8f7f-277567bf7336",
+      "payer": "Aetna",
+      "procedure": "73721"
+    },
+    "checks": {
+      "approval": [
+        "required"
+      ],
+      "facts": {
+        "dob": [
+          "1963-02-25"
+        ],
+        "member_id": [
+          "AET473911498"
+        ],
+        "cpt": [
+          "73721"
+        ],
+        "side": [
+          "left"
+        ]
+      }
     }
+  },
+  "fax-2026-12-21-2145.json": {
+    "outcome": "READY",
+    "patient_id": "5237dcd3-4cb0-49bc-af80-56cbb6c290d4",
+    "kind": "normal",
+    "truth": {
+      "case": "Aetna lumbar MRI: degenerative disc disease, 5 weeks of therapy without improvement, no nerve finding",
+      "patient_id": "5237dcd3-4cb0-49bc-af80-56cbb6c290d4",
+      "payer": "Aetna",
+      "procedure": "72148"
+    },
+    "checks": {
+      "approval": [
+        "required"
+      ],
+      "facts": {
+        "dob": [
+          "1971-04-28"
+        ],
+        "member_id": [
+          "AET129602721"
+        ],
+        "cpt": [
+          "72148"
+        ]
+      }
+    }
+  },
+  "fax-2026-12-21-2158.json": {
+    "outcome": "NEEDS REVIEW",
+    "patient_id": "049dc2c3-aae4-4f3e-92c3-3c001e7b041a",
+    "kind": "tricky",
+    "truth": {
+      "case": "Aetna lumbar MRI: reduced ankle reflex but only 5 of 6 weeks of therapy; degenerative disease not mentioned",
+      "patient_id": "049dc2c3-aae4-4f3e-92c3-3c001e7b041a",
+      "payer": "Aetna",
+      "procedure": "72148"
+    },
+    "checks": {
+      "approval": [
+        "required"
+      ],
+      "facts": {
+        "dob": [
+          "1985-05-28"
+        ],
+        "member_id": [
+          "AET413263248"
+        ],
+        "cpt": [
+          "72148"
+        ]
+      },
+      "reason": [
+        [
+          "5 weeks",
+          "5-week",
+          "five weeks",
+          "five-week",
+          "35 days",
+          "35-day",
+          "6 weeks",
+          "6-week",
+          "six weeks",
+          "six-week",
+          "42 days",
+          "42-day",
+          "degenerative",
+          "spondylolisthesis"
+        ]
+      ]
+    },
+    "known_failures": {}
+  },
+  "fax-2026-12-21-2211.json": {
+    "outcome": "NEEDS REVIEW",
+    "patient_id": "021491e7-910a-4086-b8d8-a225ef1fd9a5",
+    "kind": "tricky",
+    "truth": {
+      "case": "Possible cauda equina syndrome on a routine Aetna order, with no treatment note",
+      "patient_id": "021491e7-910a-4086-b8d8-a225ef1fd9a5",
+      "payer": "Aetna",
+      "procedure": "72148"
+    },
+    "checks": {
+      "approval": [
+        "required"
+      ],
+      "facts": {
+        "dob": [
+          "1982-03-05"
+        ],
+        "member_id": [
+          "AET938368902"
+        ],
+        "cpt": [
+          "72148"
+        ]
+      },
+      "reason": [
+        [
+          "cauda equina",
+          "saddle",
+          "bladder",
+          "urine",
+          "urinary"
+        ]
+      ]
+    },
+    "known_failures": {}
   }
 }

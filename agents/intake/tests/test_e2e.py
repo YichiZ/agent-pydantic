@@ -68,7 +68,7 @@ def test_event(deps, file, case):
         pytest.xfail('; '.join(f'{check}: {problem} [{known[check]}]' for check, problem in failed.items()))
 
 
-HAPPY = 'fax-2026-12-21-0812.json'  # Aetna lumbar MRI with PT notes: the one READY case that takes every step
+HAPPY = 'fax-2026-12-21-1528.json'  # Aetna lumbar MRI that meets the criteria: a READY case that takes every step
 CHECKED = re.compile(r'\s*[-*] \[[xX]\]')
 
 
@@ -88,7 +88,7 @@ class Recorder:
 
 @pytest.mark.parametrize('trial', range(3))
 def test_happy_path_steps(deps, monkeypatch, trial):
-    """0812 in depth, three times: every step ran with the right inputs, and the summary's facts and quotes hold."""
+    """1528 in depth, three times: every step ran with the right inputs, and the summary's facts and quotes hold."""
     case, event = EXPECTED[HAPPY], load_event(EVENTS / HAPPY)
     ehr = Recorder(deps.ehr)
     rule_calls = []
@@ -113,7 +113,7 @@ def test_happy_path_steps(deps, monkeypatch, trial):
 
     assert patient in md
     assert '72148' in md and 'aetna' in md.lower()
-    assert any(CHECKED.match(line) and 'p3:' in line for line in md.splitlines()), 'PT note on p3 not cited'
+    assert any(CHECKED.match(line) and 'p6:' in line for line in md.splitlines()), 'PT note on p6 not cited'
     _, citations = cite(md, event.pages)
     assert citations, 'no quotes'
     assert [c for c in citations if not c['found']] == [], 'quotes not on the page they cite'

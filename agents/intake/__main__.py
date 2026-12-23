@@ -15,9 +15,11 @@ import uvicorn
 from pydantic import ValidationError
 
 from agents.intake import jobs
-from agents.intake.agent import OUTCOMES, Deps, Result, run_event
+from agents.intake.agent import Deps, Result, run_event
 from agents.intake.medplum import Medplum, dotenv_settings
+from agents.intake.models import OUTCOMES
 from agents.intake.pdf import load_event, sha256
+from agents.intake.ready import outcome_of
 
 HOST = '127.0.0.1'  # the viewer has no login, so it is never served to other machines
 PORT = 8010
@@ -88,6 +90,16 @@ class Recorder:
             self._conn = None
 
 
+def remove_summary(file: Path) -> None:
+    """Remove the summary of an earlier run, which may say READY. Only a summary: the path may be a typing mistake."""
+    saved = file.with_suffix('.md')
+    try:
+        if saved != file and saved.is_file() and outcome_of(saved.read_text()) != 'UNKNOWN':
+            saved.unlink()
+    except (OSError, ValueError) as e:
+        print(f'{saved}  not removed, and may be out of date: {one_line(e)}')
+
+
 def run_file(file: Path, deps: Deps, model, recorder: Recorder) -> Result | None:
     job_id = None
     try:
@@ -101,6 +113,7 @@ def run_file(file: Path, deps: Deps, model, recorder: Recorder) -> Result | None
         file.with_suffix('.md').write_text(result.markdown)
     except Exception as e:  # a bad file, a model or EHR failure, or a failed save ends this event, not the run
         print(f'{file}  ERROR  {one_line(e)}')
+        remove_summary(file)
         if job_id:
             recorder.write(event.event_id, jobs.fail_job, job_id, one_line(e))
         return None
@@ -145,6 +158,7 @@ def main(argv: list[str] | None = None, deps: Deps | None = None, model=None,
         except RuntimeError as e:
             for file in files:
                 print(f'{file}  ERROR  {one_line(e)}')
+                remove_summary(file)
             print(totals([None] * len(files)))
             return 1
         deps, owned = Deps(ehr=ehr), ehr

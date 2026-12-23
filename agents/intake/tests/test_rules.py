@@ -1,4 +1,6 @@
-from agents.intake.rules import CPT_DESCRIPTIONS, PAYER_RULES, PROCEDURE_ALIASES, payer_rule
+import pytest
+
+from agents.intake.rules import CPT_DESCRIPTIONS, PAYER_RULES, PROCEDURE_ALIASES, cpt_code, payer_key, payer_rule
 
 
 def test_alias_maps_lumbar_mri():
@@ -6,6 +8,7 @@ def test_alias_maps_lumbar_mri():
     assert rule == {
         'cpt': '72148', 'description': 'MRI lumbar spine without contrast', 'payer': 'aetna',
         'rule_found': True, 'requires_prior_auth': True, 'required_documents': ['conservative therapy notes'],
+        'criteria': True,
     }
 
 
@@ -58,3 +61,29 @@ def test_table_covers_every_code():
 def test_knee_side_wordings():
     for wording in ('MRI of the right knee without contrast', 'MRI left knee without contrast'):
         assert payer_rule('UnitedHealthcare', wording)['cpt'] == '73721'
+
+
+@pytest.mark.parametrize('wording', ['72148', ' 72148. ', 'CPT 72148', 'cpt: 72148', 'CPT code 72148', 'Lumbar  MRI',
+                                     '72148 - MRI lumbar spine without contrast', '72148-26',
+                                     'CPT: MRI L-spine w/o contrast', '72148 (CPT 72148)'])
+def test_cpt_code_of_a_wording(wording):
+    assert cpt_code(wording) == '72148'
+    assert payer_rule('Aetna', wording)['cpt'] == '72148'
+
+
+@pytest.mark.parametrize('text', ['72148 and 73721', '72148 and 72149', '72149, not 72148', '1721480', '99999', ''])
+def test_no_cpt_code_unless_exactly_one_is_known(text):
+    assert cpt_code(text) is None
+
+
+def test_payer_key_normalises():
+    assert payer_key(' AETNA  Choice POS II.') == 'aetna'
+    assert payer_key('United  Healthcare') == 'unitedhealthcare'
+    assert payer_key('Humana') is None
+
+
+def test_criteria_only_for_aetna_spine_and_knee():
+    found = {(payer, cpt) for payer in ('Aetna', 'UHC', 'Medicare', 'Humana') for cpt in CPT_DESCRIPTIONS
+             if payer_rule(payer, cpt)['criteria']}
+    assert found == {('Aetna', '72148'), ('Aetna', '73721')}
+    assert payer_rule('Aetna', 'PET scan')['criteria'] is False
