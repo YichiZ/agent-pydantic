@@ -276,7 +276,7 @@ def spend(greedy_calls: int) -> float:
 def test_reserve_covers_the_most_expensive_question():
     costs = [spend(calls) for calls in range(1, 12)]
     assert max(costs) <= chat.CHAT_RESERVE_USD <= 2 * max(costs)
-    assert chat.SETTINGS['max_retries'] == 0 and chat.SETTINGS['timeout'] == 60
+    assert chat.SETTINGS['max_retries'] == 0 and chat.SETTINGS['timeout'] == 90
 
 
 def test_find_local(database):

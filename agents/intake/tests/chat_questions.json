@@ -22,6 +22,7 @@
       "question": "Who is held right now? Name every one.",
       "must": "held",
       "only": true,
+      "forbidden": ["(?m)^(?!.*King).*\\b(multiple|more than one|several|two|three)\\b.*referral"],
       "facts": ["Amador", "Blanda", "Boehm", "Crona", "Erdman", "Gulgowski", "Hegmann", "Johnson", "Stracke", "Kertzmann", "Kihn", "King", "Kunze", "Nikolaus", "O'?Connell", "Olson", "Ondricka", "Petrakis", "Rogahn", "Runolfsdottir", "Schmidt", "Sipes-Friesen", "Stamm", "Weber"]
     },
     {

@@ -38,7 +38,7 @@ from agents.intake.models import Page
 MAX_QUESTION = 500  # characters
 MAX_FOUND = 100
 CORRECTIONS = 2
-REQUEST_TIMEOUT_S = 60
+REQUEST_TIMEOUT_S = 90
 ANSWER_TIMEOUT_S = 150  # for the whole answer
 
 # What one question can cost. The input limit is checked after each response, so one more request can pass it.
@@ -73,7 +73,8 @@ once with missing_docs, and compare the length of your list with the totals. One
 question names another.
 
 Write short, plain paragraphs. Lead with the answer. Name the patient and exam, never an id. When you list referrals, \
-list every one that fits, and only those. Each paragraph needs cites for everything it says:
+list every one that fits, and only those, and add no remarks about the list, such as who is on it twice. Each \
+paragraph needs cites for everything it says:
 - from a page: job_id, page and an exact quote from that page, a few words long
 - from a summary or a search result: job_id alone
 - from a patient record: patient_id
