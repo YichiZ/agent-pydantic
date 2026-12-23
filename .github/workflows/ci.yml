@@ -20,6 +20,36 @@ jobs:
       # Offline suite: scripted models, no API keys. Tests that need Postgres skip without it.
       - run: uv run pytest -q
 
+  intake:
+    # The intake tests that skip above: they need Postgres and Temporal's dev server.
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 2s --health-timeout 5s --health-retries 15
+    env:
+      DATABASE_URL_TEST: postgresql://postgres:postgres@localhost:5432/postgres
+      TEMPORAL_VERSION: 1.11.0
+      TEMPORAL_SHA256: aa4f18975ef08c367052549568e06f94038a6c3755c4581fa1556f5eb62fa24f
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.13"
+      - run: uv sync --frozen
+      - run: sudo apt-get install -y tesseract-ocr
+      - name: Install Temporal's dev server
+        run: |
+          file=temporal_cli_${TEMPORAL_VERSION}_linux_amd64.tar.gz
+          curl -fsSLO "https://github.com/temporalio/cli/releases/download/v${TEMPORAL_VERSION}/$file"
+          echo "$TEMPORAL_SHA256  $file" | sha256sum --check
+          sudo tar -xzf "$file" -C /usr/local/bin temporal
+          temporal --version
+      - run: uv run pytest -q -rs agents/intake
+
   web:
     runs-on: ubuntu-latest
     strategy:

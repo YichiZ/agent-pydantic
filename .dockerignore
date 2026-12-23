@@ -1,0 +1,16 @@
+# The one image built from this folder is agents/intake/hosted/Dockerfile. Only what it copies gets in, so a new file
+# with a secret or a patient in it can't.
+*
+!pyproject.toml
+!uv.lock
+!agents
+agents/*
+!agents/__init__.py
+!agents/intake
+agents/intake/docs
+agents/intake/output
+agents/intake/tests
+agents/intake/events/*.md
+**/__pycache__
+**/.env*
+**/.DS_Store
