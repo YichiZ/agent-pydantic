@@ -84,7 +84,7 @@ ReferralWorkflow(job_id)
 
 | Step | Time limit | Attempts | If it runs twice |
 |---|---|---|---|
-| read | 60 s | 3 | Overwrites the same event |
+| read | 3 min, with the same heartbeat as below | 3 | Overwrites the same event |
 | agent | 4 min; 2 min for each model request, not repeated by the OpenAI library; heartbeat every 10 s, lost after 30 s | 2 | If its result is saved, returns it without calling the model |
 | finish | 15 s | 5 | Same update; only a job that isn't finished can change |
 

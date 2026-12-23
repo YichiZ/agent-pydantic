@@ -114,7 +114,7 @@ RUN_RESERVE_USD: float                                        # worked out from 
 
 | Activity | start_to_close | heartbeat | attempts |
 |---|---|---|---|
-| read | 60 s | | 3 |
+| read | 180 s | 30 s, sent every 10 s | 3 |
 | agent | 240 s | 30 s, sent every 10 s | 2 |
 | finish, fail | 15 s | | 5 |
 
