@@ -219,6 +219,18 @@ The viewer has no login, so it is served only to this machine. It draws pages fr
 gone or has changed since it was read, it shows the OCR text instead. A `run` killed outright (not Ctrl-C) leaves its
 event "In progress" until it is run again.
 
+**A public copy** runs at https://main.d24iglyoig5tyc.amplifyapp.com (AWS Amplify app `d24iglyoig5tyc`, `us-east-1`)
+as plain files, with no database, model or login behind it. It shows only the
+synthetic referrals in `events/` as last run, and changes only when it is deployed again. `export` stops if one of them
+failed or its PDF changed. Never export a clinic's referrals.
+
+```bash
+uv run python -m agents.intake export site   # after the build above; `site` must not exist yet
+```
+
+Zip what is inside `site` and upload it to the Amplify app as a manual deployment. The app needs the two rewrites in
+`export.py` (`REWRITES`).
+
 For page development: `serve` in one terminal, `cd web/intake && npm run dev` in another.
 
 ## Environment
