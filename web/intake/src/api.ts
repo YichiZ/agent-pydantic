@@ -28,18 +28,107 @@ export type JobDetail = Job & {
   pages: Page[]
 }
 
-async function getJson<T>(url: string, signal: AbortSignal): Promise<T> {
+export type Step = {
+  step: 'read' | 'agent' | 'finish'
+  status: 'pending' | 'in_progress' | 'completed' | 'failed'
+  seconds: number | null
+}
+
+/** A visitor's run. What the fax says is null until it has been read. */
+export type Run = Omit<JobDetail, 'source' | 'received_at' | 'sender'> & {
+  source: JobDetail['source'] | null
+  received_at: string | null
+  sender: JobDetail['sender'] | null
+  steps: Step[]
+}
+
+export type Answer = {
+  not_found: boolean
+  paragraphs: {
+    text: string
+    cites: {
+      job_id: string | null
+      page: number | null
+      quote: string | null
+      boxes: Box[] | null
+      patient_id: string | null
+      label: string
+    }[]
+  }[]
+}
+
+/** The page on screen, and the quote marked on it: a number is one of the summary's citations, the rest are the chat's. */
+export type Shown = { page: number; cite: number | Citation | null }
+
+/** The hosted API, which runs referrals and answers questions. Without it the page only shows results. */
+export const apiUrl = (): string | null => import.meta.env.VITE_API_URL?.replace(/\/+$/, '') || null
+
+/** Its message can be shown to the visitor. No status means that nothing answered. */
+export class RequestError extends Error {
+  status?: number
+  constructor(message: string, status?: number) {
+    super(message)
+    this.status = status
+  }
+}
+
+const NO_FILES = "Can't reach the referral server. Check that it is running, then refresh."
+const NO_API = "Can't reach the server. Check your connection, then try again."
+
+async function getJson<T>(url: string, init: RequestInit, unreachable = NO_FILES): Promise<T> {
   let response: Response
   try {
-    response = await fetch(url, { signal })
+    response = await fetch(url, init)
   } catch {
-    throw new Error("Can't reach the referral server. Check that it is running, then refresh.")
+    throw new RequestError(unreachable)
   }
   const body = await response.json().catch(() => null)
   if (response.ok && body !== null) return body as T
-  throw new Error(
+  throw new RequestError(
     typeof body?.error === 'string' ? body.error : `The referral server didn't answer properly (${response.status}).`,
+    response.status,
   )
+}
+
+const STAYS_AWAKE_MS = 5 * 60_000 // Cloud Run may stop an idle server some minutes after its last request
+let lastAnswer = -Infinity
+
+async function callApi<T>(path: string, init: RequestInit): Promise<T> {
+  try {
+    const body = await getJson<T>(`${apiUrl()}${path}`, init, NO_API)
+    lastAnswer = Date.now()
+    return body
+  } catch (error) {
+    if (error instanceof RequestError && error.status) lastAnswer = Date.now()
+    throw error
+  }
+}
+
+const post = <T>(path: string, body: object, signal?: AbortSignal) =>
+  callApi<T>(path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+    signal,
+  })
+
+export const startRun = (event_id: string) => post<{ id: string }>('/api/runs', { event_id })
+
+export const askChat = (body: { chat_id?: string; question: string; run_id?: string }, signal: AbortSignal) =>
+  post<{ chat_id: string; answer: Answer }>('/api/chat', body, signal)
+
+/** Whether a request has waited so long that the server must be starting. */
+export function useWaking(waiting: boolean): boolean {
+  const [waking, setWaking] = useState(false)
+  useEffect(() => {
+    if (!waiting) return
+    const timer = setTimeout(() => setWaking(Date.now() - lastAnswer > STAYS_AWAKE_MS), 3000)
+    return () => {
+      clearTimeout(timer)
+      setWaking(false)
+    }
+  }, [waiting])
+  return waking
 }
 
 type Loaded<T> = { data?: T; error?: string }
@@ -66,7 +155,7 @@ export function useJson<T>(url: string | null, reloads: number): Loaded<T> & { l
         result: previous.url === url ? { data: previous.result.data, ...next } : next,
       }))
     }
-    getJson<T>(url, controller.signal).then(
+    getJson<T>(url, { signal: controller.signal }).then(
       (data) => settle({ data }),
       (error: Error) => settle({ error: error.message }),
     )
@@ -75,4 +164,47 @@ export function useJson<T>(url: string | null, reloads: number): Loaded<T> & { l
 
   const current = state.url === url
   return { ...(current ? state.result : {}), loading: url !== null && !(current && state.reloads === reloads) }
+}
+
+const POLL_MS = 1500
+export const hasEnded = ({ status }: Pick<Job, 'status'>) => !['pending', 'in_progress'].includes(status)
+// Google itself answers 429 while the only server is busy or starting.
+const isPassing = ({ status }: RequestError) => status === undefined || status === 429 || status >= 500
+
+/** Follows a run until it ends, or until the page leaves it. `reloads` asks again after an error that stopped it. */
+export function useRun(id: string | null, reloads: number) {
+  const [state, setState] = useState<{ id: string | null; data?: Run; error?: string; reconnecting?: boolean }>({ id: null })
+
+  useEffect(() => {
+    if (!id) return
+    const controller = new AbortController()
+    let timer: ReturnType<typeof setTimeout>
+    const next = (update: Omit<typeof state, 'id'>) =>
+      setState((previous) => ({ data: previous.id === id ? previous.data : undefined, ...update, id }))
+
+    const poll = async (failures: number) => {
+      try {
+        const run = await callApi<Run>(`/api/runs/${id}`, { signal: controller.signal })
+        if (controller.signal.aborted) return
+        const pages = run.pages.map((page) => ({ ...page, image_url: page.image_url && `${apiUrl()}${page.image_url}` }))
+        next({ data: { ...run, pages } })
+        if (!hasEnded(run)) timer = setTimeout(poll, POLL_MS, 0)
+      } catch (error) {
+        if (controller.signal.aborted) return
+        if (!(error instanceof RequestError)) return next({ error: "The server's answer couldn't be read." })
+        if (!isPassing(error)) return next({ error: error.message })
+        next({ reconnecting: true })
+        // Slower each time, up to 15 s, so a page left open doesn't keep hitting a server that is down.
+        timer = setTimeout(poll, POLL_MS * Math.min(failures + 1, 10), failures + 1)
+      }
+    }
+    void poll(0)
+    return () => {
+      controller.abort()
+      clearTimeout(timer)
+    }
+  }, [id, reloads])
+
+  const current = state.id === id ? state : { id }
+  return { ...current, loading: id !== null && !current.data && !current.error }
 }

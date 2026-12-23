@@ -6,12 +6,14 @@ type Props = {
   error?: string
   loading: boolean
   selected: string | null
+  /** The chat lies over the list. */
+  covered: boolean
   onRefresh: () => void
 }
 
-export function ReferralList({ jobs, error, loading, selected, onRefresh }: Props) {
+export function ReferralList({ jobs, error, loading, selected, covered, onRefresh }: Props) {
   return (
-    <nav className="list" aria-label="Referrals">
+    <nav className="list" aria-label="Referrals" inert={covered}>
       <header>
         <h1>Referrals</h1>
         <button type="button" className="plain" onClick={onRefresh} aria-busy={loading}>

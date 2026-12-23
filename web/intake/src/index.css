@@ -77,6 +77,28 @@ code {
 .plain[aria-busy='true'] {
   opacity: 0.6;
 }
+.primary {
+  min-height: 2.5rem;
+  padding: 0.375rem 1rem;
+  border: 0;
+  border-radius: 6px;
+  background: var(--pen);
+  color: var(--panel);
+  font-weight: 600;
+}
+.primary:hover {
+  box-shadow: 0 0 0 2px var(--wash), 0 0 0 4px var(--pen);
+}
+.primary[aria-disabled='true'] {
+  opacity: 0.6;
+  cursor: default;
+}
+.primary[aria-disabled='true']:hover {
+  box-shadow: none;
+}
+.note:empty {
+  display: none;
+}
 .meta,
 .note {
   color: var(--quiet);
@@ -394,6 +416,157 @@ h3 {
   color: var(--alarm);
 }
 
+/* A run: the button that starts one, then its steps */
+.run {
+  display: grid;
+  gap: 0.625rem;
+  justify-items: start;
+  padding: 1rem 1.25rem;
+  border-bottom: 1px solid var(--rule);
+}
+.run a {
+  color: var(--pen);
+  font-weight: 600;
+}
+.steps {
+  list-style: none;
+}
+.steps li {
+  padding: 0.125rem 0;
+}
+.steps [data-status='pending'] {
+  color: var(--quiet);
+}
+.steps [data-status='in_progress'] {
+  font-weight: 600;
+}
+.steps [data-status='failed'] {
+  color: var(--alarm);
+}
+.steps .meta {
+  font-weight: 400;
+}
+.mark {
+  display: inline-block;
+  width: 1.5rem;
+}
+
+/* Chat */
+.chat {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  min-width: 0;
+  min-height: 0;
+  padding: 1rem 1.25rem;
+  border-left: 1px solid var(--rule);
+  background: var(--panel);
+}
+.chat header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.log {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}
+.turn {
+  padding: 0.75rem 0;
+}
+.turn + .turn {
+  border-top: 1px solid var(--rule);
+}
+.question {
+  font-weight: 600;
+}
+.question,
+.answer p {
+  white-space: pre-line;
+}
+.answer,
+.turn .alert {
+  margin-top: 0.5rem;
+}
+.answer ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.5rem;
+  margin-top: 0.25rem;
+  list-style: none;
+}
+.chat form {
+  display: grid;
+  gap: 0.375rem;
+}
+.chat label {
+  font-weight: 600;
+}
+textarea {
+  width: 100%;
+  padding: 0.5rem 0.625rem;
+  border: 1px solid var(--quiet);
+  border-radius: 6px;
+  background: light-dark(#fff, #11162a);
+  color: inherit;
+  font: inherit;
+  resize: vertical;
+}
+.actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.opener,
+.close {
+  display: none;
+}
+
+/* Wide enough for the chat beside the referral. */
+@media (min-width: 1360px) {
+  .app.hosted {
+    grid-template-columns: 16rem minmax(0, 1fr) 20rem;
+  }
+  .hosted .referral {
+    grid-template-columns: minmax(0, 1fr) 22rem;
+  }
+}
+
+/* Otherwise the chat is a panel that opens over the page. */
+@media (max-width: 1359px) {
+  .chat {
+    display: none;
+  }
+  .chat.open {
+    display: flex;
+    position: fixed;
+    inset: 0 0 0 auto;
+    z-index: 3;
+    width: min(26rem, 100%);
+    box-shadow: 0 0 24px rgb(29 36 64 / 0.35);
+  }
+  .close {
+    display: block;
+  }
+  .opener:not([hidden]) {
+    display: block;
+    position: fixed;
+    right: 1rem;
+    bottom: 1rem;
+    z-index: 2;
+    box-shadow: 0 2px 10px rgb(29 36 64 / 0.4);
+  }
+  /* Room to scroll the last lines clear of the button. */
+  .hosted .outcome,
+  .hosted .list {
+    padding-bottom: 4.5rem;
+  }
+}
+
 /* Narrow: one thing at a time, first the list, then the referral. */
 @media (max-width: 1099px) {
   .app {
@@ -443,8 +616,14 @@ h3 {
   .cite {
     scroll-margin-top: calc(50dvh + 0.5rem);
   }
-  .plain {
+  .plain,
+  .primary,
+  .chat .cite {
     min-height: 2.75rem;
+  }
+  .chat.open {
+    width: 100%;
+    box-shadow: none;
   }
 }
 

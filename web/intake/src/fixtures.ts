@@ -1,4 +1,4 @@
-import type { Job, JobDetail } from './api.ts'
+import type { Job, JobDetail, Run } from './api.ts'
 
 // Made-up referrals for the tests.
 export const job = (over: Partial<Job> = {}): Job => ({
@@ -40,3 +40,51 @@ export const detail = (over: Partial<JobDetail> = {}): JobDetail => ({
   ],
   ...over,
 })
+
+export const run = (over: Partial<Run> = {}): Run => ({
+  ...detail({ id: 'r1' }),
+  pages: detail().pages.map((page) => ({ ...page, image_url: `/api/runs/r1/pages/${page.page}.png` })),
+  steps: [
+    { step: 'read', status: 'completed', seconds: 3.1 },
+    { step: 'agent', status: 'completed', seconds: 14.4 },
+    { step: 'finish', status: 'completed', seconds: 0.2 },
+  ],
+  ...over,
+})
+
+/** A run as the API reports it before the fax is read. */
+export const newRun = (over: Partial<Run> = {}): Run =>
+  run({
+    status: 'pending',
+    decision: null,
+    title: null,
+    action: null,
+    source: null,
+    received_at: null,
+    sender: null,
+    recipient: null,
+    started_at: null,
+    seconds: null,
+    markdown: null,
+    citations: [],
+    pages: [],
+    steps: (['read', 'agent', 'finish'] as const).map((step) => ({ step, status: 'pending', seconds: null })),
+    ...over,
+  })
+
+export type Reply = { status?: number; body: unknown }
+export type Call = { method: string; url: string; body: unknown }
+
+/** Stands in for `fetch`. `answer` gets each call; undefined means the network failed. */
+export function fakeFetch(answer: (call: Call) => Reply | Promise<Reply> | undefined) {
+  const calls: Call[] = []
+  const fetch = async (url: string, init: RequestInit = {}) => {
+    const call = { method: init.method ?? 'GET', url, body: init.body ? JSON.parse(String(init.body)) : undefined }
+    calls.push(call)
+    const reply = answer(call)
+    if (!reply) throw new TypeError('Failed to fetch')
+    const { status = 200, body } = await reply
+    return new Response(JSON.stringify(body), { status })
+  }
+  return { fetch, calls }
+}
