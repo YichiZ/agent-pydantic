@@ -9,7 +9,7 @@ WORKDIR /build
 # The lock's versions and hashes, without the large packages that only the repo's other agents use. If the API starts
 # to need one of these, the import at the end of this file fails.
 RUN uv export --frozen --no-dev --no-emit-project --quiet --output-file requirements.txt \
-      --prune anthropic --prune celery --prune cryptography --prune fastmcp-slim --prune pgvector --prune pyarrow \
+      --prune anthropic --prune celery --prune cryptography --prune fastmcp-slim --prune google-genai --prune pgvector --prune pyarrow \
       --prune pydantic-ai-harness --prune pypdf --prune pyyaml --prune scikit-learn --prune trafilatura \
  && uv venv /venv \
  && uv pip install --python /venv --no-deps --require-hashes --no-cache --compile-bytecode -r requirements.txt

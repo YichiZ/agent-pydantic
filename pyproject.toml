@@ -16,6 +16,7 @@ dependencies = [
     "cryptography>=50.0.2",
     "fastapi>=0.165.2",
     "genai-prices>=0.2.5",
+    "httpx>=0.29.0",
     "logfire>=6.0.0",
     "numpy>=2.5.5",
     "pgvector>=0.5.1",
@@ -43,7 +44,6 @@ deploy = [
 ]
 dev = [
     "harbor==0.27.0",
-    "httpx>=0.29.0",
     "pytest>=9.2.0",
     "pytest-cov>=7.1.0",
     "ruff>=0.17.8",
