@@ -9,6 +9,8 @@ import logfire
 from pydantic_ai import Agent, RunContext
 from pydantic_ai.messages import ModelResponse, ToolCallPart
 from pydantic_ai.models import Model
+from pydantic_ai.settings import ModelSettings
+from pydantic_ai.usage import UsageLimits
 
 from agents.intake import rules
 from agents.intake.medplum import MedplumError
@@ -141,10 +143,13 @@ def _cost(responses: list[ModelResponse]) -> float | None:
         return None
 
 
-def run_event(event: Event, deps: Deps, model: Model | str | None = None) -> Result:
+def run_event(event: Event, deps: Deps, model: Model | str | None = None, settings: ModelSettings | None = None,
+              limits: UsageLimits | None = None) -> Result:
+    """`settings` (such as a request timeout) and `limits` are for the hosted server, which must cap what a run costs."""
     with logfire.span('intake {event_id}', event_id=event.event_id):
         start = time.perf_counter()
-        result = intake_agent().run_sync(prompt(event), deps=Deps(ehr=deps.ehr, event=event), model=model)
+        result = intake_agent().run_sync(prompt(event), deps=Deps(ehr=deps.ehr, event=event), model=model,
+                                         model_settings=settings, usage_limits=limits)
         seconds = time.perf_counter() - start
     messages = result.all_messages()
     responses = [m for m in messages if isinstance(m, ModelResponse)]
