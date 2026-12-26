@@ -96,6 +96,7 @@ export function FreePlan() {
 
 const FAQ = [
   ['What can I add to a project?', 'PDFs and web links. Each one is split into sections and indexed in the background, so you can keep chatting while it runs. Every section and page can be cited.'],
+  ['How do I get an account?', 'Join the waitlist with your email. We let people in gradually, and your invite arrives as a link to choose a password.'],
   ['Does a new account start empty?', 'No. Your first project is the Agentic System Design course from Hello Interview, with prompts to get you started. Each lesson links to its page on the course site.'],
   ['How are quizzes graded?', 'Each answer gets 0 (missed), 1 (partial) or 2 (got it), with a note on what you got right and what you missed, cited to the section to reread. Later quizzes lean toward what you keep missing.'],
   ['How is Learn different from a quiz?', 'A quiz asks you questions on a chapter, a source or the whole project. Learn takes one chapter and teaches it by asking, tracks each part on a skill map, and ends with a teach-back. It’s in beta.'],
@@ -140,7 +141,7 @@ export function FinalCta() {
               'outline-none focus-visible:ring-2 focus-visible:ring-paper focus-visible:ring-offset-2 focus-visible:ring-offset-ink',
             )}
           >
-            Create your account
+            Join the waitlist
           </Link>
           <p className="text-[15px] text-paper/70">
             Already have an account?{' '}
@@ -167,7 +168,7 @@ export function Footer() {
         <nav aria-label="Account" className="flex gap-5">
           {supportAddress() && <a href={`mailto:${supportAddress()}`} className={cn('rounded-sm hover:text-ink', FOCUS)}>Contact the founder</a>}
           <Link to={PATHS.login} className={cn('rounded-sm hover:text-ink', FOCUS)}>Log in</Link>
-          <Link to={PATHS.signup} className={cn('rounded-sm hover:text-ink', FOCUS)}>Sign up</Link>
+          <Link to={PATHS.signup} className={cn('rounded-sm hover:text-ink', FOCUS)}>Join the waitlist</Link>
         </nav>
       </Container>
     </footer>

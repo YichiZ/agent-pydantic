@@ -217,6 +217,7 @@ def test_only_tutor_agent_may_execute_the_functions(conn):
         "FROM pg_proc p WHERE p.pronamespace = 'tutor'::regnamespace ORDER BY 1").fetchall()
     assert rows == sorted([(name, False, False, True, True) for name in FUNCTIONS]
                           + [(name, False, True, False, True) for name in BROWSER_FUNCTIONS]
+                          + [("join_waitlist", True, False, False, True)]  # signed-out visitors' only one
                           + [(name, False, False, False, True) for name in INTERNAL_FUNCTIONS])
     for role in ("anon", "authenticated"):
         with conn.transaction(force_rollback=True), pytest.raises(psycopg.errors.InsufficientPrivilege):
@@ -228,7 +229,7 @@ def test_tutor_agent_can_execute_but_not_read_tables(conn):
     with conn.transaction(force_rollback=True):
         conn.execute("SET LOCAL ROLE tutor_agent")
         assert conn.execute(BEGIN).fetchone()[0]["today"] == 1
-    for table in ("chats", "attempts", "chunks", "sources", "projects", "activity_log"):
+    for table in ("chats", "attempts", "chunks", "sources", "projects", "activity_log", "waitlist"):
         with conn.transaction(force_rollback=True), pytest.raises(psycopg.errors.InsufficientPrivilege):
             conn.execute("SET LOCAL ROLE tutor_agent")
             conn.execute(f"SELECT 1 FROM tutor.{table}")

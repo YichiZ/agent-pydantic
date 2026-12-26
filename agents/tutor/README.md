@@ -176,8 +176,8 @@ Pages (`web/tutor/src/lib/route.ts`):
 
 | Path | Page |
 |---|---|
-| `/` | Landing page, with Log in and Sign up at the top right |
-| `/login`, `/signup`, `/forgot-password` | Sign-in pages |
+| `/` | Landing page, with Log in and Join the waitlist at the top right |
+| `/login`, `/signup`, `/forgot-password` | Log in, join the waitlist, reset a password |
 | `/app`, `/app/chats`, `/app/chats/:chatId` | Chats (the default page): thread list and chat |
 | `/app/learn`, `/app/learn/:chatId` | Learn: chapter list and a Learn session |
 | `/app/kb` | Knowledge Base, with a docked chat |
@@ -226,8 +226,18 @@ e2e/screenshots.spec.ts` (skipped without `SHOTS_DIR`).
 5. The browser app: `cd web/tutor && npm install && npm run dev`, with `.env.local` holding `VITE_SUPABASE_URL` and
    `VITE_SUPABASE_ANON_KEY` (see `.env.example`).
 
-Sign-ups are open: anyone who reaches the app can create an account, confirm it by email and reset a forgotten
-password. The app asks Supabase to send those links back to its own origin, so every origin it runs on must be an
+Accounts are by invitation. `/signup` is a waitlist: a visitor leaves an email (`join_waitlist`, the one function a
+signed-out visitor may call; the browser can't read the list). To let people in:
+
+1. `python -m agents tutor waitlist` lists who is waiting, longest wait first.
+2. Supabase → Authentication → Users → **Invite user** emails them a link, which opens the app on "Choose a password".
+   If the link has expired, **Forgot your password?** on the log-in page sends them a new one.
+3. They leave the list when they first open the app; until then they show as `(invited)`.
+
+The waitlist only holds if Supabase refuses public sign-ups: Authentication → Sign In / Providers → turn off **Allow new
+users to sign up**. Otherwise anyone can still create an account through the Auth API. Invites work with it off.
+
+Users can reset a forgotten password. The app asks Supabase to send those links back to its own origin, so every origin it runs on must be an
 allowed redirect URL (see Deploy, step 4). Supabase's built-in email sender only sends a few emails an hour; connect
 your own SMTP provider for real use.
 

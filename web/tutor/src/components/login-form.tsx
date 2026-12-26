@@ -56,7 +56,7 @@ export function LoginForm({ sb }: { sb: SupabaseClient }) {
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
       <Button type="submit" disabled={busy || !captcha.ready} className="h-11 w-full">{busy ? 'Logging in…' : 'Log in'}</Button>
       <p className="text-center text-sm text-graphite">
-        Don&apos;t have an account? <Link to={PATHS.signup} className={authLinkClass}>Sign up</Link>
+        Don&apos;t have an account? <Link to={PATHS.signup} className={authLinkClass}>Join the waitlist</Link>
       </p>
     </form>
   )
