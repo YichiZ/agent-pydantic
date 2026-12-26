@@ -40,6 +40,13 @@ describe('Landing', () => {
     expect(screen.getByText(/45 days/)).toBeTruthy()
   })
 
+  it("links each suggested post to its author's own site", () => {
+    render(<Landing />)
+    const posts = within(screen.getByRole('region', { name: /posts you bookmarked/ })).getAllByRole('link')
+    expect(posts.map((a) => new URL(a.getAttribute('href')!).host)).toEqual(
+      ['www.anthropic.com', 'hamel.dev', 'eugeneyan.com', 'lilianweng.github.io'])
+  })
+
   it('the tour shows one app page at a time', () => {
     render(<Landing />)
     const tour = screen.getByRole('group', { name: 'App pages' })
