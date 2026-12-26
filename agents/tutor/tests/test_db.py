@@ -534,7 +534,7 @@ def test_no_parameter_shares_a_name_with_a_column(conn):
 def test_functions_pin_pg_temp_last(conn):
     configs = conn.execute("SELECT proname, proconfig FROM pg_proc WHERE pronamespace = 'tutor'::regnamespace"
                            ).fetchall()
-    assert configs and all(c == ["search_path=tutor, extensions, public, pg_temp"] for _, c in configs), configs
+    assert configs and all("search_path=tutor, extensions, public, pg_temp" in (c or []) for _, c in configs), configs
 
 
 def test_finish_turn_settles_only_a_pending_turn(conn):

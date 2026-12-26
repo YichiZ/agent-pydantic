@@ -4,7 +4,7 @@ import uuid
 import httpx
 import pytest
 
-from agents.tutor.store import TIMEOUT_S, DataError, rest
+from agents.tutor.store import INDEX_RPCS, INDEX_TIMEOUT_S, TIMEOUT_S, DataError, rest
 
 URL = "https://ref.supabase.co"
 
@@ -52,5 +52,29 @@ def test_network_errors_and_timeouts_are_data_errors():
         store(handler).begin_turn(uuid.UUID(int=1), None, {})
 
 
-def test_every_call_has_a_timeout():
-    assert TIMEOUT_S == 10
+def test_indexing_calls_wait_longer_than_a_chat_turns():
+    waits = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        waits[request.url.path.rsplit("/", 1)[-1]] = request.extensions["timeout"]["read"]
+        return httpx.Response(200, json=None)
+
+    st, id_ = store(handler), uuid.UUID(int=1)
+    st.claim_source(id_, id_, None)
+    st.record_snapshot(id_, "lease", 1, "t")
+    st.reserve_source_bytes(id_, "lease", 1)
+    st.stage_source_chunks(id_, "lease", [])
+    st.commit_source_index(id_, "lease", {})
+    st.fail_source(id_, "lease", "failed")
+    assert waits == dict.fromkeys(INDEX_RPCS, INDEX_TIMEOUT_S) and INDEX_TIMEOUT_S == 60
+    st.claim_chat(id_, id_)
+    assert waits["claim_chat"] == TIMEOUT_S == 10
+
+
+def test_postgres_gives_up_on_an_indexing_call_before_the_client(conn):
+    """PostgREST applies a function's own statement_timeout in place of its login role's (8 s on Supabase). It should
+    end first, so a call the client gave up on is normally rolled back, not still writing."""
+    rows = conn.execute("SELECT proname, proconfig FROM pg_proc WHERE pronamespace = 'tutor'::regnamespace").fetchall()
+    limits = {name: c.removeprefix("statement_timeout=") for name, config in rows for c in config or []
+              if c.startswith("statement_timeout=")}
+    assert limits == dict.fromkeys(INDEX_RPCS, "50s") and 50 < INDEX_TIMEOUT_S

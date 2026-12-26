@@ -565,13 +565,18 @@ BEGIN
   RETURN jsonb_build_object('id', pid);
 END $$;
 
+-- The indexing job's functions (claim_source to record_snapshot) set their own statement_timeout. PostgREST applies it
+-- to the call in place of its login role's 8 s, which a stalled database can exceed. Keep it under store.py's
+-- INDEX_TIMEOUT_S, so Postgres gives up before the client does.
+
 -- The indexing job's claim on one of the user's own sources (§5.4): {"claimed": true, "lease", "project_id", "name",
 -- "kind"} when it is pending, failed (Retry), a ready link (Refresh, step 6) or stale (indexing for over 5 minutes);
 -- {"claimed": false} when another job holds it or it is a ready PDF; {"claimed": false, "error": "no_storage"} (and the source failed) when its real file
 -- size, which replaces the declared one, no longer fits; NULL if missing or someone else's. An abandoned job's partial
 -- passages go. `lease` must be presented by every later call, so a job that was taken over can't write.
 CREATE FUNCTION tutor.claim_source(source uuid, uid uuid, real_size bigint DEFAULT NULL) RETURNS jsonb
-LANGUAGE plpgsql SECURITY DEFINER SET search_path = tutor, extensions, public, pg_temp AS $$
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = tutor, extensions, public, pg_temp
+SET statement_timeout = '50s' AS $$
 DECLARE src record; files bigint; lease timestamptz := clock_timestamp();
 BEGIN
   PERFORM pg_advisory_xact_lock(hashtextextended(uid::text, 0));
@@ -614,7 +619,8 @@ END $$;
 -- under the per-user lock so parallel jobs can't overshoot. If it doesn't fit the source fails as too_big (false),
 -- before anything is embedded.
 CREATE FUNCTION tutor.reserve_source_bytes(source uuid, lease timestamptz, estimate bigint) RETURNS boolean
-LANGUAGE plpgsql SECURITY DEFINER SET search_path = tutor, extensions, public, pg_temp AS $$
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = tutor, extensions, public, pg_temp
+SET statement_timeout = '50s' AS $$
 DECLARE uid uuid; used bigint;
 BEGIN
   SELECT p.user_id INTO uid FROM sources s JOIN projects p ON p.id = s.project_id WHERE s.id = source;
@@ -633,7 +639,8 @@ END $$;
 -- How many passages it staged: rows [{ord, section_key, url, node_path, section_path, chapter, page_start, page_end,
 -- text, embedding}] written as the source's next version, which search doesn't see until commit_source_index.
 CREATE FUNCTION tutor.stage_source_chunks(source uuid, lease timestamptz, passages jsonb) RETURNS int
-LANGUAGE plpgsql SECURITY DEFINER SET search_path = tutor, extensions, public, pg_temp AS $$
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = tutor, extensions, public, pg_temp
+SET statement_timeout = '50s' AS $$
 DECLARE src sources := leased_source(source, lease); n int;
 BEGIN
   INSERT INTO chunks (source_id, version, ord, section_key, url, node_path, section_path, chapter, page_start,
@@ -650,7 +657,8 @@ END $$;
 -- one transaction (§5.5): the older passages go, status ready, exact db_bytes, passages, indexed_at and `info`
 -- (parse_mode) in meta.
 CREATE FUNCTION tutor.commit_source_index(source uuid, lease timestamptz, info jsonb) RETURNS jsonb
-LANGUAGE plpgsql SECURITY DEFINER SET search_path = tutor, extensions, public, pg_temp AS $$
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = tutor, extensions, public, pg_temp
+SET statement_timeout = '50s' AS $$
 DECLARE src sources := leased_source(source, lease); n int; size bigint;
 BEGIN
   DELETE FROM chunks c WHERE c.source_id = source AND c.version <> src.version + 1;
@@ -667,7 +675,8 @@ END $$;
 -- Nothing: fails the source with a reason (meta.error) if this job still holds it; staged passages go and db_bytes
 -- is the current version's again. A job that lost its lease changes nothing.
 CREATE FUNCTION tutor.fail_source(source uuid, lease timestamptz, error text) RETURNS void
-LANGUAGE plpgsql SECURITY DEFINER SET search_path = tutor, extensions, public, pg_temp AS $$
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = tutor, extensions, public, pg_temp
+SET statement_timeout = '50s' AS $$
 DECLARE src sources;
 BEGIN
   SELECT s.* INTO src FROM sources s
@@ -686,7 +695,8 @@ END $$;
 -- named after the page title (trimmed to 200 characters, de-duplicated in the project like a browser insert); a
 -- Refresh keeps the name. Doesn't fit: the source fails as no_storage (false).
 CREATE FUNCTION tutor.record_snapshot(source uuid, lease timestamptz, size bigint, page_title text) RETURNS boolean
-LANGUAGE plpgsql SECURITY DEFINER SET search_path = tutor, extensions, public, pg_temp AS $$
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = tutor, extensions, public, pg_temp
+SET statement_timeout = '50s' AS $$
 DECLARE uid uuid; src sources; files bigint; base text := left(btrim(coalesce(page_title, '')), 200);
   new_name text; n int := 1;
 BEGIN
