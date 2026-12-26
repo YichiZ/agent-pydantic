@@ -159,6 +159,9 @@ The Edge Functions do only what the sandbox can't: check the user's JWT, wake th
 body with `user_id` set from the JWT; the server validates the body (400) and every other error is its own.
 The server gives the model 100 s per turn; with its data calls (a 10 s timeout per connect, read or write) it answers within the Edge
 Function's ~150 s wall clock, so the browser gets the tutor's own error rather than the platform's.
+The background indexing job's calls get 60 s instead, and their Postgres functions a 50 s `statement_timeout` (Supabase's
+API role allows 8 s): on the free instance the database can stall for over 10 s when a burst of links follows an idle
+spell. Changing either needs both `tutor migrate` and a new sandbox.
 
 The turn API: `POST /turn {user_id, chat_id, text?, via?, button?}` with exactly one of `text` and `button` (`idk`,
 `hint`, `end_quiz`; the server writes the message, e.g. "Give me a hint."); `via` is `typed`, `starter`, `chip` or

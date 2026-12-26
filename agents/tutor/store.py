@@ -18,6 +18,12 @@ from pydantic_ai.messages import ModelMessage, ModelMessagesTypeAdapter
 LAST_N = 3  # mastery: mean of the user's last 3 scores per section
 REST_PATH = "/rest/v1"  # Supabase's PostgREST mount; a bare PostgREST (tests) serves at the root
 TIMEOUT_S = 10
+# The background indexing job's calls (nobody is waiting on them) sit out a stalled database: on 2026-12-26 Supabase's
+# small instance stalled (likely swapping) after an idle spell and took over 10 s to answer them. Longer than their
+# statement_timeout in functions.sql (50 s), so Postgres normally gives up and rolls back before the client does.
+INDEX_TIMEOUT_S = 60
+INDEX_RPCS = frozenset({"claim_source", "record_snapshot", "reserve_source_bytes", "stage_source_chunks",
+                        "commit_source_index", "fail_source"})
 
 # rpc(function name, named args, scalar) -> rows as dicts, or the value of a scalar function
 Rpc = Callable[[str, dict[str, Any], bool], Any]
@@ -274,13 +280,14 @@ def _jsonable(v: Any) -> Any:
 
 def rest(url: str, anon_key: str, token: str, transport: httpx.BaseTransport | None = None) -> Store:
     """The functions through Supabase's REST API (PostgREST RPC) as the JWT's role, tutor_agent."""
-    http = httpx.Client(base_url=f"{url.rstrip('/')}{REST_PATH}", timeout=TIMEOUT_S, transport=transport, headers={
+    http = httpx.Client(base_url=f"{url.rstrip('/')}{REST_PATH}", transport=transport, headers={
         "apikey": anon_key, "Authorization": f"Bearer {token}",
         "Content-Profile": "tutor", "Accept-Profile": "tutor"})
 
     def rpc(fn: str, args: dict[str, Any], _scalar: bool) -> Any:
         try:
-            r = http.post(f"/rpc/{fn}", json={k: _jsonable(v) for k, v in args.items()})
+            r = http.post(f"/rpc/{fn}", json={k: _jsonable(v) for k, v in args.items()},
+                          timeout=INDEX_TIMEOUT_S if fn in INDEX_RPCS else TIMEOUT_S)
             if r.status_code not in (200, 204):
                 raise DataError(f"rpc {fn}: HTTP {r.status_code}")
             return r.json() if r.content else None
