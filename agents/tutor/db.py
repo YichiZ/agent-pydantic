@@ -76,6 +76,8 @@ CREATE TABLE IF NOT EXISTS activity_log (id bigint GENERATED ALWAYS AS IDENTITY 
   outcome text NOT NULL DEFAULT 'ok' CHECK (outcome IN ('pending', 'ok', 'failed', 'limit')),
   chat_id uuid, created_at timestamptz NOT NULL DEFAULT now(),
   meta jsonb NOT NULL DEFAULT '{}');  -- turns: {via, button, mode, latency_ms, input_tokens, output_tokens}
+-- People asking for an account (join_waitlist); a row goes once its owner has opened the app. No browser access.
+CREATE TABLE IF NOT EXISTS waitlist (email text PRIMARY KEY, created_at timestamptz NOT NULL DEFAULT now());
 """
 
 # DDL that locks tables (ACCESS EXCLUSIVE): run only by `tutor migrate`, never on every CLI start or by the server.
@@ -205,13 +207,14 @@ CREATE TRIGGER sources_deleted AFTER DELETE ON sources FOR EACH ROW
 # Revoke first so a re-run leaves exactly these grants (a column grant does not narrow an old table grant).
 RLS = """
 REVOKE ALL ON ALL TABLES IN SCHEMA tutor FROM anon, authenticated;
-GRANT USAGE ON SCHEMA tutor TO authenticated;
+GRANT USAGE ON SCHEMA tutor TO authenticated, anon;  -- anon: only to call join_waitlist
 ALTER TABLE projects ENABLE ROW LEVEL SECURITY;
 ALTER TABLE sources ENABLE ROW LEVEL SECURITY;
 ALTER TABLE chunks ENABLE ROW LEVEL SECURITY;
 ALTER TABLE chats ENABLE ROW LEVEL SECURITY;
 ALTER TABLE attempts ENABLE ROW LEVEL SECURITY;
 ALTER TABLE activity_log ENABLE ROW LEVEL SECURITY;
+ALTER TABLE waitlist ENABLE ROW LEVEL SECURITY;
 GRANT SELECT ON chat_messages TO authenticated;
 -- Sources of own projects, read-only (uploads come in step 5); version, job lease and ingested_at stay the server's.
 -- Column grants: the browser must name its columns (PostgREST select=* is refused).
@@ -569,6 +572,13 @@ def user_id_for(conn: psycopg.Connection, email: str) -> uuid.UUID:
     if row is None:
         raise ValueError(f"no user {email}")
     return row[0]
+
+
+def waiting(conn: psycopg.Connection) -> list[tuple]:
+    """(email, joined, invited) of everyone on the waitlist, longest wait first; invited: they have an account but
+    haven't opened the app yet."""
+    return conn.execute("SELECT w.email, w.created_at, EXISTS (SELECT FROM auth.users u WHERE lower(u.email) = w.email) "
+                        "FROM waitlist w ORDER BY w.created_at, w.email").fetchall()
 
 
 # --- quiz picks ---

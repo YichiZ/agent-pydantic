@@ -312,6 +312,7 @@ DECLARE uid uuid := auth.uid();
 BEGIN
   IF uid IS NULL THEN RAISE EXCEPTION 'unauthenticated'; END IF;
   PERFORM touch_activity();
+  DELETE FROM waitlist w USING auth.users u WHERE u.id = uid AND w.email = lower(u.email);  -- they're in
   IF capacity_paused() THEN RETURN; END IF;
   PERFORM pg_advisory_xact_lock(hashtextextended(uid::text, 0));
   IF EXISTS (SELECT FROM activity_log a WHERE a.user_id = uid AND a.kind = 'seed') THEN RETURN; END IF;
@@ -843,6 +844,23 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = tutor, extensions, public
         GROUP BY s.id, CASE WHEN s.kind = 'pdf' THEN k.chapter END) x
 $$;
 
+-- Adds an email to the waitlist: the one function a signed-out visitor may call. Joining twice changes nothing and
+-- says nothing, so it can't be used to find out who is on the list or has an account.
+-- ponytail: no CAPTCHA or per-visitor limit, only a cap on the table; put it behind an Edge Function that checks
+-- Turnstile if someone fills it with junk.
+CREATE FUNCTION tutor.join_waitlist(address text) RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = tutor, extensions, public, pg_temp AS $$
+DECLARE clean text := lower(btrim(address));
+BEGIN
+  IF clean IS NULL OR length(clean) > 254 OR clean !~ '^[^@[:space:]]+@[^@[:space:]]+[.][^@[:space:]]+$' THEN
+    RAISE EXCEPTION 'Enter a valid email address.';
+  END IF;
+  IF (SELECT count(*) FROM waitlist) >= 10000 THEN
+    RAISE EXCEPTION 'The waitlist is full right now. Please try again later.';
+  END IF;
+  INSERT INTO waitlist (email) VALUES (clean) ON CONFLICT DO NOTHING;
+END $$;
+
 -- Least privilege: Postgres grants EXECUTE to PUBLIC by default, and the browser's roles (anon, authenticated) can
 -- reach schema tutor; a SECURITY DEFINER function they could call would read anyone's chats. Only tutor_agent (the
 -- server's JWT role, switched to by PostgREST's `authenticator`) may execute them.
@@ -903,3 +921,5 @@ GRANT EXECUTE ON FUNCTION tutor.save_learn_turn TO tutor_agent;
 GRANT EXECUTE ON FUNCTION tutor.restart_learn TO tutor_agent;
 GRANT EXECUTE ON FUNCTION tutor.start_learn_session TO authenticated;
 GRANT EXECUTE ON FUNCTION tutor.learn_chapters TO authenticated;
+-- Signed-out visitors: the waitlist, and nothing else.
+GRANT EXECUTE ON FUNCTION tutor.join_waitlist TO anon;

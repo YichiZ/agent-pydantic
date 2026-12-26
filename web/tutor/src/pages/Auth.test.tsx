@@ -16,42 +16,37 @@ afterEach(() => {
 function fakeSb() {
   const auth = {
     signInWithPassword: vi.fn().mockResolvedValue({ data: {}, error: null }),
-    signUp: vi.fn().mockResolvedValue({ data: { user: { id: 'u' }, session: null }, error: null }),
     resetPasswordForEmail: vi.fn().mockResolvedValue({ data: {}, error: null }),
   }
-  return { auth, sb: { auth } as unknown as SupabaseClient }
+  const rpc = vi.fn().mockResolvedValue({ data: null, error: null })
+  const schema = vi.fn(() => ({ rpc }))
+  return { auth, rpc, sb: { auth, schema } as unknown as SupabaseClient }
 }
 
 const type = (label: string, value: string) =>
   fireEvent.change(screen.getByLabelText(label), { target: { value } })
 
 describe('Auth', () => {
-  it('signs up with a redirect back to the app and asks to confirm when no session comes back', async () => {
-    const { auth, sb } = fakeSb()
+  it('puts the email on the waitlist, asks for no password, and says so', async () => {
+    const { rpc, sb } = fakeSb()
     window.history.pushState(null, '', '/signup')
     render(<Auth sb={sb} />)
+    expect(screen.queryByLabelText(/password/i)).toBeNull()
     type('Email', ' a@b.co ')
-    type('Password', 'secret123')
-    type('Repeat password', 'secret123')
     fireEvent.submit(screen.getByLabelText('Email').closest('form')!)
-    expect(await screen.findByText('Check your email to confirm your account.')).toBeTruthy()
-    expect(auth.signUp).toHaveBeenCalledWith({
-      email: 'a@b.co',
-      password: 'secret123',
-      options: { emailRedirectTo: window.location.origin },
-    })
+    expect((await screen.findByRole('status')).textContent).toContain('You’re on the list')
+    expect(rpc).toHaveBeenCalledWith('join_waitlist', { address: 'a@b.co' })
   })
 
-  it('refuses to sign up when the passwords differ', async () => {
-    const { auth, sb } = fakeSb()
+  it('shows why the waitlist refused, and lets them try again', async () => {
+    const { rpc, sb } = fakeSb()
+    rpc.mockResolvedValueOnce({ data: null, error: { message: 'Enter a valid email address.' } })
     window.history.pushState(null, '', '/signup')
     render(<Auth sb={sb} />)
-    type('Email', 'a@b.co')
-    type('Password', 'one')
-    type('Repeat password', 'two')
+    type('Email', 'a@b')
     fireEvent.submit(screen.getByLabelText('Email').closest('form')!)
-    expect((await screen.findByRole('alert')).textContent).toBe('Passwords do not match')
-    expect(auth.signUp).not.toHaveBeenCalled()
+    expect((await screen.findByRole('alert')).textContent).toBe('Enter a valid email address.')
+    expect((screen.getByRole('button', { name: 'Join the waitlist' }) as HTMLButtonElement).disabled).toBe(false)
   })
 
   it('sends a reset link that comes back to the app', async () => {
@@ -77,15 +72,15 @@ describe('Auth', () => {
     expect((await screen.findByRole('alert')).textContent).toBe('Invalid login credentials')
   })
 
-  it('links between the pages by path: Log in -> Sign up -> Log in', () => {
+  it('links between the pages by path: Log in -> Join the waitlist -> Log in', () => {
     const { sb } = fakeSb()
     window.history.pushState(null, '', '/login')
     render(<Auth sb={sb} />)
     expect(screen.getByRole('heading', { name: 'Log in to Tutor' })).toBeTruthy()
-    fireEvent.click(screen.getByRole('link', { name: 'Sign up' }))
+    fireEvent.click(screen.getByRole('link', { name: 'Join the waitlist' }))
     expect(window.location.pathname).toBe('/signup')
-    expect(screen.getByRole('heading', { name: 'Create your account' })).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'Create account' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Join the waitlist' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Join the waitlist' })).toBeTruthy()
     fireEvent.click(screen.getByRole('link', { name: 'Log in' }))
     expect(window.location.pathname).toBe('/login')
     expect(screen.getByRole('button', { name: 'Log in' })).toBeTruthy()
@@ -96,10 +91,10 @@ describe('Auth without a Turnstile site key', () => {
   it('loads no CAPTCHA and leaves the forms as they were', () => {
     vi.stubEnv('VITE_TURNSTILE_SITE_KEY', '')
     const { sb } = fakeSb()
-    window.history.pushState(null, '', '/signup')
+    window.history.pushState(null, '', '/login')
     render(<Auth sb={sb} />)
     expect(document.querySelector('script[src*="turnstile"]')).toBeNull()
-    expect((screen.getByRole('button', { name: 'Create account' }) as HTMLButtonElement).disabled).toBe(false)
+    expect((screen.getByRole('button', { name: 'Log in' }) as HTMLButtonElement).disabled).toBe(false)
   })
 })
 
@@ -119,52 +114,34 @@ describe('Auth with a Turnstile site key', () => {
   it('loads the Turnstile script lazily with explicit render when the API is missing', () => {
     vi.stubEnv('VITE_TURNSTILE_SITE_KEY', 'site-key')
     const { sb } = fakeSb()
-    window.history.pushState(null, '', '/signup')
+    window.history.pushState(null, '', '/login')
     render(<Auth sb={sb} />)
     const script = document.querySelector<HTMLScriptElement>('script[src*="challenges.cloudflare.com/turnstile"]')
     expect(script?.src).toBe('https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit')
   })
 
-  it('signs up with the token, keeps submit disabled until solved, and resets the widget after a failure', async () => {
+  it('logs in with the token, keeps submit disabled until solved, and resets the widget after a failure', async () => {
     vi.stubEnv('VITE_TURNSTILE_SITE_KEY', 'site-key')
     const { turnstile, solve, widget } = fakeTurnstile()
     const { auth, sb } = fakeSb()
-    auth.signUp.mockResolvedValueOnce({ data: { user: null, session: null }, error: { message: 'captcha failed' } })
-    window.history.pushState(null, '', '/signup')
-    render(<Auth sb={sb} />)
-    await vi.waitFor(() => expect(widget.opts?.sitekey).toBe('site-key'))
-    expect(submitButton('Create account').disabled).toBe(true)
-    await solve('tok-1')
-    expect(submitButton('Create account').disabled).toBe(false)
-    type('Email', 'a@b.co')
-    type('Password', 'secret123')
-    type('Repeat password', 'secret123')
-    fireEvent.submit(screen.getByLabelText('Email').closest('form')!)
-    expect((await screen.findByRole('alert')).textContent).toBe('captcha failed')
-    expect(auth.signUp).toHaveBeenCalledWith({
-      email: 'a@b.co',
-      password: 'secret123',
-      options: { emailRedirectTo: window.location.origin, captchaToken: 'tok-1' },
-    })
-    expect(turnstile.reset).toHaveBeenCalledWith('w1')
-    expect(submitButton('Create account').disabled).toBe(true)
-  })
-
-  it('passes the token on log in', async () => {
-    vi.stubEnv('VITE_TURNSTILE_SITE_KEY', 'site-key')
-    const { solve, widget } = fakeTurnstile()
-    const { auth, sb } = fakeSb()
+    auth.signInWithPassword.mockResolvedValueOnce({ data: {}, error: { message: 'captcha failed' } })
     window.history.pushState(null, '', '/login')
     render(<Auth sb={sb} />)
-    await vi.waitFor(() => expect(widget.opts).not.toBeNull())
+    await vi.waitFor(() => expect(widget.opts?.sitekey).toBe('site-key'))
     expect(submitButton('Log in').disabled).toBe(true)
-    await solve('tok-2')
+    await solve('tok-1')
+    expect(submitButton('Log in').disabled).toBe(false)
     type('Email', 'a@b.co')
-    type('Password', 'x')
+    type('Password', 'secret123')
     fireEvent.submit(screen.getByLabelText('Email').closest('form')!)
-    await vi.waitFor(() => expect(auth.signInWithPassword).toHaveBeenCalledWith({
-      email: 'a@b.co', password: 'x', options: { captchaToken: 'tok-2' },
-    }))
+    expect((await screen.findByRole('alert')).textContent).toBe('captcha failed')
+    expect(auth.signInWithPassword).toHaveBeenCalledWith({
+      email: 'a@b.co',
+      password: 'secret123',
+      options: { captchaToken: 'tok-1' },
+    })
+    expect(turnstile.reset).toHaveBeenCalledWith('w1')
+    expect(submitButton('Log in').disabled).toBe(true)
   })
 
   it('passes the token on password reset', async () => {
