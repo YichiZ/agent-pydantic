@@ -16,6 +16,8 @@
     --color-pine: var(--pine);
     --color-highlighter: var(--highlighter);
     --color-red-pencil: var(--red-pencil);
+    --color-panel: var(--panel);
+    --color-panel-foreground: var(--panel-foreground);
     --font-sans: 'Geist Variable', sans-serif;
     --color-sidebar-ring: var(--sidebar-ring);
     --color-sidebar-border: var(--sidebar-border);
@@ -65,6 +67,9 @@
     --pine: #1E5A47;
     --highlighter: #F4D748;
     --red-pencil: #C2412D;
+    /* The solid brand band (sign-in panel, landing's last section): ink in light, raised slate in dark. */
+    --panel: #18222B;
+    --panel-foreground: #F8F9F7;
     --background: var(--paper);
     --foreground: var(--ink);
     --card: #FFFFFF;
@@ -99,38 +104,27 @@
     --sidebar-ring: oklch(0.708 0 0);
 }
 
+/* The same brand on dark slate. Tokens that :root points at another token follow it here, so only the hexes change.
+   The highlighter is deep, not bright, so off-white text stays readable on it at every opacity used. */
 .dark {
-    --background: oklch(0.145 0 0);
-    --foreground: oklch(0.985 0 0);
-    --card: oklch(0.205 0 0);
-    --card-foreground: oklch(0.985 0 0);
-    --popover: oklch(0.205 0 0);
-    --popover-foreground: oklch(0.985 0 0);
-    --primary: oklch(0.922 0 0);
-    --primary-foreground: oklch(0.205 0 0);
-    --secondary: oklch(0.269 0 0);
-    --secondary-foreground: oklch(0.985 0 0);
-    --muted: oklch(0.269 0 0);
-    --muted-foreground: oklch(0.708 0 0);
-    --accent: oklch(0.269 0 0);
-    --accent-foreground: oklch(0.985 0 0);
-    --destructive: oklch(0.704 0.191 22.216);
-    --border: oklch(1 0 0 / 10%);
-    --input: oklch(1 0 0 / 15%);
-    --ring: oklch(0.556 0 0);
-    --chart-1: oklch(0.87 0 0);
-    --chart-2: oklch(0.556 0 0);
-    --chart-3: oklch(0.439 0 0);
-    --chart-4: oklch(0.371 0 0);
-    --chart-5: oklch(0.269 0 0);
-    --sidebar: oklch(0.205 0 0);
-    --sidebar-foreground: oklch(0.985 0 0);
-    --sidebar-primary: oklch(0.488 0.243 264.376);
-    --sidebar-primary-foreground: oklch(0.985 0 0);
-    --sidebar-accent: oklch(0.269 0 0);
-    --sidebar-accent-foreground: oklch(0.985 0 0);
-    --sidebar-border: oklch(1 0 0 / 10%);
-    --sidebar-ring: oklch(0.556 0 0);
+    color-scheme: dark;
+    --paper: #12191F;
+    --ink: #E6EBE9;
+    --graphite: #A9B4BC;
+    --pine: #6FBF9F;
+    --highlighter: #7E6D1F;
+    --red-pencil: #F7A89A;
+    --panel: #22303A;
+    --panel-foreground: #E6EBE9;
+    --card: #1A232B;
+    --popover: #222D36;
+    --primary-foreground: #12191F;
+    --secondary: #28343E;
+    --muted: #28343E;
+    --accent: #253A38;
+    --border: #33404A;
+    --input: #73818B;
+    --ring: #6FBF9F;
 }
 
 @layer base {

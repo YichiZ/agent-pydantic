@@ -25,7 +25,7 @@ export function Settings({ dock, sb, email, onSignOut }: Props) {
             <Switch.Root id="start-minimized" checked={dock.startMinimized} onCheckedChange={dock.setStartMinimized}
               className={cn('relative h-6 w-10 shrink-0 rounded-full bg-input/70 transition-colors data-[state=checked]:bg-pine', FOCUS)}>
               <Switch.Thumb className={cn('block size-5 translate-x-0.5 rounded-full bg-white shadow-sm transition-transform',
-                'data-[state=checked]:translate-x-[18px]')} />
+                'data-[state=checked]:translate-x-[18px] dark:data-[state=checked]:bg-paper')} />
             </Switch.Root>
           </div>
           <div className="flex items-center justify-between gap-6 py-4">

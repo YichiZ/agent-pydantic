@@ -1,9 +1,10 @@
 import { useState } from 'react'
+import { useDark } from '@/lib/theme'
 import { cn } from '@/lib/utils'
 import { Container, Heading } from './ui'
 import { FOCUS } from './styles'
 
-// Real screenshots of the signed-in app, taken from the e2e fake (e2e/screenshots.spec.ts).
+// Real screenshots of the signed-in app in both themes, taken from the e2e fake (e2e/screenshots.spec.ts).
 const PAGES = [
   { id: 'chat', name: 'Chats', body: 'Your threads for the project. Answers carry citation chips, and follow-up chips sit under each reply.',
     alt: 'The Chats page: a chat whose answer has two citation chips, with three follow-up chips under it.' },
@@ -19,6 +20,7 @@ type PageId = (typeof PAGES)[number]['id']
 /** A look at the real app, one page at a time. */
 export function Tour() {
   const [active, setActive] = useState<PageId>('chat')
+  const theme = useDark() ? '-dark' : ''
   const page = PAGES.find((p) => p.id === active)!
   return (
     <section id="inside" aria-labelledby="tour-heading" className="scroll-mt-20 py-24 md:py-32">
@@ -41,8 +43,8 @@ export function Tour() {
               // A phone gets the page as it looks on a phone; the desktop shot would be unreadable there.
               <picture key={p.id} aria-hidden={p.id !== active || undefined}
                 className={cn('col-start-1 row-start-1', p.id !== active && 'invisible')}>
-                <source media="(max-width: 767px)" srcSet={`/tour/${p.id}-phone.webp`} width={780} height={1688} />
-                <img src={`/tour/${p.id}.webp`} alt={p.alt} width={1280} height={800} loading="lazy" decoding="async"
+                <source media="(max-width: 767px)" srcSet={`/tour/${p.id}-phone${theme}.webp`} width={780} height={1688} />
+                <img src={`/tour/${p.id}${theme}.webp`} alt={p.alt} width={1280} height={800} loading="lazy" decoding="async"
                   className="h-auto w-full" />
               </picture>
             ))}

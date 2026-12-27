@@ -6,6 +6,17 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="description" content="Study the books in your project, with a tutor that cites the page and quizzes you on what you keep missing." />
     <meta name="theme-color" content="#F8F9F7" />
+    <script>
+      // Before first paint, so a dark visit doesn't flash light. Switching is in src/lib/theme.ts.
+      (function () {
+        var saved = null
+        try { saved = localStorage.getItem('tutor.theme') } catch (e) { /* storage blocked */ }
+        if (saved ? saved === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches) {
+          document.documentElement.classList.add('dark')
+          document.querySelector('meta[name="theme-color"]').content = '#12191F'
+        }
+      })()
+    </script>
     <title>Tutor: answers cited to the page</title>
   </head>
   <body>

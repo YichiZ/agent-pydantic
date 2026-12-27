@@ -3,6 +3,7 @@ import { fakeSupabase, logIn, QUIZ_QUESTION, SUGGESTIONS, type LearnPreset, LEAR
 
 // The README's app screenshots and the landing page's tour (public/tour/*.webp, via cwebp). Skipped unless SHOTS_DIR
 // names a folder: `SHOTS_DIR=/tmp/shots npx playwright test e2e/screenshots.spec.ts`.
+// Add SHOTS_DARK=1 for dark mode (the tour's *-dark.webp).
 const OUT = process.env.SHOTS_DIR
 test.skip(!OUT, 'set SHOTS_DIR to take the screenshots')
 const box = (page: Page) => page.getByRole('textbox', { name: 'Message' })
@@ -10,7 +11,7 @@ const LEARNING: LearnPreset = {
   lesson: 'LLM Fundamentals', phase: 'learning', levels: [4, 3, 1, 0],
   messages: [['user', "Let's begin."], ['assistant', LEARN_DIAGNOSTIC[0]], ['user', 'A piece of a word.'], ['assistant', LEARN_QUESTION]],
 }
-test.use({ viewport: { width: 1280, height: 800 } })
+test.use({ viewport: { width: 1280, height: 800 }, colorScheme: process.env.SHOTS_DARK ? 'dark' : 'light' })
 
 test('shots: chat and quiz', async ({ page }) => {
   await fakeSupabase(page, { quiz: true })

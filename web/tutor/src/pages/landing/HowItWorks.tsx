@@ -27,7 +27,7 @@ const UserLine = ({ children }: { children: ReactNode }) => (
 
 /** A pill drawn like the app's chips and quiz buttons, but inert: it's a picture of one. */
 const Pill = ({ children }: { children: ReactNode }) => (
-  <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-white px-3 py-1 text-[13px] leading-snug">{children}</span>
+  <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-3 py-1 text-[13px] leading-snug">{children}</span>
 )
 
 const SOURCES = [

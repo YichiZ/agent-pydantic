@@ -167,7 +167,7 @@ export function Learn({ sb, project, userId, email, usage, chatId, onTurnDone }:
       <div className={cn('w-full overflow-y-auto bg-paper lg:block lg:w-80 lg:shrink-0 lg:border-r', selected && 'hidden')}>
         <ChapterList chapters={chapters} error={listError} selected={current} onOpen={openChapter} />
       </div>
-      <section aria-label="Session" className={cn('min-w-0 flex-1 flex-col bg-white', selected ? 'flex' : 'hidden lg:flex')}>
+      <section aria-label="Session" className={cn('min-w-0 flex-1 flex-col bg-card', selected ? 'flex' : 'hidden lg:flex')}>
         {selected && (
           <header className={cn('flex h-12 shrink-0 items-center gap-1 border-b px-2 md:px-4', startShown && 'lg:hidden')}>
             <button type="button" onClick={() => openChapter(null)} aria-label="Back to chapters"
@@ -272,7 +272,7 @@ function Start({ title, source, goal, busy, error, onStart }: {
             <legend className="text-sm font-medium text-ink">Your goal</legend>
             <div className="mt-3 grid gap-2.5 sm:grid-cols-2">
               {GOALS.map((g) => (
-                <label key={g.level} className={cn('flex cursor-pointer gap-3 rounded-xl border bg-white p-3.5 transition-colors',
+                <label key={g.level} className={cn('flex cursor-pointer gap-3 rounded-xl border bg-card p-3.5 transition-colors',
                   'has-checked:border-pine has-checked:bg-pine/[0.04] has-focus-visible:ring-2 has-focus-visible:ring-ring',
                   'hover:border-pine/40')}>
                   <input type="radio" name="goal" value={g.level} checked={pick === g.level} onChange={() => setPick(g.level)}

@@ -24,5 +24,6 @@ export const PREFS = {
   dock: 'tutor.dock',  // {width, minimized}
   dockStartMinimized: 'tutor.dock.startMinimized',  // '1' | '0'
   lastChat: 'tutor.lastChat',  // + .{userId}.{projectId}: the active thread's id
+  theme: 'tutor.theme',  // 'dark' | 'light'; unset follows the OS. Also read in index.html
   limitsNotice: 'tutor.notice.limits-v1',  // '1' once dismissed
 } as const

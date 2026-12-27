@@ -21,7 +21,7 @@ const VIEW: LearnView = {
   ],
 }
 
-const PILL = 'inline-flex items-center gap-1.5 rounded-full border border-border bg-white px-3 py-1 text-[13px] leading-snug'
+const PILL = 'inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-3 py-1 text-[13px] leading-snug'
 
 function Session() {
   return (

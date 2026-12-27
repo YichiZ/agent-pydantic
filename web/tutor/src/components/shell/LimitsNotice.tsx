@@ -29,7 +29,7 @@ export function LimitsNotice({ usage }: { usage: Usage | null }) {
         <Link to="/app/profile" onClick={dismiss}
           className={cn('rounded-lg px-2.5 py-1.5 text-sm font-medium text-pine underline-offset-4 hover:underline', FOCUS)}>
           See your usage</Link>
-        <Button variant="outline" size="sm" className="bg-white" onClick={dismiss}>Got it</Button>
+        <Button variant="outline" size="sm" className="bg-card" onClick={dismiss}>Got it</Button>
       </div>
     </section>
   )

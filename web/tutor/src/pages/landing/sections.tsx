@@ -128,7 +128,7 @@ export function Faq() {
 
 export function FinalCta() {
   return (
-    <section aria-labelledby="cta-heading" className="bg-ink py-24 text-paper md:py-32">
+    <section aria-labelledby="cta-heading" className="bg-panel py-24 text-panel-foreground md:py-32">
       <Container className="flex flex-col items-start gap-10 md:flex-row md:items-end md:justify-between">
         <h2 id="cta-heading" className="max-w-[16ch] font-serif text-[clamp(2.25rem,5vw,4rem)] leading-[1.04] font-[450] tracking-[-0.024em] text-balance">
           Open the book. Then prove you read it.
@@ -137,15 +137,15 @@ export function FinalCta() {
           <Link
             to={PATHS.signup}
             className={cn(
-              'inline-flex h-12 items-center rounded-[10px] bg-paper px-6 text-[15px] font-medium text-ink transition-colors hover:bg-white',
-              'outline-none focus-visible:ring-2 focus-visible:ring-paper focus-visible:ring-offset-2 focus-visible:ring-offset-ink',
+              'inline-flex h-12 items-center rounded-[10px] bg-panel-foreground px-6 text-[15px] font-medium text-panel transition-colors hover:bg-white',
+              'outline-none focus-visible:ring-2 focus-visible:ring-panel-foreground focus-visible:ring-offset-2 focus-visible:ring-offset-panel',
             )}
           >
             Join the waitlist
           </Link>
-          <p className="text-[15px] text-paper/70">
+          <p className="text-[15px] text-panel-foreground/70">
             Already have an account?{' '}
-            <Link to={PATHS.login} className="rounded-sm text-paper underline underline-offset-4 decoration-paper/40 hover:decoration-paper outline-none focus-visible:ring-2 focus-visible:ring-paper focus-visible:ring-offset-2 focus-visible:ring-offset-ink">
+            <Link to={PATHS.login} className="rounded-sm text-panel-foreground underline underline-offset-4 decoration-panel-foreground/40 hover:decoration-panel-foreground outline-none focus-visible:ring-2 focus-visible:ring-panel-foreground focus-visible:ring-offset-2 focus-visible:ring-offset-panel">
               Log in
             </Link>
           </p>
