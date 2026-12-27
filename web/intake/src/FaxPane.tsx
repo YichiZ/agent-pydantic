@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Citation, Page, Shown } from './api.ts'
-import { PageImage, PageText } from './PageView.tsx'
+import { PageImage, PageText, type LoadImage } from './PageView.tsx'
 
 type Props = {
   pages: Page[]
@@ -9,6 +9,7 @@ type Props = {
   shown: Shown
   empty: string
   onPage: (page: number) => void
+  loadImage?: LoadImage
 }
 
 function describe(citation: Citation, page: Page | undefined): string {
@@ -20,7 +21,7 @@ function describe(citation: Citation, page: Page | undefined): string {
   return `Showing “${citation.quote}” on page ${citation.page}`
 }
 
-export function FaxPane({ pages, citations, shown, empty, onPage }: Props) {
+export function FaxPane({ pages, citations, shown, empty, onPage, loadImage }: Props) {
   const { page, cite } = shown
   const [zoomed, setZoomed] = useState(false)
   const [ready, setReady] = useState<string | null>(null)
@@ -76,6 +77,7 @@ export function FaxPane({ pages, citations, shown, empty, onPage }: Props) {
             citations={cited && !citations.includes(cited) ? [...citations, cited] : citations}
             active={onThisPage}
             zoomed={zoomed}
+            loadImage={loadImage}
             onReady={() => setReady(current.image_url)}
           />
         )}

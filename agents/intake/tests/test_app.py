@@ -17,7 +17,7 @@ from agents.intake import pdf
 from agents.intake.hosted import app as api
 from agents.intake.hosted import store, tasks
 from agents.intake.hosted.settings import load
-from agents.intake.tests.fakes import FakeEhr, scripted_model
+from agents.intake.tests.fakes import ANA, FakeEhr, FakeSupabase, add_staff, scripted_model, signed_in
 from agents.intake.tests.test_agent import COVERAGE, EVENT, PATIENT, REVIEW
 from agents.intake.tests.test_citations import words
 from agents.intake.tests.test_workflow import temporal  # noqa: F401 (fixture)
@@ -28,7 +28,8 @@ ORIGIN = 'https://main.example.amplifyapp.com'
 SECRET = 'a-test-secret-of-more-than-32-characters'
 QUEUE = 'projects/p/locations/us-central1/queues/runs'
 ENV = {'DATABASE_URL': 'postgres://unused', 'TEMPORAL_ADDRESS': 'localhost:1', 'INTAKE_SECRET': SECRET,
-       'ALLOWED_ORIGIN': ORIGIN, 'OPENAI_API_KEY': 'unused'}
+       'ALLOWED_ORIGIN': ORIGIN, 'OPENAI_API_KEY': 'unused', 'SUPABASE_URL': 'https://auth.example/',
+       'SUPABASE_PUBLISHABLE_KEY': 'sb_publishable_x'}
 PAGE = 'Physical therapy for 2 weeks.'
 PUBLISHED = {
     'id': uuid4(), 'event_id': SAMPLE, 'pdf_path': str(EVENTS / f'{SAMPLE}.pdf'),
@@ -46,7 +47,7 @@ def said(*cites: dict) -> str:
 
 
 class Api:
-    """A client for an app with these settings, and the database behind it. Runs are only recorded, not worked on."""
+    """Ana's client for an app with these settings, and the database behind it. Runs are recorded, not worked on."""
 
     def __init__(self, conn, monkeypatch):
         self.conn, self.worked, self._patch = conn, [], monkeypatch
@@ -60,8 +61,9 @@ class Api:
 
     def client(self, model=None, **env) -> TestClient:
         ehr = FakeEhr([PATIENT], {'p1': [COVERAGE]})
-        app = api.create_app(load(ENV | env), ehr, model or scripted_model(self.calls, self.answer))
-        return TestClient(app, raise_server_exceptions=False)
+        app = api.create_app(load(ENV | env), ehr, model or scripted_model(self.calls, self.answer),
+                             httpx.MockTransport(FakeSupabase()))
+        return TestClient(app, raise_server_exceptions=False, headers=signed_in('ana'))
 
     def rows(self, query: str) -> list[tuple]:
         return self.conn.execute(query).fetchall()
@@ -75,8 +77,9 @@ class Api:
 
 
 @pytest.fixture
-def hosted(public_database, monkeypatch):
+def hosted(database, public_database, monkeypatch):
     store.publish(public_database, PUBLISHED)
+    add_staff(database)
     return Api(public_database, monkeypatch)
 
 
@@ -101,20 +104,16 @@ def test_only_committed_samples_run(hosted, client, event_id):
     assert hosted.worked == []
 
 
-def test_a_visitors_sixth_run_is_refused_whatever_address_they_claim(client):
-    def start(forwarded):
-        return client.post('/api/runs', json={'event_id': SAMPLE}, headers={'x-forwarded-for': forwarded})
+def test_each_persons_runs_are_limited_whatever_their_address(client, monkeypatch):
+    monkeypatch.setattr(store, 'RUNS_PER_DAY', 5)
 
-    assert [start(f'10.0.0.{n}, 203.0.113.7').status_code for n in range(6)] == [202] * 5 + [429]
-    assert 'used your 5 runs' in start('203.0.113.7').json()['error']
-    assert start('203.0.113.7, 203.0.113.8').status_code == 202
+    def start(name, address='203.0.113.7'):
+        return client.post('/api/runs', json={'event_id': SAMPLE},
+                           headers=signed_in(name) | {'x-forwarded-for': address})
 
-
-def test_an_ipv6_visitor_is_their_64_bit_network():
-    visitor = load(ENV).visitor
-    assert visitor('2001:db8:1:2::1') == visitor(' 2001:db8:1:2:ffff::9') != visitor('2001:db8:1:3::1')
-    assert visitor('::ffff:203.0.113.7') == visitor('203.0.113.7')
-    assert '203.0.113.7' not in visitor('203.0.113.7')
+    assert [start('ana', f'203.0.113.{n}').status_code for n in range(6)] == [202] * 5 + [429]
+    assert 'used your 5 runs' in start('ana').json()['error']
+    assert start('ben').status_code == 202
 
 
 @pytest.mark.parametrize('path', ['/api/runs', '/api/chat'])
@@ -282,7 +281,7 @@ def test_page_images(hosted, client):
     assert url.startswith(f'/api/runs/{PUBLISHED["id"]}/pages/1.png?v=')
     response = client.get(url)
     assert response.content.startswith(b'\x89PNG') and response.headers['content-type'] == 'image/png'
-    assert 'max-age=31536000' in response.headers['cache-control']
+    assert response.headers['cache-control'] == 'private, no-store'
 
 
 # --- every request ---
@@ -332,16 +331,15 @@ def test_no_database(client, monkeypatch, caplog, error):
 
 
 def test_no_response_holds_a_secret(hosted, client):
-    visitor = load(ENV).visitor('203.0.113.7')
     headers = {'x-forwarded-for': '203.0.113.7'}
     started = client.post('/api/runs', json={'event_id': SAMPLE}, headers=headers)
     responses = [started, client.get(f'/api/runs/{started.json()["id"]}', headers=headers),
                  client.post('/api/chat', json={'question': 'Why?', 'run_id': str(PUBLISHED['id'])}, headers=headers),
                  client.get(f'/api/runs/{PUBLISHED["id"]}')]
     assert [r.status_code for r in responses] == [202, 200, 200, 200]
-    assert hosted.rows('SELECT DISTINCT visitor FROM intake_public.jobs WHERE visitor IS NOT NULL') == [(visitor,)]
+    assert hosted.rows('SELECT DISTINCT visitor FROM intake_public.jobs WHERE visitor IS NOT NULL') == [(str(ANA),)]
     text = ''.join(r.text + str(r.headers) for r in responses)
-    for secret in (visitor, '203.0.113.7', 'postgresql://', 'Traceback', str(EVENTS), SECRET):
+    for secret in (str(ANA), '203.0.113.7', 'postgresql://', 'Traceback', str(EVENTS), SECRET):
         assert secret not in text
 
 
@@ -354,18 +352,20 @@ def test_traces_hold_no_address_header_or_body(hosted, capfire: CaptureLogfire):
     assert [(s['name'], s['attributes']['http.response.status_code']) for s in spans] == [
         ('POST /api/runs', 404), ('GET /api/runs/{job_id}', 404)]
     everything = repr((capfire.exporter.exported_spans_as_dict(), capfire.log_exporter.exported_logs_as_dicts()))
-    for text in ('203.0.113.7', 'marker', load(ENV).visitor('203.0.113.7')):
+    for text in ('203.0.113.7', 'marker', str(ANA), 'Ana', 'e30.'):
         assert text not in everything
 
 
 # --- the whole way, with Temporal's dev server ---
 
-def test_a_run_from_the_request_to_its_result(public_database, monkeypatch, temporal):  # noqa: F811
+def test_a_run_from_the_request_to_its_result(database, public_database, monkeypatch, temporal):  # noqa: F811
+    add_staff(database)
     monkeypatch.setattr(pdf, 'load_event', lambda _path: EVENT)
     _, connected = temporal
     settings = load(ENV | {'TEMPORAL_ADDRESS': connected.service_client.config.target_host})
-    app = api.create_app(settings, FakeEhr([PATIENT], {'p1': [COVERAGE]}), scripted_model([], REVIEW))
-    with TestClient(app) as client:
+    app = api.create_app(settings, FakeEhr([PATIENT], {'p1': [COVERAGE]}), scripted_model([], REVIEW),
+                         httpx.MockTransport(FakeSupabase()))
+    with TestClient(app, headers=signed_in('ana')) as client:
         job_id = client.post('/api/runs', json={'event_id': SAMPLE}).json()['id']
         for _ in range(100):
             run = client.get(f'/api/runs/{job_id}').json()

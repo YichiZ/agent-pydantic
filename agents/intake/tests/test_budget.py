@@ -61,5 +61,5 @@ def test_a_run_refused_because_the_page_was_busy_is_not_counted(public_database)
             store.fail(public_database, new_run(public_database), message)
     for _ in range(store.RUNS_PER_DAY - 2):
         new_run(public_database)
-    with pytest.raises(store.LimitReached, match='5 runs'):
+    with pytest.raises(store.LimitReached, match=f'{store.RUNS_PER_DAY} runs'):
         new_run(public_database)

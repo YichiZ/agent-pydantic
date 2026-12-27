@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type RefObject } from 'react'
-import { askChat, RequestError, useWaking, type Answer, type Citation } from './api.ts'
-import { WAKING } from './labels.ts'
+import { RequestError, useWaking, type Answer, type Citation } from '../api.ts'
+import { WAKING } from '../labels.ts'
 
 /** Where a citation leads: an address on this page, and the quote to mark there. A patient record leads nowhere. */
 type Source = { label: string; hash: string | null; citation: Citation | null }
 type Turn = { question: string; paragraphs?: { text: string; sources: Source[] }[]; error?: string }
+
+type Question = { chat_id?: string; question: string; run_id?: string }
 
 type Props = {
   /** The referral or run on screen. */
@@ -12,6 +14,7 @@ type Props = {
   /** The citation marked on the page now. */
   active: unknown
   box: RefObject<HTMLTextAreaElement | null>
+  onAsk: (body: Question, signal: AbortSignal) => Promise<{ chat_id: string; answer: Answer }>
   onCite: (hash: string, citation: Citation | null) => void
 }
 
@@ -29,7 +32,7 @@ function paragraphsOf(answer: Answer, runId: string | null): Turn['paragraphs'] 
   }))
 }
 
-export function Chat({ open, active, box, onCite }: Props) {
+export function Chat({ open, active, box, onAsk, onCite }: Props) {
   const [turns, setTurns] = useState<Turn[]>([])
   const [question, setQuestion] = useState('')
   const [asking, setAsking] = useState<string | null>(null)
@@ -54,7 +57,7 @@ export function Chat({ open, active, box, onCite }: Props) {
     let turn: Turn
     try {
       const body = { chat_id: chatId.current, question: text, run_id: open?.id }
-      const { chat_id, answer } = await askChat(body, controller.signal)
+      const { chat_id, answer } = await onAsk(body, controller.signal)
       turn = { question: text, paragraphs: paragraphsOf(answer, open?.isRun ? open.id : null) }
       if (!controller.signal.aborted) chatId.current = chat_id
     } catch (error) {

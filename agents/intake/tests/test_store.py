@@ -76,12 +76,37 @@ def test_the_servers_login_reads_nothing_else(database, public_database):
 def test_only_the_servers_login_is_let_in(database, public_database):
     tables = database.execute("""SELECT relname, relrowsecurity FROM pg_class
         WHERE relnamespace = 'intake_public'::regnamespace AND relkind = 'r'""").fetchall()
-    assert dict(tables) == dict.fromkeys(('jobs', 'job_steps', 'chats', 'chat_messages', 'usage'), True)
+    assert dict(tables) == dict.fromkeys(
+        ('jobs', 'job_steps', 'chats', 'chat_messages', 'usage', 'staff', 'reviews'), True)
     policies = database.execute("SELECT tablename, roles::text[] FROM pg_policies WHERE schemaname = 'intake_public'")
     assert sorted(policies) == sorted((name, [store.APP_ROLE]) for name, _ in tables)
     grantees = database.execute("""SELECT DISTINCT grantee FROM information_schema.role_table_grants
         WHERE table_schema = 'intake_public' AND grantee <> current_user""").fetchall()
     assert grantees == [(store.APP_ROLE,)]
+
+
+def test_the_servers_login_cannot_change_staff_or_delete_reviews(database, public_database):
+    rights = {'jobs': 'DELETE INSERT SELECT UPDATE', 'usage': 'DELETE INSERT SELECT UPDATE', 'staff': 'SELECT',
+              'reviews': 'INSERT SELECT UPDATE'}
+    database.execute(f'GRANT ALL ON intake_public.staff TO {store.APP_ROLE}')
+    store.init(database)  # again, which also takes back what was too much
+    for table, expected in rights.items():
+        assert database.execute("""SELECT string_agg(privilege_type, ' ' ORDER BY privilege_type)
+            FROM information_schema.role_table_grants WHERE table_schema = 'intake_public' AND table_name = %s
+              AND grantee = %s""", (table, store.APP_ROLE)).fetchone() == (expected,)
+    for change in ("INSERT INTO intake_public.staff (user_id, name) VALUES (gen_random_uuid(), 'x')",
+                   'UPDATE intake_public.staff SET active = true', 'DELETE FROM intake_public.staff',
+                   'DELETE FROM intake_public.reviews', 'TRUNCATE intake_public.reviews'):
+        with pytest.raises(psycopg.errors.InsufficientPrivilege):
+            public_database.execute(change)
+
+
+def test_init_adds_the_queues_tables_to_an_older_schema(database, public_database):
+    job_id = new_run(public_database)
+    database.execute('DROP TABLE intake_public.reviews, intake_public.staff')
+    store.init(database)
+    assert count(public_database, 'staff') == count(public_database, 'reviews') == 0
+    assert store.get_run(public_database, job_id)
 
 
 # Published results
@@ -207,9 +232,11 @@ def test_a_run_needs_a_visitor(public_database, visitor):
 
 # Limits
 
-def test_a_visitors_sixth_run_is_refused(public_database):
+def test_a_visitors_runs_a_day_are_limited(public_database, monkeypatch):
+    assert store.RUNS_PER_DAY == 100
+    monkeypatch.setattr(store, 'RUNS_PER_DAY', 5)  # each parallel run needs its own connection
     results = in_parallel(12, new_run)
-    assert len(accepted(results)) == store.RUNS_PER_DAY == count(public_database, 'jobs') == 5
+    assert len(accepted(results)) == 5 == count(public_database, 'jobs')
     with pytest.raises(store.LimitReached, match='5 runs'):
         new_run(public_database)
     new_run(public_database, 'bob')

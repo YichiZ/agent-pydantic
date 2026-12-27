@@ -170,11 +170,12 @@ Limits: 500 characters a question, 20 questions a chat.
 - **$5 a day for OpenAI, for everyone together** (user). Before each model run, the server reserves its worst likely
   cost in one transaction, and refuses when the day's total would pass $5. Afterwards the real cost replaces it. If a
   request failed, timed out or has no known cost, the reservation stands, because OpenAI may still have billed it.
-- **Per visitor, a day:** 5 runs, 30 questions and $1.50 of those $5, reserved or spent (*my call*). A failed request
-  keeps its reservation, so without this one visitor could close the page for the day with 15 failing questions.
+- **Per visitor, a day:** 100 runs (first 5, raised 2026-12-23), 30 questions and $1.50 of those $5, reserved or spent
+  (*my call*). A failed request keeps its reservation, so without this one visitor could close the page for the day with
+  15 failing questions. At about $0.01 a run, $1.50 covers the 100 runs, but not with all 30 questions as well.
 - **Busy is not used up.** A reservation under 5 minutes old that has no cost yet is probably still in progress. If the
   money would fit without those, the message says to try again in a minute. The agent step first waits up to a minute
-  for room, holding no lock and no connection, and a run that finds none doesn't count as one of the visitor's 5.
+  for room, holding no lock and no connection, and a run that finds none doesn't count as one of the visitor's 100.
 - The reservation is worked out in code from the limits it enforces: number of requests, input size and output tokens for
   each. A test checks that the most expensive run those limits allow costs no more than its reservation.
 - One server instance at most, and at most 3 runs at a time. `INTAKE_PAUSED=1` stops runs and chat; the rest of the page keeps working.

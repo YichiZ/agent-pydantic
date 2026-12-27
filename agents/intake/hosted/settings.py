@@ -7,19 +7,20 @@ import os
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from ipaddress import AddressValueError, IPv4Address, IPv6Address, IPv6Network, ip_address
 
 import psycopg
+from httpx import URL, InvalidURL
 from psycopg.conninfo import conninfo_to_dict
 
 from agents.intake.hosted.activities import PRICED_MODEL
 
-ALWAYS = ('DATABASE_URL', 'TEMPORAL_ADDRESS', 'INTAKE_SECRET', 'ALLOWED_ORIGIN')
+ALWAYS = ('DATABASE_URL', 'TEMPORAL_ADDRESS', 'INTAKE_SECRET', 'ALLOWED_ORIGIN', 'SUPABASE_URL',
+          'SUPABASE_PUBLISHABLE_KEY')
 ON_CLOUD_RUN = ('OPENAI_API_KEY', 'LOGFIRE_TOKEN', 'TEMPORAL_NAMESPACE', 'TEMPORAL_API_KEY', 'GOOGLE_FHIR_STORE',
                 'TASKS_QUEUE', 'PUBLIC_URL')
 OPTIONAL = ('INTAKE_MODEL', 'INTAKE_PAUSED')
 MODEL = f'openai:{PRICED_MODEL}'
-MIN_SECRET = 32  # characters. Anyone who guessed it could turn a visitor's hash back into an address.
+MIN_SECRET = 32  # characters. Anyone who guessed it could call /internal/work.
 ENCRYPTED = ('require', 'verify-ca', 'verify-full')  # Postgres's default goes on in plain text if TLS is refused
 QUEUE = re.compile(r'projects/[^/\s]+/locations/[^/\s]+/queues/[\w-]+')
 
@@ -33,16 +34,13 @@ def cleaned(environ: Mapping[str, str]) -> dict[str, str]:
     return {name: environ[name].strip() for name in (*ALWAYS, *ON_CLOUD_RUN, *OPTIONAL) if name in environ}
 
 
-def _derive(secret: str, purpose: str) -> bytes:
-    return hmac.digest(secret.encode(), purpose.encode(), hashlib.sha256)
-
-
 @dataclass(frozen=True)
 class Settings:
     allowed_origin: str
     temporal_address: str
     work_secret: str = field(repr=False)  # what Cloud Tasks sends us
-    visitor_key: bytes = field(repr=False)
+    supabase_url: str
+    supabase_key: str = field(repr=False)
     temporal_namespace: str = 'default'
     temporal_api_key: str | None = field(default=None, repr=False)
     model: str = MODEL
@@ -50,25 +48,23 @@ class Settings:
     public_url: str = ''
     paused: bool = False
 
-    def visitor(self, address: str) -> str:
-        """The visitor's id for the limits. One home or phone holds a whole IPv6 /64, so that counts as one visitor."""
-        try:
-            ip: IPv4Address | IPv6Address | IPv6Network = ip_address(address.strip())
-        except (AddressValueError, ValueError):
-            return self._hash(address.strip())
-        if isinstance(ip, IPv6Address):
-            ip = ip.ipv4_mapped or IPv6Network((int(ip), 64), strict=False)
-        return self._hash(str(ip))
-
-    def _hash(self, text: str) -> str:
-        return hmac.new(self.visitor_key, text.encode(), hashlib.sha256).hexdigest()
-
 
 def _is_encrypted(database_url: str) -> bool:
     try:
         return conninfo_to_dict(database_url).get('sslmode') in ENCRYPTED
     except psycopg.Error:  # its message quotes the address
         return False
+
+
+def supabase_url(value: str) -> str:
+    """The address without its last slash. People's tokens go there, so never unencrypted, except on this machine."""
+    try:
+        url = URL(value)
+    except InvalidURL:
+        url = URL('')
+    if not url.host or not (url.scheme == 'https' or url.scheme == 'http' and url.host in ('localhost', '127.0.0.1')):
+        raise SettingsError('SUPABASE_URL must be an https address')
+    return value.rstrip('/')
 
 
 def _check(env: Mapping[str, str], hosted: bool) -> None:
@@ -96,7 +92,8 @@ def load(environ: Mapping[str, str] = os.environ) -> Settings:
     _check(env, hosted='K_SERVICE' in environ)  # Cloud Run sets it
     return Settings(
         allowed_origin=env['ALLOWED_ORIGIN'].rstrip('/'), temporal_address=env['TEMPORAL_ADDRESS'],
-        work_secret=_derive(env['INTAKE_SECRET'], 'work').hex(), visitor_key=_derive(env['INTAKE_SECRET'], 'visitor'),
+        work_secret=hmac.digest(env['INTAKE_SECRET'].encode(), b'work', hashlib.sha256).hex(),
+        supabase_url=supabase_url(env['SUPABASE_URL']), supabase_key=env['SUPABASE_PUBLISHABLE_KEY'],
         temporal_namespace=env.get('TEMPORAL_NAMESPACE') or 'default',
         temporal_api_key=env.get('TEMPORAL_API_KEY') or None, model=env.get('INTAKE_MODEL') or MODEL,
         tasks_queue=env.get('TASKS_QUEUE') or None, public_url=env.get('PUBLIC_URL', '').rstrip('/'),

@@ -135,6 +135,90 @@ code {
   background: var(--grey);
 }
 
+/* The signed-in app: the menu, and the page below it */
+.site {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+}
+.site > .app {
+  flex: 1;
+  min-height: 0;
+  height: auto;
+}
+.menu {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 1rem;
+  padding: 0 0.75rem;
+  border-bottom: 1px solid var(--rule);
+}
+.wordmark {
+  font-weight: 700;
+}
+.menu .wordmark {
+  padding: 0 0.75rem;
+}
+.menu nav {
+  display: flex;
+}
+.menu a {
+  display: flex;
+  align-items: center;
+  min-height: 2.75rem;
+  padding: 0 0.75rem;
+  color: var(--pen);
+  font-weight: 600;
+  text-decoration: none;
+}
+.menu a:hover {
+  background: var(--wash);
+}
+.menu a[aria-current] {
+  box-shadow: inset 0 -3px var(--pen);
+  color: var(--ink);
+}
+.menu .plain {
+  min-height: 2.75rem;
+}
+.menu .note {
+  width: 100%;
+  padding: 0.25rem 0.75rem 0.5rem;
+}
+.who {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: flex-end;
+  padding-left: 0.75rem;
+}
+.who span {
+  margin-right: auto;
+  overflow-wrap: anywhere;
+}
+/* The person gets a line of their own. */
+@media (max-width: 559px) {
+  .menu {
+    justify-content: flex-start;
+    gap: 0;
+  }
+  .menu .wordmark,
+  .menu a {
+    padding: 0 0.5rem;
+  }
+  .who {
+    flex-basis: 100%;
+    padding-left: 0.5rem;
+  }
+}
+@media (min-width: 560px) {
+  .who span {
+    margin-right: 0.5rem;
+  }
+}
+
 /* Layout: list, fax, outcome. The fax gets whatever the other two leave. */
 .app {
   display: grid;
@@ -167,7 +251,7 @@ main > .alert {
   padding: 0.25rem 0.75rem 0 1rem;
 }
 .back a {
-  padding: 0.5rem 0;
+  padding: 0.75rem 0;
   color: var(--pen);
   font-weight: 600;
 }
@@ -586,6 +670,10 @@ textarea {
 
 /* Phone: the fax stays in view above the summary, so a quote and its place on the page are seen together. */
 @media (max-width: 719px) {
+  .site {
+    height: auto;
+    min-height: 100dvh;
+  }
   .app {
     height: auto;
     min-height: 100dvh;
@@ -631,4 +719,51 @@ textarea {
   .scroller {
     scroll-behavior: smooth;
   }
+}
+
+[tabindex='-1']:focus {
+  outline: none;
+}
+.field {
+  display: grid;
+  gap: 0.25rem;
+}
+.field label {
+  font-weight: 600;
+}
+
+/* Forms and messages around the app */
+.card {
+  display: grid;
+  gap: 1rem;
+  align-content: start;
+  max-width: 28rem;
+  min-height: 100dvh;
+  margin: 0 auto;
+  padding: 3rem 1rem;
+  background: none;
+}
+.card > .alert {
+  margin: 0;
+}
+.card form {
+  display: grid;
+  gap: 1rem;
+}
+.card input {
+  width: 100%;
+}
+.card input,
+input[type='date'] {
+  padding: 0.5rem 0.625rem;
+  border: 1px solid var(--quiet);
+  border-radius: 6px;
+  background: light-dark(#fff, #11162a);
+  color: inherit;
+  font: inherit;
+}
+.card .plain,
+.card .primary,
+.card input {
+  min-height: 2.75rem;
 }

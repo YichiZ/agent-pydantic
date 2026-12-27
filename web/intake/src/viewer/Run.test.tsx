@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { App } from './App.tsx'
-import { detail, fakeFetch, job, newRun, run, type Call, type Reply } from './fixtures.ts'
+import { ANA, detail, fakeFetch, fakeSupabase, job, newRun, published, run, session, type Call, type Reply } from '../fixtures.ts'
+import { SignedIn } from '../SignedIn.tsx'
+import { Viewer } from './Viewer.tsx'
 
 const API = 'https://api.test'
 const RUN = `GET ${API}/api/runs/r1`
@@ -15,10 +16,15 @@ beforeEach(() => {
   // Each test starts hours after the last, so no server is still awake from it.
   vi.useFakeTimers({ now: Date.UTC(2026, 11, 23, ++hours) })
   vi.stubEnv('VITE_API_URL', `${API}/`)
-  history.replaceState(null, '', '/#job-a')
+  history.replaceState(null, '', '/viewer/#job-a')
   Element.prototype.scrollTo = vi.fn() as never
-  replies = { 'GET /api/jobs': { body: [job()] }, 'GET /api/jobs/job-a': { body: detail() } }
-  const fake = fakeFetch(({ method, url }) => replies[`${method} ${url}`])
+  replies = {
+    [`GET ${API}/api/referrals`]: { body: { me: ANA, referrals: [job()] } },
+    [`GET ${API}/api/referrals/job-a`]: { body: published() },
+  }
+  URL.createObjectURL = vi.fn(() => 'blob:x')
+  URL.revokeObjectURL = vi.fn()
+  const fake = fakeFetch(({ method, url }) => replies[`${method} ${url}`] ?? (url.endsWith('.png') ? { body: 'image' } : undefined))
   calls = fake.calls
   vi.stubGlobal('fetch', fake.fetch)
 })
@@ -35,8 +41,12 @@ const go = async (hash: string) => {
   await pass(10)
 }
 const show = async (hash = 'job-a') => {
-  history.replaceState(null, '', `/#${hash}`)
-  render(<App />)
+  history.replaceState(null, '', `/viewer/#${hash}`)
+  render(
+    <SignedIn sb={fakeSupabase(session()).sb} link={null}>
+      <Viewer />
+    </SignedIn>,
+  )
   await pass(10)
 }
 const runButton = () => screen.getByRole('button', { name: 'Run it again' })
@@ -44,11 +54,14 @@ const steps = () =>
   within(screen.getByRole('list', { name: 'Steps' }))
     .getAllByRole('listitem')
     .map((item) => item.textContent)
-const polls = () => calls.filter(({ url }) => url.includes('/api/runs/')).length
+const polls = () => calls.filter(({ url }) => url.endsWith('/api/runs/r1')).length
 
-test('without an API there is no run button and no chat', async () => {
+test('the local viewer has no menu, no run button and no chat', async () => {
   vi.stubEnv('VITE_API_URL', '')
-  await show()
+  replies = { 'GET /api/jobs': { body: [job()] }, 'GET /api/jobs/job-a': { body: detail() } }
+  render(<Viewer />)
+  await pass(10)
+  expect(screen.queryByRole('navigation', { name: 'Pages of this site' })).toBeNull()
   expect(screen.getByRole('heading', { name: 'Ann Able, MRI knee' })).toBeTruthy()
   expect(screen.queryByRole('button', { name: 'Run it again' })).toBeNull()
   expect(screen.queryByText(/Ask about referrals/)).toBeNull()
@@ -83,7 +96,9 @@ test('running a sample again opens the run at its own address and shows its step
   }
   await pass(1500)
   expect(steps()).toEqual(['✓Read the fax done 3 s', '…Check the referral working', '○Save the result waiting'])
-  expect(screen.getByRole('img', { name: 'Page 1' }).getAttribute('src')).toBe(`${API}/api/runs/r1/pages/1.png`)
+  await pass(10)
+  expect(screen.getByRole('img', { name: 'Page 1' }).getAttribute('src')).toBe('blob:x')
+  expect(calls.find(({ url }) => url === `${API}/api/runs/r1/pages/1.png`)?.token).toBe('Bearer token-Ana')
   expect(screen.queryByRole('link', { name: 'See the published result' })).toBeNull()
 
   replies[RUN] = { body: run() }
@@ -159,6 +174,7 @@ test('says the server is waking up after 3 seconds, and a second click starts no
   replies[START] = new Promise((resolve) => (answer = resolve))
   replies[RUN] = { body: newRun() }
   await show()
+  await pass(6 * 60_000) // the list was an answer too, so the server was awake until now
   fireEvent.click(runButton())
   await pass(2900)
   expect(screen.queryByText(/waking up/)).toBeNull()
@@ -174,11 +190,52 @@ test('says the server is waking up after 3 seconds, and a second click starts no
 test('a run that starts after the visitor moved on does not pull them back', async () => {
   let answer = (_reply: Reply) => {}
   replies[START] = new Promise((resolve) => (answer = resolve))
-  replies['GET /api/jobs/job-b'] = { body: detail({ id: 'job-b' }) }
+  replies[`GET ${API}/api/referrals/job-b`] = { body: published({ id: 'job-b' }) }
   await show()
   fireEvent.click(runButton())
   await go('job-b')
   answer({ status: 202, body: { id: 'r1' } })
   await pass(10)
   expect(location.hash).toBe('#job-b')
+})
+
+test('the run and every question about it carry the token, and nothing comes from the open addresses', async () => {
+  replies[START] = { status: 202, body: { id: 'r1' } }
+  replies[RUN] = { body: run() }
+  await show()
+  expect(screen.getByText('Ana')).toBeTruthy()
+  fireEvent.click(runButton())
+  await pass(20)
+  expect(polls()).toBe(1)
+  expect(calls.every(({ token }) => token === 'Bearer token-Ana')).toBe(true)
+  expect(calls.filter(({ url }) => url.includes('/api/jobs'))).toEqual([])
+  expect(calls.filter(({ url }) => url.endsWith('.png')).length).toBeGreaterThan(0)
+})
+
+test('a session that ends while a run is followed stops it and leaves nothing on screen', async () => {
+  replies[RUN] = { body: run({ status: 'in_progress' }) }
+  await show('run-r1')
+  expect(screen.getByRole('heading', { name: 'Ann Able, MRI knee' })).toBeTruthy()
+  replies[RUN] = { status: 401, body: { error: 'No.' } }
+  await pass(1500)
+  expect(screen.getByRole('heading', { name: 'Sign in' })).toBeTruthy()
+  expect(document.body.textContent).not.toContain('Ann Able')
+  const asked = calls.length
+  await pass(20_000)
+  expect(calls).toHaveLength(asked)
+  expect(location.hash).toBe('#run-r1')
+})
+
+test('an empty list does not tell staff to use a command', async () => {
+  replies[`GET ${API}/api/referrals`] = { body: { me: ANA, referrals: [] } }
+  history.replaceState(null, '', '/viewer/')
+  render(
+    <SignedIn sb={fakeSupabase(session()).sb} link={null}>
+      <Viewer />
+    </SignedIn>,
+  )
+  await pass(10)
+  expect(screen.getByText('No referrals yet.')).toBeTruthy()
+  expect(document.querySelector('code')).toBeNull()
+  expect(screen.getByRole('heading', { name: 'Referrals' })).toBe(document.activeElement)
 })

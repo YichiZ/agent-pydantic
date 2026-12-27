@@ -1,5 +1,6 @@
-"""The hosted server's tables, in Postgres schema intake_public: published results, visitors' runs and chats, and what
-they have spent. A row of `jobs` with no visitor is a published result. Limits are per UTC day."""
+"""The hosted server's tables, in Postgres schema intake_public: published results, the staff's own runs and chats, what
+they have spent, and the review queue (reviews.py). A "visitor" here is the member of staff who started a run or a chat:
+a row of `jobs` without one is a published result. Limits are per UTC day."""
 
 import re
 from contextlib import suppress
@@ -18,7 +19,7 @@ DAILY_USD = 5  # OpenAI, for everyone together
 VISITOR_USD = 1.5  # of it, for each visitor: a run and a question at once, and a few that fail
 # A reservation is settled by then, or its request failed: an answer takes up to 150 s and the agent step 4 minutes.
 IN_PROGRESS = timedelta(minutes=5)
-RUNS_PER_DAY = 5  # each visitor
+RUNS_PER_DAY = 100  # each visitor
 QUESTIONS_PER_DAY = 30  # each visitor
 KEEP_DAYS = 30
 MAX_FOUND = 100
@@ -33,7 +34,10 @@ LOST = {'pending': (timedelta(minutes=5), 'created_at', 'The run did not start. 
         'in_progress': (timedelta(minutes=15), 'started_at', 'The run could not be finished.')}
 
 APP_ROLE = 'intake_public_app'
-TABLES = ('jobs', 'job_steps', 'chats', 'chat_messages', 'usage')
+ALL = 'SELECT, INSERT, UPDATE, DELETE'
+# What that login may do with each. It can't add itself to the staff, or delete a review.
+TABLES = {'jobs': ALL, 'job_steps': ALL, 'chats': ALL, 'chat_messages': ALL, 'usage': ALL, 'staff': 'SELECT',
+          'reviews': 'SELECT, INSERT, UPDATE'}
 # NaN sorts above every number in Postgres, so "< 'Infinity'" refuses it too.
 SCHEMA = """
 CREATE SCHEMA IF NOT EXISTS intake_public;
@@ -43,7 +47,7 @@ CREATE TABLE IF NOT EXISTS intake_public.jobs (
   event jsonb,  -- null until the fax is read
   pdf_path text NOT NULL,
   pdf_sha256 text NOT NULL,
-  visitor text,  -- a keyed hash; null for a published result
+  visitor text,  -- the staff id of who started it; null for a published result
   current_step text,
   status text NOT NULL DEFAULT 'pending'
     CHECK (status IN ('pending', 'in_progress', 'completed', 'failed', 'cancelled')),
@@ -85,12 +89,45 @@ CREATE TABLE IF NOT EXISTS intake_public.usage (
   reserved_usd numeric NOT NULL CHECK (reserved_usd >= 0 AND reserved_usd < 'Infinity'),
   actual_usd numeric CHECK (actual_usd >= 0 AND actual_usd < 'Infinity'),
   created_at timestamptz NOT NULL DEFAULT now());
+CREATE TABLE IF NOT EXISTS intake_public.staff (
+  user_id uuid PRIMARY KEY,  -- the Supabase account, which is in another database
+  name text NOT NULL,
+  active boolean NOT NULL DEFAULT true,
+  role text NOT NULL DEFAULT 'employee' CHECK (role IN ('employee', 'manager')),
+  added_at timestamptz NOT NULL DEFAULT now());
+CREATE TABLE IF NOT EXISTS intake_public.reviews (
+  id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  -- `publish` can give a job a new id: its reviews follow. A job with reviews can't be deleted.
+  job_id uuid NOT NULL REFERENCES intake_public.jobs ON UPDATE CASCADE,
+  run_started_at timestamptz NOT NULL,  -- the run it is about: publishing a new one keeps the job's id
+  user_id uuid NOT NULL REFERENCES intake_public.staff,
+  taken_at timestamptz NOT NULL DEFAULT now(),
+  active_at timestamptz NOT NULL DEFAULT now(),
+  decision text CHECK (decision IN ('approved', 'ask_office', 'rejected')),
+  note text CHECK (note <> ''),
+  follow_up_on date,  -- when a question to the doctor's office is due, by the clinic's calendar
+  agent text CHECK (agent IN ('right', 'wrong', 'unsure')),  -- was the agent right?
+  agent_wrong text[] CHECK (agent_wrong <@ ARRAY['patient', 'exam', 'insurance', 'documents', 'urgency', 'not_needed',
+    'other']),
+  decided_at timestamptz,
+  closed_at timestamptz,  -- null while it is held or decided
+  closed_why text CHECK (closed_why IN ('released', 'timed_out', 'reopened', 'rerun', 'followed_up')),
+  closed_by uuid REFERENCES intake_public.staff,  -- who released or reopened it: its owner, or a manager
+  -- A check that comes to NULL passes, so the last one relies on this one.
+  CHECK (num_nulls(decision, note, decided_at, agent, agent_wrong) IN (0, 5)),
+  CHECK ((follow_up_on IS NOT NULL) = (decision IS NOT DISTINCT FROM 'ask_office')),
+  CHECK ((agent = 'wrong') = (cardinality(agent_wrong) > 0)),
+  CHECK (num_nulls(closed_at, closed_why) IN (0, 2)),
+  CHECK (closed_by IS NULL OR closed_at IS NOT NULL));
+CREATE UNIQUE INDEX IF NOT EXISTS reviews_open ON intake_public.reviews (job_id) WHERE closed_at IS NULL;
 """
 RIGHTS = f'GRANT USAGE ON SCHEMA intake_public TO {APP_ROLE};' + ''.join(f"""
 ALTER TABLE intake_public.{table} ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS app ON intake_public.{table};
 CREATE POLICY app ON intake_public.{table} TO {APP_ROLE} USING (true) WITH CHECK (true);
-GRANT SELECT, INSERT, UPDATE, DELETE ON intake_public.{table} TO {APP_ROLE};""" for table in TABLES)
+REVOKE ALL ON intake_public.{table} FROM {APP_ROLE};
+GRANT {rights} ON intake_public.{table} TO {APP_ROLE};"""
+    for table, rights in TABLES.items())
 
 PUBLISHED = ('id', 'event_id', 'event', 'pdf_path', 'pdf_sha256', 'status', 'decision', 'output_md', 'error',
              'seconds', 'cost_usd', 'created_at', 'started_at', 'completed_at')
@@ -216,7 +253,7 @@ def fail(conn: psycopg.Connection, job_id: UUID, message: str) -> bool:
 
 
 def get_run(conn: psycopg.Connection, job_id: UUID) -> dict | None:
-    """The job, a run or a published result, with its `steps` in the order they ran. Holds the visitor's hash."""
+    """The job, a run or a published result, with its `steps` in the order they ran. Holds who started it."""
     cursor = conn.cursor(row_factory=dict_row)
     job = cursor.execute('SELECT * FROM intake_public.jobs WHERE id = %s', (job_id,)).fetchone()
     if job is None:
@@ -245,9 +282,9 @@ def get_active(conn: psycopg.Connection, job_id: UUID) -> dict | None:
         return job
 
 
-def find(conn: psycopg.Connection, text: str, decision: str | None) -> tuple[int, list[dict]]:
-    """How many published results match, and the newest of them without their pages. Each word of `text` must start a
-    word of the summary or the fax: "king" finds Ethan King, not smoking."""
+def find(conn: psycopg.Connection, text: str, decision: str | None, everything: bool = False) -> tuple[int, list[dict]]:
+    """How many published results match, and the newest of them, or `everything`, without their pages. Each word of
+    `text` must start a word of the summary or the fax: "king" finds Ethan King, not smoking."""
     words = [rf'\m{word}' for word in re.findall(r'\w+', text)]
     rows = conn.cursor(row_factory=dict_row).execute("""
         SELECT id, event_id, event - 'pages' AS event, status, decision, output_md, error, count(*) OVER () AS total
@@ -256,7 +293,7 @@ def find(conn: psycopg.Connection, text: str, decision: str | None) -> tuple[int
           AND concat_ws(' ', event_id, output_md, (SELECT string_agg(page->>'text', ' ')
                 FROM jsonb_array_elements(event->'pages') page)) ~* ALL (%(words)s::text[])
         ORDER BY (event->>'received_at')::timestamptz DESC, event_id LIMIT %(limit)s""",
-        {'decision': decision, 'words': words, 'limit': MAX_FOUND}).fetchall()
+        {'decision': decision, 'words': words, 'limit': None if everything else MAX_FOUND}).fetchall()
     return rows[0]['total'] if rows else 0, [{k: v for k, v in row.items() if k != 'total'} for row in rows]
 
 

@@ -12,11 +12,20 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from agents.intake import jobs
 from agents.intake.chat import MAX_QUESTION
-from agents.intake.hosted import store
+from agents.intake.hosted import reviews, store
 from agents.intake.server import error
 
 NO_RUN = 'No such run.'
+NO_REFERRAL = 'No such referral.'
+NOT_QUEUED = 'This referral is not in the queue.'
+MAX_NOTE = 1000  # characters
+BAD_NOTE = f'Write a note of 1 to {MAX_NOTE} characters.'
+BAD_AGENT = 'Say whether the agent was right.'
 BAD_QUESTION = f'Ask a question of 1 to {MAX_QUESTION} characters.'
+# The first of these that is wrong is what the page shows.
+BAD_FIELDS = {'note': BAD_NOTE, 'agent': BAD_AGENT, 'agent_wrong': reviews.BAD_WRONG, 'follow_up_on': reviews.BAD_DATE,
+              'question': BAD_QUESTION}
+UNKNOWN = {'/api/queue/': NOT_QUEUED, '/api/referrals/': NO_REFERRAL}  # and for any other address, NO_RUN
 BODY_S = 10  # for a request's whole body to arrive. The largest is 10 kB.
 log = logging.getLogger('intake')
 
@@ -27,7 +36,7 @@ def log_error(what: str, e: BaseException) -> None:
 
 def _in_time(receive: Receive) -> Receive:
     """`receive`, refusing a body that takes too long: each request holds one of the server's 80 places. Once the body
-    is there nothing is cut: the next message is the visitor leaving, however long the answer takes."""
+    is there nothing is cut: the next message is the caller leaving, however long the answer takes."""
     deadline, arrived = None, False
 
     async def timed() -> Message:
@@ -88,8 +97,12 @@ def add_error_handlers(app: FastAPI) -> None:
         return error(503, "The referral database can't be reached. Try again.")
 
     @app.exception_handler(RequestValidationError)
-    async def invalid(_request: Request, e: RequestValidationError) -> JSONResponse:
+    async def invalid(request: Request, e: RequestValidationError) -> JSONResponse:
         places = {str(part) for problem in e.errors() for part in problem['loc']}
         if 'path' in places:
-            return error(404, NO_RUN)
-        return error(422, BAD_QUESTION if 'question' in places else 'The request is not valid.')
+            return error(404, next((message for root, message in UNKNOWN.items()
+                                    if request.url.path.startswith(root)), NO_RUN))
+        for name, message in BAD_FIELDS.items():
+            if name in places:
+                return error(422, message)
+        return error(422, 'The request is not valid.')

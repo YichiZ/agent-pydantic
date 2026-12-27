@@ -1,5 +1,5 @@
-"""What the page gets as JSON: a run with its steps, and a chat answer with each citation named and located. The types
-are in web/intake/src/api.ts. A row also holds the visitor's hash and a file path, so never return one as it is."""
+"""What the page gets: a run with its steps, a fax page's image, and a chat answer with each citation named and located.
+The types are in web/intake/src/api.ts. A row also holds who ran it and a file path, so never return one as it is."""
 
 from collections.abc import Callable
 from contextlib import AbstractContextManager
@@ -7,6 +7,8 @@ from pathlib import Path
 from uuid import UUID
 
 import psycopg
+from anyio import CapacityLimiter, to_thread
+from fastapi import Response
 
 from agents.intake.chat import Answer, Cite
 from agents.intake.citations import find, split_title
@@ -14,7 +16,7 @@ from agents.intake.hosted import store
 from agents.intake.hosted.workflow import STEPS
 from agents.intake.models import Page, load_metadata
 from agents.intake.ready import Ehr
-from agents.intake.server import detailed
+from agents.intake.server import detailed, draw_page
 
 EVENTS = Path(__file__).parents[1] / 'events'
 
@@ -41,6 +43,12 @@ def run_json(job: dict) -> dict:
         job = job | {'event': metadata | {'pages': []}}
     rows = {row['step']: row for row in job['steps']}
     return detailed(job, '/api/runs') | {'steps': [_step(name, rows.get(name), job['status']) for name in STEPS]}
+
+
+async def png(find: Callable[[UUID], dict], job_id: UUID, number: int, drawing: CapacityLimiter) -> Response:
+    """A page of the job that `find` returns. The browser keeps no copy, so none is left after signing out."""
+    image = await to_thread.run_sync(lambda: draw_page(find(job_id), number), limiter=drawing)
+    return Response(image, media_type='image/png', headers={'Cache-Control': 'private, no-store'})
 
 
 class Sources:

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { Box, Citation, Page } from './api.ts'
 
 const percent = (fraction: number) => `${+(fraction * 100).toFixed(3)}%`
@@ -9,18 +9,44 @@ const place = ([x0, y0, x1, y1]: Box) => ({
   height: percent(y1 - y0),
 })
 
+/** Fetches an image that a plain address can't show, because it needs the reader's sign-in. Keep its identity stable. */
+export type LoadImage = (url: string, signal: AbortSignal) => Promise<Blob>
+
 type ImageProps = {
   page: Page
   citations: Citation[]
   active?: Citation
   zoomed: boolean
   onReady: () => void
+  loadImage?: LoadImage
 }
 
 /** The page image with every quote on it marked, the chosen one strongest. */
-export function PageImage({ page, citations, active, zoomed, onReady }: ImageProps) {
+export function PageImage({ page, citations, active, zoomed, onReady, loadImage }: ImageProps) {
   const [state, setState] = useState<'loading' | 'ready' | 'failed'>('loading')
-  if (state === 'failed') {
+  const [fetched, setFetched] = useState<string | null>(null)
+  const url = page.image_url!
+  const failed = state === 'failed'
+  useEffect(() => {
+    if (!loadImage || failed) return
+    const controller = new AbortController()
+    let object: string | undefined
+    loadImage(url, controller.signal).then(
+      (blob) => {
+        if (controller.signal.aborted) return
+        object = URL.createObjectURL(blob)
+        setFetched(object)
+      },
+      () => controller.signal.aborted || setState('failed'),
+    )
+    return () => {
+      controller.abort()
+      if (object) URL.revokeObjectURL(object)
+      setFetched(null)
+    }
+  }, [loadImage, url, failed])
+  const src = loadImage ? fetched : url
+  if (failed) {
     return (
       <PageText
         text={page.text}
@@ -35,15 +61,17 @@ export function PageImage({ page, citations, active, zoomed, onReady }: ImagePro
     .flatMap((citation) => citation.boxes.map((box) => ({ box, isActive: citation === active })))
   return (
     <div className={`paper ${state}${zoomed ? ' zoomed' : ''}`}>
-      <img
-        src={page.image_url!}
-        alt={`Page ${page.page}`}
-        onLoad={() => {
-          setState('ready')
-          onReady()
-        }}
-        onError={() => setState('failed')}
-      />
+      {src && (
+        <img
+          src={src}
+          alt={`Page ${page.page}`}
+          onLoad={() => {
+            setState('ready')
+            onReady()
+          }}
+          onError={() => setState('failed')}
+        />
+      )}
       {state === 'ready' &&
         boxes.map(({ box, isActive }, index) => (
           <span key={index} className={isActive ? 'box active' : 'box'} style={place(box)} aria-hidden="true" />

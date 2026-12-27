@@ -1,7 +1,8 @@
 import type { ReactNode } from 'react'
 import { hasEnded, type JobDetail, type Run, type Shown } from './api.ts'
 import { FaxPane } from './FaxPane.tsx'
-import { labelOf, nameOf, outcomeOf, receivedAt, sourceOf } from './labels.ts'
+import { capitalized, labelOf, nameOf, outcomeOf, receivedAt, sourceOf } from './labels.ts'
+import type { LoadImage } from './PageView.tsx'
 import { Summary } from './Summary.tsx'
 
 const WAITING: Partial<Record<JobDetail['status'], string>> = {
@@ -12,8 +13,6 @@ const WAITING: Partial<Record<JobDetail['status'], string>> = {
   completed: 'This referral has no summary.',
 }
 
-const capitalized = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
-
 type Props = {
   job: JobDetail | Run
   /** What the reader chose to see, or null for the first page. */
@@ -21,9 +20,10 @@ type Props = {
   onShow: (shown: Shown) => void
   /** Starting a run, or its steps. */
   children?: ReactNode
+  loadImage?: LoadImage
 }
 
-export function Referral({ job, shown, onShow, children }: Props) {
+export function Referral({ job, shown, onShow, children, loadImage }: Props) {
   const has = (page: number) => job.pages.some((candidate) => candidate.page === page)
   const current: Shown =
     shown && has(shown.page) ? shown : { page: job.pages[0]?.page ?? 1, cite: shown?.cite ?? null }
@@ -59,6 +59,7 @@ export function Referral({ job, shown, onShow, children }: Props) {
         shown={current}
         empty={running ? 'The pages appear here once they are read.' : 'This referral has no pages.'}
         onPage={(next) => onShow({ page: next, cite: null })}
+        loadImage={loadImage}
       />
       <section className="outcome" aria-label="Outcome">
         <div className={`decision ${outcome}`}>

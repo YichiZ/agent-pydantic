@@ -11,9 +11,8 @@ import pytest
 from pydantic_ai.models.function import FunctionModel
 
 from agents.intake.hosted import store
-from agents.intake.hosted.settings import load
-from agents.intake.tests.fakes import scripted_model
-from agents.intake.tests.test_app import ENV, GET, PUBLISHED, QUOTED, client, hosted, said  # noqa: F401 (fixtures)
+from agents.intake.tests.fakes import ANA, scripted_model, signed_in
+from agents.intake.tests.test_app import GET, PUBLISHED, QUOTED, client, hosted, said  # noqa: F401 (fixtures)
 from agents.intake.tests.test_budget import spend
 
 BY_PATIENT = ('find_patient', {'name': 'Maria Garcia', 'birthdate': '1961-04-07'})
@@ -105,9 +104,10 @@ def test_a_question_waits_until_the_open_fax_is_read(hosted, client, public_data
 def test_the_31st_question_and_the_days_budget(hosted, client):
     hosted.conn.execute("""INSERT INTO intake_public.usage (day, visitor, kind, reserved_usd)
         SELECT (now() AT TIME ZONE 'utc')::date, %s, 'chat', 0 FROM generate_series(1, 30)""",
-                        (load(ENV).visitor('203.0.113.7'),))
-    refused = client.post('/api/chat', json={'question': 'Why?'}, headers={'x-forwarded-for': '203.0.113.7'})
+                        (str(ANA),))
+    refused = ask(client)
     assert refused.status_code == 429 and '30 questions' in refused.json()['error']
+    client.headers.update(signed_in('ben'))
     assert ask(client).status_code == 200
     spent = spend(hosted.conn, 'bob', 4.99, settled=False)
     busy = ask(client)
@@ -117,17 +117,17 @@ def test_the_31st_question_and_the_days_budget(hosted, client):
     assert 'in a minute' in busy.json()['error'] and 'used up' in used.json()['error']
 
 
-def test_a_visitor_whose_questions_all_fail_closes_the_chat_only_for_themselves(hosted):
+def test_a_person_whose_questions_all_fail_closes_the_chat_only_for_themselves(hosted):
     def broken(_messages, _info):
         raise RuntimeError
 
-    def ask_from(client, address):
-        return client.post('/api/chat', json={'question': 'Why?'}, headers={'x-forwarded-for': address}).status_code
+    def ask_as(client, name):
+        return client.post('/api/chat', json={'question': 'Why?'}, headers=signed_in(name)).status_code
 
     with hosted.client(FunctionModel(broken)) as client:
-        assert [ask_from(client, '203.0.113.7') for _ in range(15)] == [503] * 4 + [429] * 11
+        assert [ask_as(client, 'ana') for _ in range(15)] == [503] * 4 + [429] * 11
     with hosted.client() as client:
-        assert ask_from(client, '203.0.113.8') == 200
+        assert ask_as(client, 'ben') == 200
 
 
 def test_a_failed_question_keeps_its_reservation(hosted, caplog):

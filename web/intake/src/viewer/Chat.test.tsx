@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import type { Answer } from './api.ts'
-import { App } from './App.tsx'
-import { detail, fakeFetch, job, run, type Call, type Reply } from './fixtures.ts'
+import type { Answer } from '../api.ts'
+import { ANA, fakeFetch, fakeSupabase, job, published, run, session, type Call, type Reply } from '../fixtures.ts'
+import { SignedIn } from '../SignedIn.tsx'
+import { Viewer } from './Viewer.tsx'
 
 const API = 'https://api.test'
 let chat: Reply | Promise<Reply> | undefined
@@ -28,13 +29,15 @@ beforeEach(() => {
   vi.stubEnv('VITE_API_URL', API)
   Element.prototype.scrollTo = vi.fn() as never
   chat = undefined
+  URL.createObjectURL = vi.fn(() => 'blob:x')
+  URL.revokeObjectURL = vi.fn()
   const files: Record<string, unknown> = {
-    '/api/jobs': [job(), job({ id: 'job-b', title: 'Bo Best, CT' })],
-    '/api/jobs/job-a': detail(),
-    '/api/jobs/job-b': detail({ id: 'job-b', title: 'Bo Best, CT' }),
+    [`${API}/api/referrals`]: { me: ANA, referrals: [job(), job({ id: 'job-b', title: 'Bo Best, CT' })] },
+    [`${API}/api/referrals/job-a`]: published(),
+    [`${API}/api/referrals/job-b`]: published({ id: 'job-b', title: 'Bo Best, CT' }),
     [`${API}/api/runs/r1`]: run(),
   }
-  const fake = fakeFetch(({ url }) => (url === `${API}/api/chat` ? chat : files[url] ? { body: files[url] } : undefined))
+  const fake = fakeFetch(({ url }) => (url === `${API}/api/chat` ? chat : url.endsWith('.png') ? { body: 'image' } : files[url] ? { body: files[url] } : undefined))
   calls = fake.calls
   vi.stubGlobal('fetch', fake.fetch)
 })
@@ -47,8 +50,12 @@ afterEach(() => {
 
 const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms))
 const show = async (hash = 'job-a') => {
-  history.replaceState(null, '', `/#${hash}`)
-  render(<App />)
+  history.replaceState(null, '', `/viewer/#${hash}`)
+  render(
+    <SignedIn sb={fakeSupabase(session()).sb} link={null}>
+      <Viewer />
+    </SignedIn>,
+  )
   await pass(10)
 }
 const box = () => screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Your question' })
@@ -60,7 +67,10 @@ const ask = async (text: string) => {
 }
 const log = () => screen.getByRole('log')
 const asked = () => calls.filter(({ url }) => url.endsWith('/api/chat')).map(({ body }) => body)
-const loadPage = (number: number) => fireEvent.load(screen.getByRole('img', { name: `Page ${number}` }))
+const loadPage = async (number: number) => {
+  await pass(10)
+  fireEvent.load(screen.getByRole('img', { name: `Page ${number}` }))
+}
 const activeBoxes = () => [...document.querySelectorAll<HTMLElement>('.box.active')].map((item) => item.style.cssText)
 
 test('Enter asks about the open referral, and the answer is announced', async () => {
@@ -69,6 +79,7 @@ test('Enter asks about the open referral, and the answer is announced', async ()
   chat = says('Aetna asks for six weeks.', cite())
   await ask('Why is this held?')
   expect(asked()).toEqual([{ question: 'Why is this held?', run_id: 'job-a' }])
+  expect(calls.find(({ url }) => url.endsWith('/api/chat'))?.token).toBe('Bearer token-Ana')
   expect(log().textContent).toContain('Why is this held?')
   expect(log().textContent).toContain('Aetna asks for six weeks.')
   expect(box().value).toBe('')
@@ -93,7 +104,7 @@ test('a citation opens the other referral at the page with the quote highlighted
   await pass(10)
   expect(location.hash).toBe('#job-b')
   expect(screen.getByRole('heading', { name: 'Bo Best, CT' })).toBeTruthy()
-  loadPage(2)
+  await loadPage(2)
   expect(activeBoxes()).toEqual(['left: 10%; top: 20%; width: 20%; height: 5%;'])
   expect(screen.getByText('Showing “six weeks” on page 2')).toBeTruthy()
   expect(log().textContent).toContain('Six weeks.')
@@ -101,7 +112,7 @@ test('a citation opens the other referral at the page with the quote highlighted
 
   // One highlight at a time, whether it comes from the chat or the summary.
   fireEvent.click(screen.getByRole('button', { name: /03\/05\/1982/ }))
-  loadPage(1)
+  await loadPage(1)
   expect(activeBoxes()).toEqual(['left: 50%; top: 25%; width: 25%; height: 5%;'])
   expect(button.getAttribute('aria-pressed')).toBe('false')
 })
@@ -176,6 +187,7 @@ test('later questions continue the chat, and New chat starts over', async () => 
 test('one question at a time, and an answer to a cleared chat is dropped', async () => {
   let answer = (_reply: Reply) => {}
   await show()
+  await pass(6 * 60_000) // the list was an answer too, so the server was awake until now
   chat = new Promise((resolve) => (answer = resolve))
   await ask('Slow?')
   await ask('Another?')

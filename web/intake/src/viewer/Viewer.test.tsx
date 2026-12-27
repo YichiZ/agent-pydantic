@@ -1,14 +1,16 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { App } from './App.tsx'
-import { detail, job } from './fixtures.ts'
+import { detail, job } from '../fixtures.ts'
+import { Viewer } from './Viewer.tsx'
+
+// The local viewer, without accounts.
 
 type Reply = { status?: number; body: unknown }
 let replies: Record<string, Reply | Promise<Reply>>
 
 beforeEach(() => {
-  history.replaceState(null, '', '/')
+  history.replaceState(null, '', '/viewer/')
   Element.prototype.scrollTo = vi.fn() as never
   replies = {}
   vi.stubGlobal('fetch', async (url: string) => {
@@ -40,7 +42,7 @@ test('lists referrals with their outcome or status, and counts them', async () =
       job({ id: 'd', event_id: 'fax-d', title: null, status: 'failed', decision: null, error: 'boom' }),
     ],
   }
-  render(<App />)
+  render(<Viewer />)
   const ann = await screen.findByRole('link', { name: /Ann Able/ })
   expect(ann.textContent).toMatch(/Ready.*Fax.*Dec 21, 8:12/)
   expect(screen.getByRole('link', { name: /Bo Best/ }).textContent).toMatch(/Needs review.*Email/)
@@ -55,10 +57,10 @@ test('lists referrals with their outcome or status, and counts them', async () =
 })
 
 test('opens the referral in the URL and shows its outcome, action and first page', async () => {
-  history.replaceState(null, '', '/#job-a')
+  history.replaceState(null, '', '/viewer/#job-a')
   replies['/api/jobs'] = { body: [job()] }
   replies['/api/jobs/job-a'] = { body: detail() }
-  render(<App />)
+  render(<Viewer />)
   expect(await screen.findByRole('heading', { name: 'Ann Able, MRI knee' })).toBeTruthy()
   const outcome = screen.getByRole('region', { name: 'Outcome' })
   expect(outcome.textContent).toContain('Ready')
@@ -70,7 +72,7 @@ test('opens the referral in the URL and shows its outcome, action and first page
 test('clicking a citation switches page and draws its boxes', async () => {
   replies['/api/jobs'] = { body: [job()] }
   replies['/api/jobs/job-a'] = { body: detail() }
-  render(<App />)
+  render(<Viewer />)
   await open('job-a')
   fireEvent.load(await faxImage(1))
   fireEvent.click(screen.getByRole('button', { name: /AET1/ }))
@@ -87,7 +89,7 @@ test('clicking a quote that was not found opens the page it cites and says so', 
   const [first, second] = detail().citations
   replies['/api/jobs'] = { body: [job()] }
   replies['/api/jobs/job-a'] = { body: detail({ citations: [first, { ...second, found: false, boxes: [] }] }) }
-  render(<App />)
+  render(<Viewer />)
   await open('job-a')
   fireEvent.click(await screen.findByRole('button', { name: /Not found on page 2/ }))
   fireEvent.load(await faxImage(2))
@@ -99,7 +101,7 @@ test('a citation of a page that does not exist keeps the current page', async ()
   const [first, second] = detail().citations
   replies['/api/jobs'] = { body: [job()] }
   replies['/api/jobs/job-a'] = { body: detail({ citations: [first, { ...second, page: 9, found: false, boxes: [] }] }) }
-  render(<App />)
+  render(<Viewer />)
   await open('job-a')
   fireEvent.click(await screen.findByRole('button', { name: /Not found on page 9/ }))
   expect(await faxImage(1)).toBeTruthy()
@@ -111,7 +113,7 @@ test('a referral without images shows its text with the quote marked', async () 
   typed.citations = [{ page: 1, quote: 'DOB: 03/05/1982', found: true, boxes: [] }]
   replies['/api/jobs'] = { body: [job()] }
   replies['/api/jobs/job-a'] = { body: typed }
-  render(<App />)
+  render(<Viewer />)
   await open('job-a')
   expect(await screen.findByText(/page image is not available/)).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: /03\/05\/1982/ }))
@@ -121,7 +123,7 @@ test('a referral without images shows its text with the quote marked', async () 
 test('a referral that ran again starts with no quote chosen', async () => {
   replies['/api/jobs'] = { body: [job()] }
   replies['/api/jobs/job-a'] = { body: detail() }
-  render(<App />)
+  render(<Viewer />)
   await open('job-a')
   fireEvent.click(await screen.findByRole('button', { name: /AET1/ }))
   expect(screen.getByRole('status').textContent).toContain('AET1')
@@ -133,7 +135,7 @@ test('a referral that ran again starts with no quote chosen', async () => {
 test('a page image that fails to load falls back to the text', async () => {
   replies['/api/jobs'] = { body: [job()] }
   replies['/api/jobs/job-a'] = { body: detail() }
-  render(<App />)
+  render(<Viewer />)
   await open('job-a')
   fireEvent.error(await faxImage(1))
   expect(screen.getByText(/image of page 1 didn't load/)).toBeTruthy()
@@ -147,7 +149,7 @@ test('a slow answer for one patient never shows under another', async () => {
   replies['/api/jobs'] = { body: [job(), job({ id: 'job-b', title: 'Bo Best, CT' })] }
   replies['/api/jobs/job-a'] = new Promise((resolve) => (answerSlow = resolve))
   replies['/api/jobs/job-b'] = { body: detail({ id: 'job-b', title: 'Bo Best, CT' }) }
-  render(<App />)
+  render(<Viewer />)
   await open('job-a')
   await open('job-b')
   expect(await screen.findByRole('heading', { name: 'Bo Best, CT' })).toBeTruthy()
@@ -160,7 +162,7 @@ test('the previous patient disappears as soon as another is opened', async () =>
   replies['/api/jobs'] = { body: [job(), job({ id: 'job-b', title: 'Bo Best, CT' })] }
   replies['/api/jobs/job-a'] = { body: detail() }
   replies['/api/jobs/job-b'] = new Promise(() => {})
-  render(<App />)
+  render(<Viewer />)
   await open('job-a')
   await screen.findByRole('heading', { name: 'Ann Able, MRI knee' })
   await open('job-b')
@@ -173,20 +175,20 @@ test('a failed referral shows its error', async () => {
   const failed = { status: 'failed', decision: null, title: null, error: 'The model timed out' } as const
   replies['/api/jobs'] = { body: [job(failed)] }
   replies['/api/jobs/job-a'] = { body: detail({ ...failed, markdown: null, citations: [] }) }
-  render(<App />)
+  render(<Viewer />)
   await open('job-a')
   expect(await screen.findByText('The model timed out')).toBeTruthy()
 })
 
 test('an empty list gives the command that adds referrals', async () => {
   replies['/api/jobs'] = { body: [] }
-  render(<App />)
+  render(<Viewer />)
   expect(await screen.findByText('uv run python -m agents.intake run agents/intake/events/*.pdf')).toBeTruthy()
 })
 
 test("shows the server's error, and Refresh recovers", async () => {
   replies['/api/jobs'] = { status: 503, body: { error: "The database can't be reached" } }
-  render(<App />)
+  render(<Viewer />)
   expect((await screen.findByRole('alert')).textContent).toContain("The database can't be reached")
   replies['/api/jobs'] = { body: [job()] }
   fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
@@ -196,7 +198,7 @@ test("shows the server's error, and Refresh recovers", async () => {
 
 test("shows the server's error for one referral, and a plain message when nothing answers", async () => {
   replies['/api/jobs/job-a'] = { status: 404, body: { error: 'No referral with this id' } }
-  render(<App />)
+  render(<Viewer />)
   await open('job-a')
   expect(await screen.findByText('No referral with this id')).toBeTruthy()
   expect(await screen.findByText(/Can't reach the referral server/)).toBeTruthy()
