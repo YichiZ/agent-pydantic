@@ -137,29 +137,57 @@ for (const width of [375, 1200]) {
 }
 
 for (const width of [375, 1200]) {
-  test(`a finished round is summed up until the next answer fills the bar again at ${width}px`, async ({ page }, info) => {
+  test(`a finished round opens its saved review, then the next round goes on at ${width}px`, async ({ page }, info) => {
     await page.setViewportSize({ width, height: 800 })
     const results = [...Array<string>(7).fill('correct'), 'partial', 'wrong', 'wrong']
-    const gaps = [[], ['Expects the same answer every time at temperature 0'], [], ['Thinks the model remembers earlier chats']]
-    await fakeSupabase(page, { learnSessions: [{ ...LEARNING, results, gaps }] })
+    const store = await fakeSupabase(page, { learnSessions: [{ ...LEARNING, results }] })
     await logIn(page)
     await page.goto('/app/learn')
     await row(page, /^LLM Fundamentals/).click()
-    const bar = round(page).getByRole('progressbar', { name: 'Round 2' })
-    await expect(round(page)).toContainText('Question 1 of 10')
-    await expect(round(page).getByRole('status')).toHaveText('Round 1 done: 7 of 10 right, 2 open gaps.')
-    await expect(bar).toHaveAttribute('aria-valuenow', '0')
-    await page.screenshot({ path: info.outputPath(`round-end-${width}.png`) })
+    const review = page.getByRole('region', { name: 'Round 1 review' })
+    await expect(review.getByRole('heading', { name: 'You got 7 of 10 right' })).toBeVisible()
+    await expect(review).toContainText('7 right, 1 partly right, 2 missed')
+    await expect(review.getByRole('article')).toHaveCount(10)
+    const missed = review.getByRole('article').nth(8)
+    await expect(missed).toContainText("I don't know.")
+    await expect(missed).toContainText('The real answer 9.')
+    await expect(missed).toContainText('You left out why it happens.')
+    await expect(missed.locator('[data-cite]')).toHaveCount(1)
+    expect(store.bodies.filter((b) => b.button === 'round_review')).toHaveLength(1)
+    expect(store.messagesUsed).toBe(0)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    await page.screenshot({ path: info.outputPath(`review-${width}.png`) })
 
+    await review.getByRole('button', { name: 'Continue' }).click()
+    await expect(round(page)).toContainText('Question 1 of 10')
     await box(page).fill('The window is full, so the oldest turns are cut.')
     await box(page).press('Enter')
     await expect(round(page)).toContainText('Question 2 of 10')
-    await expect(bar).toHaveAttribute('aria-valuenow', '1')
-    await expect(round(page).getByRole('status')).toHaveCount(0)
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
-    await page.screenshot({ path: info.outputPath(`round-${width}.png`) })
+    await expect(round(page).getByRole('progressbar', { name: 'Round 2' })).toHaveAttribute('aria-valuenow', '1')
+
+    await page.reload()
+    await expect(round(page)).toContainText('Round 1: 7 of 10 right.')
+    await round(page).getByRole('button', { name: 'See the review' }).click()
+    await expect(review.getByRole('article')).toHaveCount(10)
+    expect(store.bodies.filter((b) => b.button === 'round_review')).toHaveLength(1)
   })
 }
+
+test('a review that fails keeps the score and can be tried again', async ({ page }) => {
+  await fakeSupabase(page, { learnSessions: [{ ...LEARNING, results: Array<string>(10).fill('partial') }] })
+  let fail = true
+  await page.route('**/functions/v1/tutor-turn', (route) => fail
+    ? route.fulfill({ status: 502, json: { error: 'the model did not answer' }, headers: { 'access-control-allow-origin': '*' } })
+    : route.fallback())
+  await logIn(page)
+  await page.goto('/app/learn')
+  await row(page, /^LLM Fundamentals/).click()
+  await expect(page.getByRole('heading', { name: 'You got 0 of 10 right' })).toBeVisible()
+  await expect(page.getByRole('alert')).toContainText('the model did not answer')
+  fail = false
+  await page.getByRole('button', { name: 'Try again' }).click()
+  await expect(page.getByRole('article')).toHaveCount(10)
+})
 
 test('Next chapter from a mastered chapter opens the next one in the list', async ({ page }) => {
   await fakeSupabase(page, { learnSessions: [MASTERED] })

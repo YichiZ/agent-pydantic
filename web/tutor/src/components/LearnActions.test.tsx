@@ -8,7 +8,7 @@ import { SkillMap } from './SkillMap'
 afterEach(cleanup)
 
 const VIEW: LearnView = {
-  phase: 'diagnostic', goal_level: 4, diagnostic_checks: 2, question_open: true, hint_used: false, next_action: 'answer', results: [],
+  phase: 'diagnostic', goal_level: 4, diagnostic_checks: 2, question_open: true, hint_used: false, next_action: 'answer', results: [], reviews: [],
   subskills: [
     { name: 'Tokens', level: 4, placed: true, gaps: [] }, { name: 'Sampling', level: 2, placed: true, gaps: ['Thinks top-p is a count', 'Cannot say what temperature changes'] },
     { name: 'Prompting', level: 0, placed: false, gaps: [] },

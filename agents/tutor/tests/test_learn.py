@@ -572,3 +572,48 @@ def test_a_counted_answer_at_3_says_when_the_level_can_rise():
     s = diagnosed()  # Attention 3
     _, msg = check(s, "Attention")
     assert "at least 3 turns later" in msg
+
+
+# --- round reviews ---
+
+def round_done(results=("correct",) * 10) -> dict:
+    """Ten graded opening answers, one per turn after "Let's begin."."""
+    s = turn(session())
+    for i, r in enumerate(results):
+        s = ok(s, NAMES[i % 4], r, "diagnostic", 2, tests=0)
+    return s
+
+
+def items(complete=()) -> list[dict]:
+    return [{"question": f"Q{i}?", "reply": f"A{i}", "answer": f"Real {i}", "missing": "You left it out.",
+             "complete": i in complete} for i in range(10)]
+
+
+def test_a_review_waits_for_a_finished_round_and_comes_once():
+    s = round_done()
+    assert learn.round_to_review({**s, "checks": s["checks"][:9]}) is None
+    assert learn.round_to_review(s) == 1 and learn.refusal(s, "round_review") is None
+    s = learn.save_review(s, 1, items())
+    assert learn.round_to_review(s) is None and learn.refusal(s, "round_review") == learn.NO_ROUND
+    assert learn.restart(s).get("reviews") is None
+
+
+def test_a_review_raises_a_complete_partial_answer_and_nothing_else():
+    s = round_done(("partial", "wrong", "partial", "correct", *["correct"] * 6))
+    before = learn.open_gaps(s)
+    new = learn.save_review(s, 1, items(complete=(0, 1)))
+    assert [c["result"] for c in new["checks"][:4]] == ["correct", "wrong", "partial", "correct"]
+    saved = new["reviews"][0]
+    assert (saved["round"], [i["raised"] for i in saved["items"][:4]]) == (1, [True, False, False, False])
+    assert [i["missing"] for i in saved["items"][:4]] == ["", "You left it out.", "You left it out.", ""]
+    assert len(learn.open_gaps(new)) < len(before) and s["checks"][0]["result"] == "partial"  # the input is untouched
+
+
+def test_the_answer_right_after_a_review_does_not_count():
+    s = round_done()
+    s, _ = learn.set_phase(s, "learning")
+    s = learn.save_review(s, 1, items())
+    s, msg = check(s, "Tokens")
+    assert "doesn't count" in msg and "review" in msg
+    _, msg = check(s, "Sampling")
+    assert "doesn't count" not in msg

@@ -320,6 +320,11 @@ function replyRun(rows: ChatMessage[], end: number): string {
  * question's section ('' if unknown), which gives it the quiz look. */
 type TurnProps = { id: string; role: ChatMessage['role']; text: string; fresh?: boolean; copy?: string; quiz?: string }
 
+/** The tutor's markdown, its citations drawn as chips. */
+export function AnswerMarkdown({ text }: { text: string }) {
+  return <Markdown components={markdownComponents} disallowedElements={['img']}>{linkBareCitations(text)}</Markdown>
+}
+
 function Turn({ id, role, text, fresh, copy, quiz }: TurnProps) {
   const mine = role === 'user'
   const { score, body } = mine ? { score: null, body: text } : parseGrade(text)
@@ -332,8 +337,7 @@ function Turn({ id, role, text, fresh, copy, quiz }: TurnProps) {
           {score !== null && <GradeMark score={score} />}
           <Bubble align={mine ? 'end' : 'start'} variant={mine ? 'muted' : 'ghost'}>
             <BubbleContent className={mine ? 'whitespace-pre-wrap' : markdownClass}>
-              {mine ? text : <Markdown components={markdownComponents} disallowedElements={['img']}>
-                {linkBareCitations(body)}</Markdown>}
+              {mine ? text : <AnswerMarkdown text={body} />}
             </BubbleContent>
           </Bubble>
           {copy !== undefined && <CopyAnswer text={copy} />}

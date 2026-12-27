@@ -348,8 +348,12 @@ predict and explain, and keeps going until every part of the chapter is mastered
   0 unaware · 1 heard of it · 2 can follow along · 3 can do with help · 4 can do on their own · 5 can teach it.
   Rendered as UI bars (not ASCII), updated live, collapsible to one line.
 - **Round bar** (always visible, above the skill map): *Round 2 · Closing your gaps*, *Question 4 of 10* and one
-  segment per graded answer. Round 1 is the opening. After the tenth answer it sums the round up (*Round 1 done: 7 of
-  10 right, 2 open gaps.*) until the next answer. Counted from the recorded checks; a chapter can finish mid-round.
+  segment per graded answer. Round 1 is the opening. Counted from the recorded checks; a chapter can finish mid-round.
+- **Round review:** opens after the tenth answer: the score, then each question with the learner's answer, the real
+  answer (cited) and what was missing. The page asks for it with the free button `round_review`: one model call of its
+  own (`learn_review.py`) that adds no message and is saved in `chats.learn.reviews`, so *See the review* reopens it.
+  It can raise a partial answer it finds complete, never lower a grade. The answer right after it doesn't count toward
+  a level or close a gap, because the learner has just read the answers.
 - **Phase label:** *Finding your gaps*, *Closing your gaps*, *Final check*, *Mastered*.
 - **Buttons under each question:** **I don't know**, **Hint**, **Just tell me** (explains this question only, then
   re-tests it from another angle), and `⋯` with **Harder**, **Easier**, **Start over**.

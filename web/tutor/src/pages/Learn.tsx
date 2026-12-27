@@ -4,12 +4,13 @@ import { Check, ChevronLeft, GraduationCap } from 'lucide-react'
 import { ChatPane } from '@/components/ChatPane'
 import { LearnActions, Mastered } from '@/components/LearnActions'
 import { RoundBar } from '@/components/RoundBar'
+import { RoundReview } from '@/components/RoundReview'
 import { SkillMap } from '@/components/SkillMap'
 import { Button } from '@/components/ui/button'
 import type { Project } from '@/lib/chats'
 import {
   chapterKey, chapterTitle, getLearnChat, groupChapters, isMastered, listChapters, nextChapter, percent, progress,
-  START_TEXT, startLearn, type Chapter, type Goal, type LearnChat,
+  round, roundCount, START_TEXT, startLearn, type Chapter, type Goal, type LearnChat,
 } from '@/lib/learn'
 import type { Usage } from '@/lib/limits'
 import { learnPath, navigate } from '@/lib/route'
@@ -35,6 +36,10 @@ export function Learn({ sb, project, userId, email, usage, chatId, onTurnDone }:
   const [chatError, setChatError] = useState('')
   const [starting, setStarting] = useState(false)
   const [startError, setStartError] = useState('')
+  const [opened, setOpened] = useState<{ chat: string; round: number } | null>(null)  // a review picked by hand
+  const [closed, setClosed] = useState('')  // the just-finished round whose review was closed, as `${chat}:${round}`
+  const [reviewError, setReviewError] = useState('')
+  const writing = useRef('')  // the review asked for, so it is asked for once
   const route = useRef(chatId)
   useEffect(() => { route.current = chatId }, [chatId])
 
@@ -93,9 +98,38 @@ export function Learn({ sb, project, userId, email, usage, chatId, onTurnDone }:
     onTurnDone()
   }
 
+  const view = open?.view ?? null
+  const finished = view ? roundCount(view.results) : 0
+  const showing = !view || !finished ? null
+    : opened?.chat === chatId ? opened.round
+      : round(view.results).justFinished && closed !== `${chatId}:${finished}` ? finished : null
+  const unwritten = showing !== null && showing === finished && !view?.reviews.some((r) => r.round === showing)
+
+  const writeReview = useCallback(async (id: string, key: string) => {
+    if (writing.current === key) return
+    writing.current = key
+    setReviewError('')
+    try {
+      await sendMessage({ chatId: id, projectId: project.id, userId, button: 'round_review', via: 'button' }, { sb })
+      await loadChat(id)
+      void loadChapters()
+    } catch (e) {
+      writing.current = ''
+      if (route.current === id) setReviewError((e as Error).message)
+    }
+  }, [sb, project.id, userId, loadChat, loadChapters])
+  useEffect(() => {
+    if (chatId && unwritten && !reviewError) void writeReview(chatId, `${chatId}:${finished}`)
+  }, [chatId, unwritten, finished, reviewError, writeReview])
+
+  function closeReview() {
+    setOpened(null)
+    setReviewError('')
+    setClosed(`${chatId}:${finished}`)
+  }
+
   const title = current ? chapterTitle(current) : open?.title ?? ''
   const next = current && chapters ? nextChapter(chapters, current) : null
-  const view = open?.view ?? null
   let body: React.ReactNode
   let startShown = false  // the Start panel has its own big title: the bar is only for Back, below lg
   if (!selected) body = <Empty />
@@ -106,9 +140,12 @@ export function Learn({ sb, project, userId, email, usage, chatId, onTurnDone }:
     startShown = true
     body = <Start title={title} source={current?.chapter ? current.source : null} goal={view?.goal_level ?? null}
       busy={starting} error={startError} onStart={(g) => void start(g)} />
+  } else if (chatId && showing !== null) {
+    body = <RoundReview view={view} number={showing} error={reviewError} onRetry={() => setReviewError('')}
+      onPick={(n) => setOpened({ chat: chatId, round: n })} onClose={closeReview} />
   } else {
     body = <>
-      <RoundBar view={view} />
+      <RoundBar view={view} onReview={(n) => { if (chatId) setOpened({ chat: chatId, round: n }) }} />
       <SkillMap view={view} className="hidden md:block" />
       <ChatPane key={chatId} sb={sb} projectId={project.id} userId={userId} chatId={chatId} email={email}
         allowance={usage?.messages} placeholder="Type your answer…"
@@ -218,8 +255,8 @@ function Start({ title, source, goal, busy, error, onStart }: {
         {source && <p className="text-sm text-graphite">{source}</p>}
         <h3 className="font-serif text-[1.75rem] leading-tight font-medium text-ink sm:text-[2rem]">{title}</h3>
         <p className="mt-3 text-[15px] leading-relaxed text-graphite">
-          Rounds of 10 questions, one at a time. The first round finds your gaps; the next ones close them, until each
-          part of the chapter reaches your goal.</p>
+          Rounds of 10 questions, one at a time. The first round finds your gaps; the next ones close them. After
+          each round you see your score and the real answers.</p>
         {goal === null ? (
           <fieldset className="mt-8">
             <legend className="text-sm font-medium text-ink">Your goal</legend>

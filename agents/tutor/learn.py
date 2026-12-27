@@ -27,12 +27,15 @@ DIAGNOSTIC_MAX = 3  # the diagnostic never places above 3
 SCAFFOLD_TURNS = 3  # a correct answer this close after a wrong or partial one on the subskill doesn't qualify
 SPACING_TURNS = 3  # the 2 checks for 4 and 5 are at least this far apart, with another subskill checked between
 HELP = ("hint", "just_tell_me")  # buttons after which the next answer doesn't qualify
+ROUND = 10  # graded answers per round; each finished round gets a review with the real answers
+REVIEWED = "round_review"  # its button and event: the learner has just read answers, so the next one doesn't qualify
 RETURN_AFTER = timedelta(days=1)
 
 MASTERED = "this chapter is mastered; press Review to practise it again"
 NOT_MASTERED = "Review is for a mastered chapter"
 NO_QUESTION = "no Learn question is open"
 HINT_USED = "hint already used for this question"
+NO_ROUND = "no finished round is waiting for a review"
 QUIZ_ONLY = "that button is only for quizzes"
 
 
@@ -56,7 +59,7 @@ def _names(state: State) -> list[str]:
 
 def _qualifies(i: int, checks: list[dict], events: list[dict]) -> bool:
     """Correct, not scaffolded (no wrong or partial on one of its subskills within SCAFFOLD_TURNS before it), and no
-    Hint or Just tell me since the previous check."""
+    Hint, Just tell me or round review since the previous check."""
     c = checks[i]
     if c["result"] != "correct":
         return False
@@ -65,7 +68,7 @@ def _qualifies(i: int, checks: list[dict], events: list[dict]) -> bool:
            for p in checks[:i]):
         return False
     since = checks[i - 1]["turn"] if i else 0
-    return not any(e["kind"] in HELP and since < e["turn"] <= t for e in events)
+    return not any(e["kind"] in (*HELP, REVIEWED) and since < e["turn"] <= t for e in events)
 
 
 def _spaced(pending: list[int], checks: list[dict], name: str) -> bool:
@@ -295,7 +298,7 @@ def record_check(state: State, subskills: list[str], result: str, kind: str,
     new = {**state, "checks": [*state["checks"], check]}
     counts = _qualifies(len(new["checks"]) - 1, new["checks"], new["events"])
     note = "" if counts or result != "correct" else (
-        " It doesn't count toward a level (it came right after a wrong or partial answer, a hint or Just tell me): "
+        " It doesn't count toward a level (it came right after a wrong or partial answer, a hint, Just tell me or a review): "
         "come back to it later with a fresh question.")
     before, after = levels(state), levels(new)
     waiting = [n for n in subskills if counts and kind != "diagnostic" and after[n][0] == before[n][0] >= 3
@@ -366,6 +369,33 @@ def _master(state: State) -> tuple[State, str]:
                          "gaps_from": len(checks)}), "Phase: mastered."
 
 
+# --- round reviews ---
+
+def round_to_review(state: State) -> int | None:
+    """The last finished round (from 1) if it has no review yet."""
+    number = len(state["checks"]) // ROUND
+    return number if number and all(r["round"] != number for r in state.get("reviews", [])) else None
+
+
+def round_checks(state: State, number: int) -> list[dict]:
+    return state["checks"][(number - 1) * ROUND:number * ROUND]
+
+
+def save_review(state: State, number: int, items: list[dict]) -> State:
+    """Saves a round's review: per check {question, reply, answer, missing, complete}. A partial answer the review
+    finds complete becomes correct and its gap goes; no grade is ever lowered or a wrong one raised."""
+    start, checks = (number - 1) * ROUND, round_checks(state, number)
+    raised = [c["result"] == "partial" and i["complete"] for c, i in zip(checks, items, strict=True)]
+    graded = [{**c, "result": "correct", "gap": None} if up else c for c, up in zip(checks, raised)]
+    saved = [{"question": i["question"], "reply": i["reply"], "result": c["result"], "answer": i["answer"],
+              "missing": "" if c["result"] == "correct" else i["missing"], "raised": up}
+             for c, i, up in zip(graded, items, raised)]
+    return _with_levels({
+        **state, "checks": [*state["checks"][:start], *graded, *state["checks"][start + ROUND:]],
+        "reviews": [*state.get("reviews", []), {"round": number, "items": saved}],
+        "events": [*state["events"], {"kind": REVIEWED, "turn": state["turn"] + 1}]})
+
+
 # --- turns ---
 
 _QUESTION_END = re.compile(r"\?[\s*_\"'”’)\]]*$")
@@ -380,6 +410,8 @@ def refusal(state: State, button: str | None) -> str | None:
     """Why this turn can't run now, or None."""
     if button == "end_quiz":
         return QUIZ_ONLY
+    if button == REVIEWED:
+        return None if round_to_review(state) else NO_ROUND
     if button == "review":
         return None if state["phase"] == "mastered" and not state["review"] else NOT_MASTERED
     if button == "start_over":

@@ -521,6 +521,7 @@ type LearnState = {
   subskills: { name: string; sections: string[]; level: number; placed: boolean; gaps: string[] }[]
   checks: { subskills: string[]; result: string; kind: string }[]; events: unknown[]
   question_open: boolean; hint_used: boolean; mastered_at: string | null; review: boolean
+  reviews?: { round: number; items: Record<string, unknown>[] }[]
 }
 type LearnChat = Chat & { kind: 'learn'; learn: LearnState; learn_source_id: string }
 
@@ -561,6 +562,16 @@ function learnView(s: LearnState, hasMessages: boolean) {
 /** One Learn turn on `s` (mutated): the reply, or a 409 line. */
 function learnTurn(s: LearnState, body: { text?: string; button?: string }): string | { reply: string } {
   const b = body.button
+  if (b === 'round_review') {
+    const round = Math.floor(s.checks.length / 10)
+    if (!round || s.reviews?.some((x) => x.round === round)) return 'no finished round is waiting for a review'
+    s.reviews = [...(s.reviews ?? []), { round, items: s.checks.slice((round - 1) * 10, round * 10).map((c, i) => ({
+      question: `Question ${i + 1} of the chapter?`, reply: c.result === 'wrong' ? "I don't know." : `My answer ${i + 1}`,
+      result: c.result, answer: `The real answer ${i + 1}. [LLM Fundamentals › Sampling](https://example.com/llm)`,
+      missing: c.result === 'correct' ? '' : 'You left out why it happens.', raised: i === 0,
+    })) }]
+    return { reply: '' }
+  }
   if (b === 'start_over') {
     Object.assign(s, learnState(s.chapter, s.goal_level))
     return { reply: '' }
@@ -692,7 +703,7 @@ function fakeLearn({ chats, messages, sources, now, store, presets }: LearnCtx) 
     if (typeof out === 'string') return { status: 409, json: { error: out } }
     if (body.button === 'start_over') {
       for (let j = messages.length - 1; j >= 0; j--) if (messages[j].chat_id === chat.id) messages.splice(j, 1)
-    } else {
+    } else if (body.button !== 'round_review') {
       const ord = messages.filter((m) => m.chat_id === chat.id).length
       messages.push({ chat_id: chat.id, ord, role: 'user', text: body.button ? LEARN_BUTTON_TEXT[body.button] : body.text },
         { chat_id: chat.id, ord: ord + 1, role: 'assistant', text: out.reply })

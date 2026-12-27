@@ -12,7 +12,7 @@ const PHASES = [
 
 // A picture of a session in progress, drawn by the app's own skill map.
 const VIEW: LearnView = {
-  phase: 'learning', goal_level: 4, diagnostic_checks: 10, question_open: true, hint_used: false, next_action: 'answer', results: [],
+  phase: 'learning', goal_level: 4, diagnostic_checks: 10, question_open: true, hint_used: false, next_action: 'answer', results: [], reviews: [],
   subskills: [
     { name: 'Tokens and context', level: 4, placed: true, gaps: [] },
     { name: 'Sampling', level: 1, placed: true, gaps: ['Expects the same answer every time at temperature 0'] },

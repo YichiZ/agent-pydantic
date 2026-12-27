@@ -167,6 +167,9 @@ def session_brief(deps: LearnDeps) -> str:
         lines.append("Open gaps:\n" + "\n".join(f"- #{g['id']} {g['subskill']}: {g['text']}" for g in gaps))
     if target := learn.next_target(s):
         lines.append(f"Next, once the open question is graded and you move on: {target}")
+    if {"kind": learn.REVIEWED, "turn": s["turn"]} in s["events"]:
+        lines.append("Since your last question the learner has read a review of the last round, with the real answers. "
+                     "Come back to those ideas in a new situation, never with a question from the review.")
     if deps.resume_note:
         lines.append(deps.resume_note)
     return "\n\n".join(lines)

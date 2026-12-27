@@ -13,7 +13,14 @@ export type LearnView = {
   question_open: boolean; hint_used: boolean; next_action: NextAction
   /** Every graded answer so far, oldest first ('correct', 'partial', 'wrong'); a /turn reply has none, the reload does. */
   results: string[]
+  /** One per finished round once written; like `results`, only the reload has them. */
+  reviews: RoundReview[]
 }
+/** A question of a finished round: `raised`, the review found a partial answer complete after all. */
+export type ReviewItem = {
+  question: string; reply: string; result: 'correct' | 'partial' | 'wrong'; answer: string; missing: string; raised: boolean
+}
+export type RoundReview = { round: number; items: ReviewItem[] }
 export type Chapter = {
   source_id: string; source: string; kind: 'pdf' | 'web'; collection: string | null; sort_order: number | null
   chapter: string | null; words: number
@@ -40,6 +47,18 @@ function subskills(raw: unknown): Subskill[] {
   }))
 }
 
+function reviews(raw: unknown): RoundReview[] {
+  if (!Array.isArray(raw)) return []
+  return raw.filter(isObject).map((r) => ({
+    round: Number(r.round) || 0,
+    items: (Array.isArray(r.items) ? r.items.filter(isObject) : []).map((i) => ({
+      question: String(i.question ?? ''), reply: String(i.reply ?? ''),
+      result: i.result === 'correct' || i.result === 'partial' ? i.result : 'wrong',
+      answer: String(i.answer ?? ''), missing: String(i.missing ?? ''), raised: i.raised === true,
+    })),
+  }))
+}
+
 /** A reply's `learn`, field by field; null for a plain chat or anything without a known phase. */
 export function parseLearnView(raw: unknown): LearnView | null {
   if (!isObject(raw) || !PHASES.includes(raw.phase)) return null
@@ -49,6 +68,7 @@ export function parseLearnView(raw: unknown): LearnView | null {
     diagnostic_checks: Number(raw.diagnostic_checks) || 0, question_open: raw.question_open === true,
     hint_used: raw.hint_used === true, next_action: next,
     results: Array.isArray(raw.results) ? raw.results.map(String) : [],
+    reviews: reviews(raw.reviews),
   }
 }
 
@@ -76,13 +96,13 @@ export const percent = (p: number) => `${Math.round(p * 100)}%`
 export const phaseLabel = (phase: Phase) =>
   ({ diagnostic: 'Finding your gaps', learning: 'Closing your gaps', final: 'Final check', mastered: 'Mastered' })[phase]
 
-/** Where the learner is: rounds of ten graded answers. `last`: the round just finished, until its successor's first
- * answer. */
-export function round(results: string[]): { number: number; done: number; last: { number: number; correct: number } | null } {
-  const finished = Math.floor(results.length / ROUND), done = results.length % ROUND
-  const last = finished > 0 && done === 0
-    ? { number: finished, correct: results.slice(-ROUND).filter((r) => r === 'correct').length } : null
-  return { number: finished + 1, done, last }
+/** Finished rounds of ten graded answers. */
+export const roundCount = (results: string[]) => Math.floor(results.length / ROUND)
+
+/** Where the learner is. `justFinished`: a round ended with the last answer. */
+export function round(results: string[]): { number: number; done: number; justFinished: boolean } {
+  const finished = roundCount(results), done = results.length % ROUND
+  return { number: finished + 1, done, justFinished: finished > 0 && done === 0 }
 }
 
 export const chapterTitle = (c: Chapter) => c.chapter ?? c.source

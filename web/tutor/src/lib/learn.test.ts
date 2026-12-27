@@ -28,15 +28,17 @@ describe('phaseLabel', () => {
 })
 
 describe('round', () => {
-  const n = (count: number, result = 'correct') => Array<string>(count).fill(result)
+  const n = (count: number) => Array<string>(count).fill('correct')
   it('counts graded answers in rounds of ten', () => {
-    expect(round([])).toEqual({ number: 1, done: 0, last: null })
-    expect(round(n(9))).toEqual({ number: 1, done: 9, last: null })
-    expect(round(n(13))).toEqual({ number: 2, done: 3, last: null })
+    expect(round([])).toEqual({ number: 1, done: 0, justFinished: false })
+    expect(round(n(9))).toEqual({ number: 1, done: 9, justFinished: false })
+    expect(round(n(10))).toEqual({ number: 2, done: 0, justFinished: true })
+    expect(round(n(13))).toEqual({ number: 2, done: 3, justFinished: false })
   })
-  it('sums up a round only between it and the next answer, counting fully right answers', () => {
-    expect(round([...n(7), ...n(2, 'partial'), 'wrong'])).toEqual({ number: 2, done: 0, last: { number: 1, correct: 7 } })
-    expect(round([...n(10), ...n(4), ...n(6, 'wrong')]).last).toEqual({ number: 2, correct: 4 })
+  it('reads saved reviews field by field', () => {
+    const view = viewFromChat({ phase: 'learning', checks: [], reviews: [{ round: 1, items: [{ question: 'Q?', result: 'odd' }] }] }, true)
+    expect(view?.reviews).toEqual([{ round: 1, items: [
+      { question: 'Q?', reply: '', result: 'wrong', answer: '', missing: '', raised: false }] }])
   })
 })
 
@@ -50,7 +52,7 @@ describe('viewFromChat', () => {
 
   it('derives the same view /turn returns', () => {
     expect(viewFromChat(learn, true)).toEqual({
-      phase: 'learning', goal_level: 5, diagnostic_checks: 2, question_open: true, hint_used: true, next_action: 'answer', results: ['pass', 'fail', 'pass'],
+      phase: 'learning', goal_level: 5, diagnostic_checks: 2, question_open: true, hint_used: true, next_action: 'answer', results: ['pass', 'fail', 'pass'], reviews: [],
       subskills: [{ name: 'Tokens', level: 3, placed: true, gaps: ['Mixes up tokens and words'] }, { name: 'Sampling', level: 0, placed: false, gaps: [] }],
     })
   })
@@ -74,7 +76,7 @@ describe('parseLearnView', () => {
     expect(parseLearnView({ phase: 'nope' })).toBeNull()
     expect(parseLearnView({ phase: 'final', goal_level: 7, subskills: [{ name: 'a', level: 9 }], next_action: 'x' })).toEqual({
       phase: 'final', goal_level: 4, subskills: [{ name: 'a', level: 5, placed: true, gaps: [] }], diagnostic_checks: 0,
-      question_open: false, hint_used: false, next_action: null, results: [],
+      question_open: false, hint_used: false, next_action: null, results: [], reviews: [],
     })
   })
 

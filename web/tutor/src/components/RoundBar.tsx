@@ -1,11 +1,12 @@
 import { phaseLabel, round, ROUND, type LearnView } from '@/lib/learn'
 import { cn } from '@/lib/utils'
+import { FOCUS } from '@/pages/landing/styles'
 
-/** The round of ten questions the learner is in: a segment per answered question, and how the last round went. */
-export function RoundBar({ view }: { view: LearnView }) {
-  if (view.phase === 'mastered' && view.next_action === 'review') return null
-  const { number, done, last } = round(view.results)
-  const gaps = view.subskills.reduce((n, s) => n + s.gaps.length, 0)
+/** The round of ten questions the learner is in: a segment per answered question, and the way back to
+ * the reviews of finished rounds. */
+export function RoundBar({ view, onReview }: { view: LearnView; onReview: (round: number) => void }) {
+  const { number, done } = round(view.results)
+  if (view.phase === 'mastered' && view.next_action === 'review' && number === 1) return null
   return (
     <section aria-label="Round" className="border-b border-border bg-white">
       <div className="mx-auto w-full max-w-3xl px-4 py-2.5">
@@ -21,9 +22,10 @@ export function RoundBar({ view }: { view: LearnView }) {
               i < done ? 'bg-pine' : i === done ? 'bg-pine/30' : 'bg-ink/[0.08]')} />
           ))}
         </div>
-        {last && (
-          <p role="status" className="mt-1.5 text-[13px] text-graphite">
-            Round {last.number} done: {last.correct} of {ROUND} right, {gaps} open {gaps === 1 ? 'gap' : 'gaps'}.</p>
+        {number > 1 && (
+          <p className="mt-1.5 text-[13px] text-graphite">
+            Round {number - 1}: {view.results.slice((number - 2) * ROUND, (number - 1) * ROUND).filter((r) => r === 'correct').length} of {ROUND} right.{' '}
+            <button type="button" onClick={() => onReview(number - 1)} className={cn('rounded text-pine underline', FOCUS)}>See the review</button></p>
         )}
       </div>
     </section>
