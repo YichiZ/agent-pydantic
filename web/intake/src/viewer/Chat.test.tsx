@@ -92,7 +92,6 @@ test('Shift+Enter, an unfinished composition and a blank question ask nothing', 
   fireEvent.keyDown(box(), { key: 'Enter', isComposing: true })
   await ask('  ')
   expect(asked()).toEqual([])
-  expect(box().maxLength).toBe(500)
 })
 
 test('a citation opens the other referral at the page with the quote highlighted, and the chat stays', async () => {
@@ -224,5 +223,49 @@ test('on a narrow screen the chat opens and closes from the keyboard and gives t
   await ask('Why?')
   fireEvent.click(within(log()).getByRole('button', { name: /Bo Best/ }))
   expect(document.querySelector('.chat.open')).toBeNull()
-  expect(document.activeElement).toBe(screen.getByRole('main'))
+  expect(document.activeElement).toBe(screen.getByRole('region', { name: 'Referral' }))
+})
+
+test('the second click of a double click on Close reaches nothing in the menu it covered', async () => {
+  await show()
+  const button = screen.getByRole('button', { name: 'Sign out' })
+  fireEvent.click(button, { detail: 2 })
+  expect(fireEvent.click(screen.getByRole('link', { name: 'Queue' }), { detail: 2 })).toBe(false) // not followed
+  await pass(0)
+  expect(screen.getByRole('button', { name: 'Sign out' })).toBe(button)
+  fireEvent.click(button, { detail: 1 })
+  await pass(0)
+  expect(screen.queryByRole('button', { name: 'Sign out' })).toBeNull()
+})
+
+test('a question that was not sent is not thrown away without asking', async () => {
+  await show()
+  const leaving = () => !window.dispatchEvent(new Event('beforeunload', { cancelable: true }))
+  expect(leaving()).toBe(false)
+  type('Which referrals')
+  expect(leaving()).toBe(true)
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+  fireEvent.click(screen.getByRole('button', { name: 'Sign out' }))
+  await pass(0)
+  expect(confirm).toHaveBeenCalledOnce()
+  expect(box().value).toBe('Which referrals')
+  chat = says('Bo.', cite())
+  await ask('Which referrals?')
+  expect(leaving()).toBe(false) // an ended chat may go
+  confirm.mockRestore()
+})
+
+test('a question that is too long stays whole and is refused with its length', async () => {
+  await show()
+  const long = 'x'.repeat(640)
+  expect(box().maxLength).toBe(-1)
+  type(long)
+  expect(screen.getByText(/640 of 500 characters/)).toBeTruthy()
+  fireEvent.keyDown(box(), { key: 'Enter' })
+  await pass(10)
+  expect(asked()).toEqual([])
+  expect(screen.getByRole('alert').textContent).toBe('Shorten the question to 500 characters. It has 640.')
+  expect(box().value).toBe(long)
+  type('Short?')
+  expect(screen.queryByRole('alert')).toBeNull()
 })

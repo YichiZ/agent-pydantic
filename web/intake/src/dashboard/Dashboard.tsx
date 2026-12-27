@@ -19,6 +19,11 @@ function Numbers() {
     queryKey: ['dashboard', userId],
     queryFn: ({ signal }) => api.load<Summary>('/api/dashboard', { signal }),
   })
+  const retry = async (button: HTMLElement) => {
+    const { isError } = await refetch()
+    const { activeElement } = document
+    if (!isError && (activeElement === button || activeElement === document.body)) heading.current?.focus() // the button goes away
+  }
   const waking = useWaking(isPending)
   const heading = useRef<HTMLHeadingElement>(null)
   useEffect(() => heading.current?.focus(), []) // the sign-in form had it and is gone
@@ -36,7 +41,7 @@ function Numbers() {
           </p>
         )}
         {error && (
-          <button type="button" className="plain" aria-busy={isFetching} onClick={() => void refetch()}>
+          <button type="button" className="plain" aria-busy={isFetching} onClick={(event) => void retry(event.currentTarget)}>
             Try again
           </button>
         )}
@@ -74,7 +79,7 @@ function Now({ now, at }: { now: Summary['now']; at: number }) {
   )
   return (
     <Section id="now" title="Needs you now">
-      {now.todo === 0 && <p>Nothing to review.</p>}
+      {now.todo === 0 && <p>{now.taken > 0 ? 'Nothing is free to take.' : 'Nothing to review.'}</p>}
       <ul className="counts">
         {now.todo > 0 && (
           <>
@@ -83,6 +88,8 @@ function Now({ now, at }: { now: Summary['now']; at: number }) {
             {line(now.due, now.due === 1 ? 'follow-up due' : 'follow-ups due', 'todo')}
           </>
         )}
+        {now.taken > 0 &&
+          line(now.taken, `${now.todo > 0 ? 'more ' : ''}held by ${now.taken === 1 ? 'a colleague' : 'colleagues'}`, 'todo')}
         {now.mine > 0 && line(now.mine, 'you have taken', 'mine')}
         {now.waiting > 0 && line(now.waiting, "waiting for a doctor's office", 'waiting')}
       </ul>

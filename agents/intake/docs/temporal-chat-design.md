@@ -1,5 +1,7 @@
 # Tracked runs, chat and public hosting: design
 
+**Changed since by [staff-app-design.md](staff-app-design.md):** nothing is public any more, and the limits are per person, not per network address.
+
 2026-12-23. Steps 3 (Temporal) and 4 (chat) of [design.md](design.md), plus hosting both on a public page. The user
 approved the approach, the hosting and the limits in conversation on 2026-12-23. Items marked *my call* were not
 discussed.

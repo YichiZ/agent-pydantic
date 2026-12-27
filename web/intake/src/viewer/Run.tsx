@@ -46,7 +46,7 @@ export function StartRun({ onStart, onStarted }: StartProps) {
   )
 }
 
-type StepsProps = { run: Run; reconnecting: boolean; publishedId?: string }
+type StepsProps = { run: Run; reconnecting?: string; publishedId?: string }
 
 /** The steps of a run, as the server last reported them. */
 export function RunSteps({ run, reconnecting, publishedId }: StepsProps) {
@@ -64,7 +64,7 @@ export function RunSteps({ run, reconnecting, publishedId }: StepsProps) {
         ))}
       </ol>
       <p className="note" role="status">
-        {reconnecting && "Can't reach the server. Reconnecting. The run carries on without this page."}
+        {reconnecting && `${reconnecting} The run carries on without this page.`}
       </p>
       {hasEnded(run) && publishedId && (
         <p>

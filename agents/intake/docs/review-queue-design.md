@@ -1,5 +1,8 @@
 # Review queue: design
 
+**Changed since by [staff-app-design.md](staff-app-design.md):** there are two roles, a manager can release and
+reopen for others, and the queue is at `/queue/`.
+
 2026-12-25. **Approved by the user.** Decided by the user: a queue where employees take NEEDS REVIEW referrals and approve them, with
 sign in, sign out and password reset; accounts in the tutor's Supabase project. Everything marked *my call* can still change.
 

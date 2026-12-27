@@ -1,6 +1,7 @@
 # Roadmap
 
-Ideas from 2026-12-25. Nothing here is built. The review queue comes first (user); the rest of the order is a proposal.
+Ideas from 2026-12-25. The work queue and a first dashboard are built, see
+[staff-app-design.md](staff-app-design.md); nothing else here is. The order is a proposal.
 [design.md](design.md#later-iterations-one-change-at-a-time) has the engineering steps; "design N" below means its later
 iteration N. Each idea needs its own short design first.
 
@@ -10,7 +11,7 @@ wherever a mistake could harm someone.
 | Phase | What | Why now |
 |---|---|---|
 | 0. Fix the base | Grader, expected answers, approval rules, patient search | Everything later is measured by the evals and works from the rules |
-| 1. Move referrals forward | Approval number check, missing-document chaser, review queue | Most useful to a clinic |
+| 1. Move referrals forward | Approval number check, missing-document chaser, work queue | Most useful to a clinic |
 | 2. Handle real faxes | Splitter, duplicates, bad scans | Needed before a clinic's real faxes |
 | 3. Earn trust | Change replay, accuracy by type | Needed before anything runs without a person |
 | 4. Show the value | Approval packet, dashboard, denial tracker | Needs real use |
@@ -41,7 +42,7 @@ ordering doctor's office, which normally requests it. No sample has a number yet
 
 *Hard part:* matching a reply to the right referral. *Start with:* made-up replies, nothing really sent.
 
-### Review queue (first, user, 2026-12-25)
+### Work queue (first, user, 2026-12-25)
 Design: [review-queue-design.md](review-queue-design.md).
 
 Code sends each held referral to a queue by its reason:

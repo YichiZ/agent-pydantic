@@ -47,6 +47,7 @@
 }
 .sheets {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   margin-top: 1.5rem;
 }
 .fax-sheet {

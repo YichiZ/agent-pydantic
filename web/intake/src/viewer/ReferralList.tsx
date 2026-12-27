@@ -1,4 +1,4 @@
-import type { RefObject } from 'react'
+import { useEffect, useRef, type RefObject } from 'react'
 import type { Job } from '../api.ts'
 import { labelOf, nameOf, outcomeOf, receivedAt, sourceOf, totals } from '../labels.ts'
 
@@ -16,8 +16,20 @@ type Props = {
 }
 
 export function ReferralList({ heading, jobs, error, loading, selected, local, covered, onRefresh }: Props) {
+  // A link or a reload can open a referral far down the list. Only the list scrolls, not the page.
+  const nav = useRef<HTMLElement>(null)
+  const loaded = jobs !== undefined
+  useEffect(() => {
+    const row = nav.current?.querySelector('[aria-current]')
+    if (!nav.current || !row) return
+    const outer = nav.current.getBoundingClientRect()
+    const inner = row.getBoundingClientRect()
+    if (inner.top >= outer.top && inner.bottom <= outer.bottom) return
+    nav.current.scrollTop += inner.top - outer.top - (outer.height - inner.height) / 2
+  }, [selected, loaded])
+
   return (
-    <nav className="list" aria-label="Referrals" inert={covered}>
+    <nav className="list" aria-label="Referrals" ref={nav} inert={covered}>
       <header>
         <h1 ref={heading} tabIndex={-1}>
           Referrals

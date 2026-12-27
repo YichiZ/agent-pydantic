@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { SESSION_KEY } from './site.ts'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { ANA, BEN, fakeFetch, fakeSupabase, job, published, session, type Reply } from './fixtures.ts'
@@ -63,7 +64,7 @@ test('signs in, and tells a first-time user what to do', async () => {
   })
   await click('Sign in')
   expect(fake.auth.signInWithPassword).toHaveBeenCalledWith({ email: 'ana@example.com', password: 'secret' })
-  expect(heading('Review queue')).toBe(document.activeElement)
+  expect(heading('Work queue')).toBe(document.activeElement)
   expect(screen.getByText('Ana')).toBeTruthy()
 })
 
@@ -90,23 +91,21 @@ test('a reset email always links to the dashboard, and the answer never says whe
   expect(heading('Forgot password')).toBe(document.activeElement)
   type('Email', 'ana@example.com')
   const answers = []
-  for (const error of [null, { status: 400, code: 'email_address_not_authorized', message: 'Not authorized' }, { status: 500, message: 'Error sending' }]) {
+  for (const error of [null, { status: 429, code: 'over_email_send_rate_limit', message: 'x' }, { status: 400, code: 'email_address_invalid', message: 'x' }, { name: 'AuthRetryableFetchError', status: 504, message: 'x' }, { status: 400, code: 'email_address_not_authorized', message: 'Not authorized' }, { status: 500, message: 'Error sending' }]) {
     fake.auth.resetPasswordForEmail.mockResolvedValueOnce({ error })
     await click('Send reset email')
     expect(screen.queryByRole('alert')).toBeNull()
     answers.push(screen.getByRole('status').textContent)
   }
-  expect(answers[0]).toMatch(/^If .* has an account/)
+  expect(answers[0]).toMatch(/^If .* has an account.*If nothing comes in a few minutes, try again/)
   expect(new Set(answers).size).toBe(1)
   expect(fake.auth.resetPasswordForEmail).toHaveBeenCalledWith('ana@example.com', {
     redirectTo: `${location.origin}/dashboard/`,
   })
 })
 
-test.each([
-  [{ status: 429, code: 'over_email_send_rate_limit', message: 'x' }, /Too many/],
-  [{ name: 'AuthRetryableFetchError', status: 0, message: 'x' }, /Can't reach/],
-])('a reset email that was not asked for says so', async (error, text) => {
+test('a reset email that could not be asked for says so', async () => {
+  const [error, text] = [{ name: 'AuthRetryableFetchError', status: 0, message: 'x' }, /Can't reach/]
   const fake = fakeSupabase(null)
   fake.auth.resetPasswordForEmail.mockResolvedValueOnce({ error })
   await show(fake)
@@ -137,12 +136,12 @@ test('a reset link leads to a new password, also after a reload, and then signs 
   await click('Save new password')
   expect(fake.auth.updateUser).toHaveBeenCalledWith({ password: 'long enough now' })
   expect(fake.auth.signOut).toHaveBeenCalledWith({ scope: 'others' })
-  expect(heading('Review queue')).toBeTruthy()
+  expect(heading('Work queue')).toBeTruthy()
   expect(screen.getByText(/new password is saved/)).toBeTruthy()
 
   cleanup()
   await show(fake)
-  expect(heading('Review queue')).toBeTruthy()
+  expect(heading('Work queue')).toBeTruthy()
 })
 
 test('says so when the other browsers could not be signed out', async () => {
@@ -162,7 +161,7 @@ test("someone else signing in elsewhere doesn't inherit the new-password form", 
   act(() => fake.emit('SIGNED_IN', session(BEN)))
   await settle()
   expect(heading('Choose a new password')).toBeNull()
-  expect(heading('Review queue')).toBeTruthy()
+  expect(heading('Work queue')).toBeTruthy()
 })
 
 test('an expired or used link says so and offers a new one', async () => {
@@ -179,7 +178,7 @@ test('an expired link also says so to someone who is signed in', async () => {
   await show(fakeSupabase(session()))
   expect(screen.getByRole('alert').textContent).toMatch(/expired or was already used/)
   await click('Continue')
-  expect(heading('Review queue')).toBeTruthy()
+  expect(heading('Work queue')).toBeTruthy()
 })
 
 test('a link opened without a network can be tried again', async () => {
@@ -209,8 +208,12 @@ test.each([
 ])('sign out is for this browser and ends at the form when the network %s', async (_name, signOut) => {
   const fake = fakeSupabase(session())
   fake.auth.signOut.mockImplementationOnce(signOut)
+  localStorage.setItem(SESSION_KEY, '{}')
   await show(fake)
   await click('Sign out')
+  // Not left to supabase-js, which first waits for a refresh under way.
+  expect(localStorage.getItem(SESSION_KEY)).toBeNull()
+  expect(fake.auth.admin.signOut).toHaveBeenCalledWith(session().access_token, 'local')
   expect(fake.auth.signOut).toHaveBeenCalledWith({ scope: 'local' })
   expect(heading('Sign in')).toBe(document.activeElement)
   expect(document.body.textContent).not.toContain('Chest CT')
@@ -226,9 +229,9 @@ test('a refused token signs out and says why', async () => {
 })
 
 test('an account that is not staff sees the message and can sign out', async () => {
-  replies['GET /api/queue'] = { status: 403, body: { error: 'This account has no access to the review queue.' } }
+  replies['GET /api/queue'] = { status: 403, body: { error: 'This account has no access to the work queue.' } }
   await show(fakeSupabase(session()))
-  expect(screen.getByRole('alert').textContent).toBe('This account has no access to the review queue.')
+  expect(screen.getByRole('alert').textContent).toBe('This account has no access to the work queue.')
   await click('Sign out')
   expect(heading('Sign in')).toBeTruthy()
 })
@@ -316,5 +319,66 @@ test("signing out takes the patient's name out of the tab's title", async () => 
   await show(fakeSupabase(session()))
   expect(document.title).toContain('Chest CT')
   await click('Sign out')
-  expect(document.title).toBe(`Review queue - ${SITE_NAME}`)
+  expect(document.title).toBe(`Work queue - ${SITE_NAME}`)
+})
+
+const DOWN = { data: { session: null }, error: { name: 'AuthRetryableFetchError', status: 503 } }
+const wait = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)))
+
+test('a saved session that cannot be checked is not a sign-out, and trying again opens the page', async () => {
+  const down = fakeSupabase(null) // supabase-js reports no session then
+  down.auth.getSession.mockResolvedValue(DOWN)
+  const reconnect = vi.fn(() => fakeSupabase(session()).sb)
+  render(<App sb={down.sb} link={null} reconnect={reconnect} />)
+  await settle()
+  expect(screen.getByRole('alert').textContent).toMatch(/sign-in is saved.*can't be checked/)
+  expect(heading('Sign in')).toBeNull()
+  expect(calls).toEqual([])
+  await click('Try again')
+  expect(reconnect).toHaveBeenCalledOnce()
+  expect(heading('Work queue')).toBeTruthy()
+})
+
+test('says that it is checking, then that nothing answers, and opens by itself if an answer comes after all', async () => {
+  vi.useFakeTimers()
+  try {
+    const fake = fakeSupabase(null)
+    let tell = (_event: string, _session: unknown) => {}
+    fake.auth.onAuthStateChange.mockImplementation((listener) => {
+      tell = listener as typeof tell
+      return { data: { subscription: { unsubscribe: () => true } } }
+    })
+    render(<App sb={fake.sb} link={null} reconnect={() => fake.sb} />)
+    expect(screen.getByRole('status').textContent).toBe('Checking your sign-in')
+    await wait(10_000)
+    expect(screen.getByRole('alert').textContent).toMatch(/can't be checked/i)
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(screen.getByRole('status').textContent).toBe('Checking your sign-in')
+    await wait(10_000)
+    expect(screen.getByRole('alert')).toBeTruthy()
+    act(() => tell('TOKEN_REFRESHED', session()))
+    expect(heading('Work queue')).toBeTruthy()
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+test('going back to a page while the sign-in server is down keeps what is on it', async () => {
+  const fake = fakeSupabase(session())
+  await show(fake)
+  fake.auth.getSession.mockResolvedValue(DOWN)
+  await act(async () => void window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })))
+  expect(heading('Work queue')).toBeTruthy()
+})
+
+test('the message about a new password is not for the next person', async () => {
+  history.replaceState(null, '', RECOVERY)
+  const fake = fakeSupabase(null)
+  await show(fake)
+  type('New password', 'long enough now')
+  await click('Save new password')
+  expect(screen.getByText(/new password is saved/)).toBeTruthy()
+  act(() => fake.emit('SIGNED_IN', session(BEN)))
+  await settle()
+  expect(screen.queryByText(/new password is saved/)).toBeNull()
 })

@@ -286,6 +286,21 @@ def test_page_images(hosted, client):
 
 # --- every request ---
 
+def test_no_answer_may_be_kept(client, monkeypatch):
+    answers = {path: client.get(path) for path in (
+        '/health', '/api/dashboard', '/api/referrals', '/api/queue', f'/api/referrals/{PUBLISHED["id"]}',
+        f'/api/queue/{PUBLISHED["id"]}', f'/api/runs/{PUBLISHED["id"]}', f'/api/runs/{PUBLISHED["id"]}/pages/1.png')}
+    answers |= {'chat': client.post('/api/chat', json={'question': 'Why?'}), 404: client.get('/api/runs/not-an-id'),
+                401: client.get('/api/queue', headers={'authorization': ''}), 405: client.put('/api/queue'),
+                403: client.get('/api/queue', headers=signed_in('stranger')), 422: client.post('/api/chat', json={}),
+                413: client.post('/api/chat', content=b'x' * 20_000)}
+    monkeypatch.setattr(api, 'dashboard', lambda *_: 1 / 0)
+    answers[500] = client.get('/api/dashboard')
+    for name, answer in answers.items():
+        assert answer.status_code == (name if isinstance(name, int) else 200)
+        assert answer.headers.get_list('cache-control') == ['private, no-store'], name
+
+
 def test_cors_allows_only_the_page(client):
     for path in ('/health', '/api/runs/not-an-id'):  # an error too, or the page couldn't show it
         ours, theirs = (client.get(path, headers={'origin': o}).headers for o in (ORIGIN, 'https://evil.example'))

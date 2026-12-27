@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { Session, SupabaseClient } from '@supabase/supabase-js'
-import { Alert, Card, LinkBroken, LinkCheck, NewPassword, SignedOut } from './Account.tsx'
+import { Alert, Card, Checking, LinkBroken, NewPassword, SignedOut } from './Account.tsx'
+import { NO_API } from './api.ts'
 import { takeLink, type Link } from './link.ts'
 import { SITE_NAME } from './name.ts'
 import { SessionContext } from './session.ts'
+import { SESSION_KEY } from './site.ts'
 import { isUnreachable, staffApi, type Handlers } from './staffApi.ts'
 
 // The user whose reset link was opened in this tab. The link is gone after the first load, so a reload needs this.
@@ -26,11 +28,24 @@ function saveRecovering(userId: string | null) {
   }
 }
 
-type Props = { sb: SupabaseClient; link: Link | null; children: ReactNode }
+function forgetSession() {
+  try {
+    localStorage.removeItem(SESSION_KEY)
+  } catch {
+    // Storage is blocked, so nothing was saved.
+  }
+}
+
+const LONGEST_CHECK_MS = 10_000
+const UNCHECKED = "Your sign-in is saved, but it can't be checked right now. Check your connection, then try again."
+
+type Props = { sb: SupabaseClient; link: Link | null; children: ReactNode; onReconnect: () => void }
+export type SignedInProps = Pick<Props, 'link' | 'children'> & { sb: SupabaseClient | null; reconnect?: () => SupabaseClient | null }
 
 /** Shows the page only to someone who is signed in. Everyone else gets a form, at the address they asked for. */
-export function SignedIn({ sb, ...rest }: Omit<Props, 'sb'> & { sb: SupabaseClient | null }) {
-  if (sb) return <Gate sb={sb} {...rest} />
+export function SignedIn({ sb: first, reconnect, ...rest }: SignedInProps) {
+  const [sb, setSb] = useState(first)
+  if (sb) return <Gate sb={sb} onReconnect={() => reconnect && setSb(reconnect())} {...rest} />
   return (
     <Card title={SITE_NAME}>
       <p>This site isn't set up.</p>
@@ -39,8 +54,9 @@ export function SignedIn({ sb, ...rest }: Omit<Props, 'sb'> & { sb: SupabaseClie
 }
 
 /** Decides what a visitor sees: a form, a refusal, or the page. */
-function Gate({ sb, link: firstLink, children }: Props) {
+function Gate({ sb, link: firstLink, children, onReconnect }: Props) {
   const [session, setSession] = useState<Session | null | undefined>(undefined) // undefined until Supabase has answered
+  const [unchecked, setUnchecked] = useState(false) // a session is saved, but Supabase can't be asked about it
   const [link, setLink] = useState(firstLink)
   const [unreachable, setUnreachable] = useState(false)
   const [recovering, setRecovering] = useState(savedRecovering)
@@ -62,6 +78,7 @@ function Gate({ sb, link: firstLink, children }: Props) {
       if (lastUser.current) history.replaceState(history.state, '', location.pathname)
       lastUser.current = user
       setDenied(null)
+      setWelcome('')
     }
     if (next) setWhy('')
     current.current = next
@@ -71,15 +88,30 @@ function Gate({ sb, link: firstLink, children }: Props) {
   useEffect(() => {
     const { data } = sb.auth.onAuthStateChange((event, next) => {
       if (event === 'SIGNED_OUT') markRecovering(null)
-      adopt(next)
+      if (event !== 'INITIAL_SESSION' || next) return adopt(next)
+      // No session, or one that couldn't be refreshed: only getSession tells which.
+      void sb.auth.getSession().then(({ data: { session: saved }, error }) => {
+        if (current.current) return // signed in meanwhile
+        if (!saved && isUnreachable(error)) setUnchecked(true)
+        else adopt(saved)
+      })
     })
     return () => data.subscription.unsubscribe()
   }, [sb, adopt, markRecovering])
 
+  useEffect(() => {
+    if (session !== undefined || unchecked) return
+    const timer = setTimeout(() => setUnchecked(true), LONGEST_CHECK_MS)
+    return () => clearTimeout(timer)
+  }, [session, unchecked])
+
   // Going back can bring up the page as it was before signing out on another one.
   useEffect(() => {
     const onPageShow = ({ persisted }: PageTransitionEvent) => {
-      if (persisted) void sb.auth.getSession().then(({ data }) => adopt(data.session))
+      if (!persisted) return
+      void sb.auth.getSession().then(({ data, error }) => {
+        if (data.session || !isUnreachable(error)) adopt(data.session)
+      })
     }
     window.addEventListener('pageshow', onPageShow)
     return () => window.removeEventListener('pageshow', onPageShow)
@@ -117,9 +149,12 @@ function Gate({ sb, link: firstLink, children }: Props) {
     }
   }, [sb, link, unreachable, adopt, markRecovering])
 
-  // Shows the form at once: supabase-js removes the session from this browser whether or not the network answers.
+  // Shows the form at once. supabase-js would first wait for a refresh under way, and a tab closed meanwhile would leave
+  // the session for whoever opens the browser next, so it is removed here; the refresh then discards what it gets.
   const signOut = useCallback(
     (reason = '') => {
+      const token = current.current?.access_token
+      forgetSession()
       markRecovering(null)
       setWelcome('')
       setLink(null)
@@ -127,7 +162,9 @@ function Gate({ sb, link: firstLink, children }: Props) {
       adopt(null)
       setWhy(reason)
       const warn = (error: unknown) => console.warn('Supabase did not confirm the sign-out.', error)
-      sb.auth.signOut({ scope: 'local' }).then(({ error }) => error && warn(error), warn)
+      sb.auth.signOut({ scope: 'local' }).then(({ error }) => error && warn(error), warn) // tells the other tabs
+      // With the session gone from here, only this ends it at Supabase.
+      if (token) sb.auth.admin.signOut(token, 'local').then(({ error }) => error && warn(error), warn)
     },
     [sb, adopt, markRecovering],
   )
@@ -145,8 +182,16 @@ function Gate({ sb, link: firstLink, children }: Props) {
     if (current.current?.access_token === token) setDenied({ userId: current.current.user.id, message })
   }, [])
 
-  if (link?.kind === 'tokens') return <LinkCheck unreachable={unreachable} onRetry={() => setUnreachable(false)} />
-  if (session === undefined) return null
+  if (link?.kind === 'tokens') {
+    return <Checking what="link" problem={unreachable && NO_API} onRetry={() => setUnreachable(false)} />
+  }
+  if (session === undefined) {
+    const onRetry = () => {
+      setUnchecked(false)
+      onReconnect()
+    }
+    return <Checking what="sign-in" problem={unchecked && UNCHECKED} onRetry={onRetry} />
+  }
   if (!session) return <SignedOut sb={sb} why={why} brokenLink={link !== null} onLinkSeen={() => setLink(null)} />
   const { id, email = '' } = session.user
   if (link) return <LinkBroken onContinue={() => setLink(null)} />

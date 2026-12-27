@@ -37,6 +37,10 @@ def take(conn, job: dict, who) -> None:
     reviews.take(conn, job['id'], who, job['started_at'])
 
 
+def taken_at(conn, job: dict):
+    return reviews.list_tasks(conn, job['id'])[0]['review']['taken_at']
+
+
 def decide(conn, job: dict, who, after: float, agent: str = 'right', wrong=(), decision: str = 'approved',
            due: int | None = None) -> None:
     """Taken and decided, `after` hours after the run ended."""
@@ -66,7 +70,7 @@ def clinic(owner, conn) -> dict:
     take(conn, finished(owner, 10 * DAY, 'taken'), ANA)
     twice = finished(owner, 50, 'twice')                                                       # the first one counts
     decide(conn, twice, ANA, 4)
-    reviews.reopen(conn, twice['id'], MIA, twice['started_at'], True)
+    reviews.reopen(conn, twice['id'], MIA, twice['started_at'], taken_at(conn, twice), True)
     decide(conn, twice, BEN, 40)
     again = finished(owner, 10 * DAY, 'again')                                                 # to do: it ran again
     decide(conn, again, ANA, 9.5 * DAY)
@@ -79,10 +83,11 @@ def clinic(owner, conn) -> dict:
 
 def test_what_needs_someone_now(conn, clinic):
     now = dashboard(conn, EMPLOYEE)['now']
-    assert now == {'todo': 4, 'urgent': 1, 'due': 1, 'mine': 1, 'waiting': 1, 'oldest': clinic['completed_at']}
+    assert now == {'todo': 4, 'urgent': 1, 'due': 1, 'mine': 1, 'taken': 0, 'waiting': 1, 'oldest': clinic['completed_at']}
     states = [task['state'] for task in reviews.list_tasks(conn)]
     assert (states.count('todo'), states.count('waiting')) == (now['todo'], now['waiting'])
-    assert dashboard(conn, EMPLOYEE | {'id': BEN})['now']['mine'] == 0  # his hold is idle
+    ben = dashboard(conn, EMPLOYEE | {'id': BEN})['now']
+    assert (ben['mine'], ben['taken']) == (0, 1)  # his hold is idle, Ana's isn't
 
 
 def test_the_last_seven_days(owner, conn, clinic):
@@ -107,7 +112,7 @@ def test_a_week_is_168_hours_and_failed_runs_are_left_out(owner, conn):
 def test_a_decision_from_before_this_week_is_not_this_weeks_when_decided_again(owner, conn):
     job = finished(owner, 10 * DAY, 'fax-1')
     decide(conn, job, ANA, 1)
-    reviews.reopen(conn, job['id'], ANA, job['started_at'])
+    reviews.reopen(conn, job['id'], ANA, job['started_at'], taken_at(conn, job))
     decide(conn, job, BEN, 9 * DAY)
     assert dashboard(conn, EMPLOYEE)['week']['decided'] == 0
 
@@ -126,7 +131,7 @@ def test_the_team_is_only_for_a_manager(conn, clinic):
 
 def test_nothing_yet(owner, conn):
     answer = dashboard(conn, MANAGER)
-    assert answer['now'] == {'todo': 0, 'urgent': 0, 'due': 0, 'mine': 0, 'waiting': 0, 'oldest': None}
+    assert answer['now'] == {'todo': 0, 'urgent': 0, 'due': 0, 'mine': 0, 'taken': 0, 'waiting': 0, 'oldest': None}
     assert answer['week'] == {'referrals': 0, 'ready': 0, 'needs_review': 0, 'missing_docs': 0, 'decided': 0,
                               'median_seconds': None}
     assert answer['team']['agent'] == {'right': 0, 'wrong': 0, 'unsure': 0, 'mistakes': []}

@@ -127,6 +127,7 @@ export function fakeSupabase(first: Session | null) {
       emit('SIGNED_IN', session())
       return { data: { session: session() }, error: null }
     }),
+    admin: { signOut: vi.fn(async (_token: string, _scope: string) => ({ error: null })) },
     signOut: vi.fn(async ({ scope }: { scope: string }): Promise<unknown> => {
       if (scope === 'local') emit('SIGNED_OUT', null)
       return { error: null }

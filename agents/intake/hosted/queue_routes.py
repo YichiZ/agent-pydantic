@@ -1,4 +1,4 @@
-"""The review queue's routes. Each needs a signed-in member of staff, whose id is the one Supabase gave."""
+"""The work queue's routes. Each needs a signed-in member of staff, whose id is the one Supabase gave."""
 
 from collections.abc import Callable
 from contextlib import AbstractContextManager
@@ -29,6 +29,10 @@ class RunBody(BaseModel):
 
 class TakeBody(RunBody):
     asked: AwareDatetime | None = None  # the taken_at of the question to the office they are looking at
+
+
+class SeenBody(RunBody):
+    seen: AwareDatetime  # the taken_at of the review they are looking at
 
 
 class DecideBody(RunBody):
@@ -80,9 +84,9 @@ def add_queue_routes(app: FastAPI, staff: Staff, database: Callable[[], Abstract
             return {'task': reviews.take(conn, job_id, me['id'], body.run, body.asked)}
 
     @app.post('/api/queue/{job_id}/release')
-    def release(job_id: UUID, body: RunBody, me: Me) -> dict:
+    def release(job_id: UUID, body: SeenBody, me: Me) -> dict:
         with database() as conn:
-            return {'task': reviews.release(conn, job_id, me['id'], body.run, me['role'] == 'manager')}
+            return {'task': reviews.release(conn, job_id, me['id'], body.run, body.seen, me['role'] == 'manager')}
 
     @app.post('/api/queue/{job_id}/decide')
     def decide(job_id: UUID, body: DecideBody, me: Me) -> dict:
@@ -91,6 +95,6 @@ def add_queue_routes(app: FastAPI, staff: Staff, database: Callable[[], Abstract
                                            body.agent_wrong, body.follow_up_on)}
 
     @app.post('/api/queue/{job_id}/reopen')
-    def reopen(job_id: UUID, body: RunBody, me: Me) -> dict:
+    def reopen(job_id: UUID, body: SeenBody, me: Me) -> dict:
         with database() as conn:
-            return {'task': reviews.reopen(conn, job_id, me['id'], body.run, me['role'] == 'manager')}
+            return {'task': reviews.reopen(conn, job_id, me['id'], body.run, body.seen, me['role'] == 'manager')}

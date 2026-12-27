@@ -4,8 +4,8 @@ import type { Mistake } from '../queue/api.ts'
 
 export type Summary = {
   me: Me
-  /** What there is to do now. `urgent` and `due` are parts of `todo`. */
-  now: { todo: number; urgent: number; due: number; mine: number; waiting: number; oldest: string | null }
+  /** What there is to do now. `urgent` and `due` are parts of `todo`, and `taken` is what colleagues hold. */
+  now: { todo: number; urgent: number; due: number; mine: number; taken: number; waiting: number; oldest: string | null }
   /** The last 7 × 24 hours. No median until there are 5 decisions. */
   week: { referrals: number; ready: number; needs_review: number; missing_docs: number; decided: number; median_seconds: number | null }
   /** Null for an employee. */

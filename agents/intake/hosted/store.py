@@ -1,5 +1,5 @@
 """The hosted server's tables, in Postgres schema intake_public: published results, the staff's own runs and chats, what
-they have spent, and the review queue (reviews.py). A "visitor" here is the member of staff who started a run or a chat:
+they have spent, and the work queue (reviews.py). A "visitor" here is the member of staff who started a run or a chat:
 a row of `jobs` without one is a published result. Limits are per UTC day."""
 
 import re
@@ -329,15 +329,15 @@ def delete_old(conn: psycopg.Connection, days: int = KEEP_DAYS) -> None:
 
 
 def create_chat(conn: psycopg.Connection, visitor: str) -> UUID:
-    """A new chat's id. It can't be guessed, and whoever holds it may continue the chat."""
+    """A new chat's id. Only this visitor may continue it."""
     return conn.execute('INSERT INTO intake_public.chats (visitor) VALUES (%s) RETURNING id', (visitor,)).fetchone()[0]
 
 
-def load_messages(conn: psycopg.Connection, chat_id: UUID) -> list | None:
-    """The model's messages from every turn so far, oldest first. None if there is no such chat."""
+def load_messages(conn: psycopg.Connection, chat_id: UUID, visitor: str) -> list | None:
+    """The model's messages from every turn so far, oldest first. None if this visitor has no such chat."""
     turns = conn.execute("""SELECT m.messages FROM intake_public.chats c
-        LEFT JOIN intake_public.chat_messages m ON m.chat_id = c.id WHERE c.id = %s ORDER BY m.n""",
-                         (chat_id,)).fetchall()
+        LEFT JOIN intake_public.chat_messages m ON m.chat_id = c.id WHERE c.id = %s AND c.visitor = %s ORDER BY m.n""",
+                         (chat_id, visitor)).fetchall()
     return [message for (messages,) in turns for message in messages or []] if turns else None
 
 

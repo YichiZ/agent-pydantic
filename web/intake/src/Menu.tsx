@@ -1,3 +1,4 @@
+import type { MouseEvent } from 'react'
 import type { Me } from './api.ts'
 import { SITE_NAME } from './name.ts'
 import { useStaff } from './session.ts'
@@ -13,11 +14,18 @@ type Props = {
   onSignOut?: () => void
 }
 
+/** The second click of a double click was meant for what lay over the menu: the first one closed the chat. */
+const ignoreRepeat = (event: MouseEvent) => {
+  if (event.detail < 2) return
+  event.preventDefault()
+  event.stopPropagation()
+}
+
 /** The top of every page of the app. */
 export function Menu({ at, me, covered, onSignOut }: Props) {
   const { signOut, welcome } = useStaff()
   return (
-    <header className="menu" inert={covered}>
+    <header className="menu" inert={covered} onMouseDownCapture={ignoreRepeat} onClickCapture={ignoreRepeat}>
       <span className="wordmark">{SITE_NAME}</span>
       <nav aria-label="Pages of this site">
         {(Object.keys(PAGES) as (keyof typeof PAGES)[]).map((page) => (

@@ -26,22 +26,30 @@ type Props = {
   onDraft: (draft: Draft) => void
   sending: boolean
   waking: boolean
+  /** The referral is being loaded again, by the user's own wish or not. */
+  loading: boolean
+  byHand: boolean
   onAct: (action: Action) => Promise<Outcome>
 }
 
 /** Who holds the referral, the decision, and what happened before. */
-export function ReviewPanel({ task, me, history, draft, onDraft, sending, waking, onAct }: Props) {
+export function ReviewPanel({ task, me, history, draft, onDraft, sending, waking, loading, byHand, onAct }: Props) {
   const mine = isMine(task, me)
   const isManager = me.role === 'manager'
   const { review } = task
   const { note } = draft
   const [said, setSaid] = useState('')
-  const [error, setError] = useState<{ at: Place; text: string } | null>(null)
+  const [error, setError] = useState<{ at: Place; text: string; about?: string } | null>(null)
   const [target, setTarget] = useState<{ on: Place } | null>(null)
   const panel = useRef<HTMLElement>(null)
   const hint = useId()
   const dates = followUpDates()
   const followUp = draft.followUp ?? dates.suggested
+
+  // An error goes when the state it is about does. A conflict is about the state that is still being loaded.
+  const state = [task.run, task.state, review?.by.id, review?.taken_at].join(' ')
+  if (error && ((loading && byHand) || (error.about && error.about !== state))) setError(null)
+  else if (error && !error.about && !loading) setError({ ...error, about: state })
 
   // After an action the button that was pressed may be gone, so the focus goes where the work continues.
   useEffect(() => {
@@ -76,7 +84,7 @@ export function ReviewPanel({ task, me, history, draft, onDraft, sending, waking
     if (!outcome) return
     if (outcome.error) {
       givingUp.current = false
-      setError({ at: outcome.conflict || action.verb === 'take' ? 'panel' : 'buttons', text: outcome.error })
+      setError({ at: outcome.conflict || action.verb === 'take' ? 'panel' : 'buttons', text: outcome.error, about: outcome.conflict ? undefined : state })
       if (outcome.conflict) setTarget({ on: 'panel' })
       return
     }
@@ -85,14 +93,16 @@ export function ReviewPanel({ task, me, history, draft, onDraft, sending, waking
     setTarget({ on: action.verb === 'take' ? 'note' : 'panel' })
   }
 
+  const length = [...note.trim()].length // as the server counts, not as two halves of an emoji
   const refuse = (at: Place, text: string) => {
-    setError({ at, text })
+    setError({ at, text, about: state })
     setTarget({ on: at })
   }
   const decide = (decision: Decision) => {
     const { agent, wrong } = draft
     const asks = decision === 'ask_office'
     if (!note.trim()) return refuse('note', 'Write a note first: how was it settled, or what is missing?')
+    if (length > MAX_NOTE) return refuse('note', `Shorten the note to ${MAX_NOTE} characters. It has ${length}.`)
     if (!agent) return refuse('agent', 'Say whether the agent was right.')
     if (agent === 'wrong' && !wrong.length) return refuse('wrong', 'Choose what was wrong, one or more.')
     if (asks && !panel.current?.querySelector<HTMLInputElement>('[name="follow-up"]')?.validity.valid) {
@@ -165,7 +175,6 @@ export function ReviewPanel({ task, me, history, draft, onDraft, sending, waking
               id="note"
               name="note"
               rows={4}
-              maxLength={MAX_NOTE}
               value={note}
               readOnly={!mine || sending}
               aria-required="true"
@@ -173,7 +182,7 @@ export function ReviewPanel({ task, me, history, draft, onDraft, sending, waking
               onChange={(event) => onDraft({ ...draft, note: event.target.value })}
             />
             <p className="meta" id={`${hint}-note`}>
-              {mine ? `A note is required, up to ${MAX_NOTE} characters.` : 'This note is not saved, because you no longer hold the referral.'}
+              {mine ? `A note is required, up to ${MAX_NOTE} characters.${length > MAX_NOTE ? ` This one has ${length} of ${MAX_NOTE} characters.` : ''}` : 'This note is not saved, because you no longer hold the referral.'}
             </p>
             {!mine && (
               <ActionButton

@@ -1,6 +1,6 @@
 # The staff app's server
 
-For members of staff who sign in: a dashboard, every referral, the review queue, new runs of the 42 committed sample
+For members of staff who sign in: a dashboard, every referral, the work queue, new runs of the 42 committed sample
 referrals, and questions about them. Nobody else gets a referral, a fax page or an answer. **For synthetic data only.**
 There are no uploads. Real patient data would need signed agreements with every vendor below, an access log, and no page
 text in Logfire. The reasons for each choice are in [staff-app-design.md](../docs/staff-app-design.md) and
@@ -24,7 +24,7 @@ page ── POST /api/chat ─► the chat agent, read-only
 | `tasks.py` | Queues a run in Cloud Tasks |
 | `run.py`, `workflow.py`, `activities.py` | One run, as a Temporal workflow |
 | `store.py` | The tables, and the limits on runs, questions and money |
-| `queue_routes.py`, `reviews.py` | The review queue's routes and its rules |
+| `queue_routes.py`, `reviews.py` | The work queue's routes and its rules |
 | `dashboard.py` | The dashboard's numbers |
 | `staff.py` | Who may use the app. Every route asks it, except the two at the end of the next table |
 | `setup.py` | Creates the tables, publishes the samples' results and keeps the staff list; run by hand |
@@ -33,15 +33,16 @@ page ── POST /api/chat ─► the chat agent, read-only
 |---|---|
 | `POST /api/runs` `{event_id}` | 202 `{id}`; 404 not a sample; 429 a limit; 503 paused or not queued |
 | `GET /api/runs/{id}` | A run or a published result, with its steps; 404 |
-| `GET /api/runs/{id}/pages/{n}.png` | A page's image, which the browser may not keep; 404 |
+| `GET /api/runs/{id}/pages/{n}.png` | A page's image; 404 |
 | `GET /api/dashboard` | What needs someone now, the last 7 days and, for a manager, the team |
 | `GET /api/referrals`, `/{id}`, `/{id}/pages/{n}.png` | The published referrals; one of them; a page's image; 404 |
-| `/api/queue...` | The review queue, below |
+| `/api/queue...` | The work queue, below |
 | `POST /api/chat` `{question, chat_id?, run_id?}` | `{chat_id, answer}`; 404 no such chat or referral; 409 the last question is still being answered, or the open fax is still being read; 422 the question's length; 429 a limit; 503 paused or no answer |
 | `POST /internal/work` `{job_id}` | For Cloud Tasks only. 200 when the run has ended, or was shown as failed before it could start; 403 wrong secret; 5xx to be called again |
 | `GET /health` | 200 |
 
-Any of them answers 408 if the request's body takes more than 10 seconds to arrive. All but the last two need
+Any of them answers 408 if the request's body takes more than 10 seconds to arrive, and tells the browser to keep no
+copy of the answer. All but the last two need
 `Authorization: Bearer <Supabase access token>` of a member of staff: 401 without one or when the session has ended, 403
 if the account is not on the staff list, 503 if Supabase can't be asked. A test goes through every route and fails if a
 new one is open.
@@ -76,9 +77,11 @@ or a new role therefore works at once, and nobody gets in while Supabase is down
 | `employee` | See every referral, run samples, ask questions, take tasks, and release or reopen their own |
 | `manager` | Also release a task that someone else has taken, reopen someone else's decision, and see the team's numbers |
 
-Nobody can decide on a task they haven't taken, managers included. The history says who released or reopened a task.
+Nobody can decide on a task they haven't taken, managers included. The history says who released or reopened a task. An
+employee who tries gets a 409 that names who has the task. Release and reopen change only what the person saw: if someone
+else has taken or decided the task since, they get a 409 and nothing changes.
 
-## The review queue
+## The work queue
 
 The routes start with `/api/queue`; [the plan](../docs/review-queue-plan.md) lists them. `INTAKE_PAUSED` doesn't stop the
 queue.
@@ -210,8 +213,8 @@ cd web/intake && npm ci && VITE_API_URL=https://SERVICE-PROJECT_NUMBER.us-centra
   VITE_SUPABASE_URL=https://PROJECT.supabase.co VITE_SUPABASE_ANON_KEY=sb_publishable_... npm run build
 ```
 
-Zip what is inside `dist` and upload it to the Amplify app as a manual deployment. In Supabase, allow the page's root
-address as a redirect address, for the password reset links. The Amplify app's old rewrites for `/api/jobs` can go.
+Zip what is inside `dist` and upload it to the Amplify app as a manual deployment. In Supabase, allow
+`https://main.APP.amplifyapp.com/dashboard/` as a redirect address, for the password reset links. The Amplify app's old rewrites for `/api/jobs` can go.
 
 - `--timeout=900` matters: the call that holds a run open can take 12 minutes.
 - `--max-instances=1` matters: a chat's "one question at a time" is kept in memory.

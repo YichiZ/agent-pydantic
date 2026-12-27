@@ -37,16 +37,25 @@ export function FaxPane({ pages, citations, shown, empty, onPage, loadImage }: P
     if (!view || !mark) return
     const outer = view.getBoundingClientRect()
     const inner = mark.getBoundingClientRect()
+    // On a low screen the fax doesn't stay in view.
+    if (outer.bottom <= 0 || outer.top >= window.innerHeight) view.scrollIntoView?.({ block: 'center', behavior: 'instant' })
     view.scrollTo({
       top: view.scrollTop + inner.top - outer.top - (outer.height - inner.height) / 2,
       left: view.scrollLeft + inner.left - outer.left - (outer.width - inner.width) / 2,
     })
   }, [shown, ready, zoomed])
 
+  // On a phone the page buttons are one row that scrolls.
+  const tabs = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const button = tabs.current?.querySelector<HTMLElement>('[aria-current]')
+    if (tabs.current && button) tabs.current.scrollLeft = button.offsetLeft - (tabs.current.clientWidth - button.offsetWidth) / 2
+  }, [page])
+
   return (
     <section className="fax" aria-label="Pages">
       <div className="toolbar">
-        <div className="tabs" role="group" aria-label="Choose a page">
+        <div className="tabs" role="group" aria-label="Choose a page" ref={tabs}>
           {pages.map(({ page: number }) => (
             <button
               key={number}

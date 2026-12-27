@@ -219,7 +219,7 @@ The viewer has no login, so it is served only to this machine. It draws pages fr
 gone or has changed since it was read, it shows the OCR text instead. A `run` killed outright (not Ctrl-C) leaves its
 event "In progress" until it is run again.
 
-**The staff app** is the same page with a dashboard and a review queue, for people who sign in. It has its own server,
+**The staff app** is the same page with a dashboard and a work queue, for people who sign in. It has its own server,
 [hosted/](hosted/README.md), and shows only the synthetic referrals in `events/`. The page is published as the built
 files only, on AWS Amplify (app `d24iglyoig5tyc`, `us-east-1`). They hold no referral, summary or fax image: the page
 asks the server for those, and the server answers only members of staff. How to publish it is in the server's README.

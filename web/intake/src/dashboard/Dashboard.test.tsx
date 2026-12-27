@@ -12,7 +12,7 @@ let hidden = false
 
 const summary = (over: Partial<Summary> = {}): Summary => ({
   me: ANA,
-  now: { todo: 6, urgent: 2, due: 1, mine: 2, waiting: 3, oldest: '2026-12-24T14:00:00Z' },
+  now: { todo: 6, urgent: 2, due: 1, mine: 2, taken: 0, waiting: 3, oldest: '2026-12-24T14:00:00Z' },
   week: { referrals: 41, ready: 29, needs_review: 9, missing_docs: 3, decided: 12, median_seconds: 11_400 },
   team: null,
   ...over,
@@ -92,7 +92,7 @@ test('shows the work, each number linked to its list, and the week', async () =>
 test('says so when there is nothing', async () => {
   reply = {
     body: summary({
-      now: { todo: 0, urgent: 0, due: 0, mine: 0, waiting: 0, oldest: null },
+      now: { todo: 0, urgent: 0, due: 0, mine: 0, taken: 0, waiting: 0, oldest: null },
       week: { referrals: 0, ready: 0, needs_review: 0, missing_docs: 0, decided: 0, median_seconds: null },
     }),
   }
@@ -105,7 +105,7 @@ test('says so when there is nothing', async () => {
 })
 
 test('nothing to review still shows what is held and what waits', async () => {
-  reply = { body: summary({ now: { todo: 0, urgent: 0, due: 0, mine: 1, waiting: 2, oldest: null } }) }
+  reply = { body: summary({ now: { todo: 0, urgent: 0, due: 0, mine: 1, taken: 0, waiting: 2, oldest: null } }) }
   await show()
   expect(section('Needs you now').textContent).toContain('Nothing to review')
   expect(items('Needs you now')).toEqual(['1 you have taken', "2 waiting for a doctor's office"])
@@ -114,7 +114,7 @@ test('nothing to review still shows what is held and what waits', async () => {
 test('one of each reads right', async () => {
   reply = {
     body: summary({
-      now: { todo: 3, urgent: 1, due: 2, mine: 1, waiting: 1, oldest: '2026-12-25T17:59:40Z' },
+      now: { todo: 3, urgent: 1, due: 2, mine: 1, taken: 0, waiting: 1, oldest: '2026-12-25T17:59:40Z' },
       week: { referrals: 1, ready: 0, needs_review: 1, missing_docs: 1, decided: 1, median_seconds: null },
     }),
   }
@@ -184,8 +184,10 @@ test('a first load that fails says why and can be tried again', async () => {
   expect(screen.getByRole('alert').textContent).toBe('Try again soon.')
   expect(screen.queryByRole('region')).toBeNull()
   reply = { body: summary() }
+  screen.getByRole('button', { name: 'Try again' }).focus()
   fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
   await pass()
+  expect(screen.getByRole('heading', { level: 1 })).toBe(document.activeElement)
   expect(section('Needs you now')).toBeTruthy()
 })
 
@@ -215,4 +217,15 @@ test("another user never sees the previous user's numbers, nor an answer that co
   await pass()
   expect(document.body.textContent).not.toMatch(/41|Ana/)
   expect(calls.at(-1)?.token).toBe('Bearer token-Ben')
+})
+
+test.each([
+  [6, 2, '2 more held by colleagues'],
+  [6, 1, '1 more held by a colleague'],
+  [0, 2, '2 held by colleagues'],
+])('with %i free to take, what colleagues hold explains the length of the list', async (todo, taken, text) => {
+  reply = { body: summary({ now: { todo, urgent: 0, due: 0, mine: 0, taken, waiting: 0, oldest: null } }) }
+  await show()
+  expect(within(section('Needs you now')).getByRole('link', { name: text }).getAttribute('href')).toBe('/queue/?list=todo')
+  expect(section('Needs you now').textContent).not.toContain('Nothing to review')
 })

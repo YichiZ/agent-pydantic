@@ -13,6 +13,12 @@ const WAITING: Partial<Record<JobDetail['status'], string>> = {
   completed: 'This referral has no summary.',
 }
 
+const NO_RESULT: Partial<Record<JobDetail['status'], string>> = {
+  failed: "This run failed, so it has no outcome. The published result hasn't changed.",
+  cancelled: "This run was cancelled, so it has no outcome. The published result hasn't changed.",
+  completed: 'This run has no summary.',
+}
+
 type Props = {
   job: JobDetail | Run
   /** What the reader chose to see, or null for the first page. */
@@ -35,7 +41,8 @@ export function Referral({ job, shown, onShow, children, loadImage }: Props) {
 
   const from = job.sender?.fax ?? job.sender?.email
   const outcome = outcomeOf(job)
-  const running = 'steps' in job && !hasEnded(job)
+  const isRun = 'steps' in job
+  const running = isRun && !hasEnded(job)
 
   return (
     <article className="referral">
@@ -71,7 +78,7 @@ export function Referral({ job, shown, onShow, children, loadImage }: Props) {
         {job.markdown ? (
           <Summary markdown={job.markdown} citations={job.citations} active={typeof cite === 'number' ? cite : null} onCite={onCite} />
         ) : (
-          <p className="note">{running ? 'The outcome appears here when the run ends.' : WAITING[job.status]}</p>
+          <p className="note">{running ? 'The outcome appears here when the run ends.' : (isRun ? NO_RESULT : WAITING)[job.status]}</p>
         )}
       </section>
     </article>

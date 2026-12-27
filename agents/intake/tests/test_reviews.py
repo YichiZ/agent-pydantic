@@ -1,4 +1,4 @@
-"""The review queue's rules, against a local Postgres with the server's own login."""
+"""The work queue's rules, against a local Postgres with the server's own login."""
 
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, date, datetime, timedelta
@@ -41,6 +41,11 @@ def ask_office(conn, job, days: int = 3) -> dict:
 
 def come_due(conn) -> None:
     conn.execute('UPDATE intake_public.reviews SET follow_up_on = %s WHERE closed_at IS NULL', (in_days(0),))
+
+
+def seen(conn):
+    """The `taken_at` of the review on screen."""
+    return conn.execute('SELECT taken_at FROM intake_public.reviews WHERE closed_at IS NULL').fetchone()[0]
 
 
 def closed(conn) -> list:
@@ -100,17 +105,19 @@ def test_take_decide_reopen(conn, job):
     assert (task['state'], task['review']['decision'], task['review']['note']) == (
         'done', 'approved', 'The clinic confirmed.')
     idle(conn)  # a decision doesn't time out
-    for change, args in ((reviews.take, ()), (reviews.release, ()), (reviews.decide, ('rejected', 'No.', 'right'))):
+    shown = seen(conn)
+    for change, args in ((reviews.take, ()), (reviews.release, (shown,)),
+                         (reviews.decide, ('rejected', 'No.', 'right'))):
         with pytest.raises(reviews.Conflict, match='You have already decided'):
             change(*key, ANA, job['started_at'], *args)
         with pytest.raises(reviews.Conflict, match='Ana has already decided'):
             change(*key, BEN, job['started_at'], *args)
     with pytest.raises(reviews.Conflict, match='Ana'):
-        reviews.reopen(*key, BEN, job['started_at'])
-    task = reviews.reopen(*key, ANA, job['started_at'])
+        reviews.reopen(*key, BEN, job['started_at'], shown)
+    task = reviews.reopen(*key, ANA, job['started_at'], shown)
     assert (task['state'], task['review']) == ('todo', None)
-    with pytest.raises(reviews.Conflict, match='no decision'):
-        reviews.reopen(*key, ANA, job['started_at'])
+    with pytest.raises(reviews.Conflict, match='already back in To do'):
+        reviews.reopen(*key, ANA, job['started_at'], shown)
     reviews.take(*key, BEN, job['started_at'])
     _, _, [first] = reviews.open_task(*key, BEN)
     assert (first['by']['name'], first['decision'], first['closed_why']) == ('Ana', 'approved', 'reopened')
@@ -166,10 +173,10 @@ def test_anyone_can_take_a_waiting_or_due_one(conn, job, person, due):
 
 @pytest.mark.parametrize('leave', ['release', 'time out'])
 def test_a_waiting_one_that_is_taken_and_left_is_to_do(conn, job, leave):
-    seen = ask_office(conn, job)['review']['taken_at']
-    reviews.take(conn, job['id'], BEN, job['started_at'], seen)
+    asked = ask_office(conn, job)['review']['taken_at']
+    reviews.take(conn, job['id'], BEN, job['started_at'], asked)
     if leave == 'release':
-        reviews.release(conn, job['id'], BEN, job['started_at'])
+        reviews.release(conn, job['id'], BEN, job['started_at'], seen(conn))
     else:
         idle(conn)
     [task] = reviews.list_tasks(conn)
@@ -213,8 +220,8 @@ def test_a_waiting_or_due_one_is_reopened_by_who_asked_or_a_manager(conn, job, d
     if due:
         come_due(conn)
     with pytest.raises(reviews.Conflict, match='only they or a manager can reopen'):
-        reviews.reopen(conn, job['id'], BEN, job['started_at'])
-    task = reviews.reopen(conn, job['id'], person, job['started_at'], person == MIA)
+        reviews.reopen(conn, job['id'], BEN, job['started_at'], seen(conn))
+    task = reviews.reopen(conn, job['id'], person, job['started_at'], seen(conn), person == MIA)
     assert (task['state'], task['review'], closed(conn)) == ('todo', None, ['reopened'])
 
 
@@ -265,34 +272,67 @@ def test_what_was_wrong_is_said_only_if_the_agent_was(conn, job, agent, wrong, s
 
 def test_release(conn, job):
     reviews.take(conn, job['id'], ANA, job['started_at'])
+    shown = seen(conn)
     with pytest.raises(reviews.Conflict, match='Ana has taken'):
-        reviews.release(conn, job['id'], BEN, job['started_at'])
-    assert reviews.release(conn, job['id'], ANA, job['started_at'])['state'] == 'todo'
-    with pytest.raises(reviews.Conflict, match="don't hold"):
-        reviews.release(conn, job['id'], ANA, job['started_at'])
+        reviews.release(conn, job['id'], BEN, job['started_at'], shown)
+    assert reviews.release(conn, job['id'], ANA, job['started_at'], shown)['state'] == 'todo'
+    with pytest.raises(reviews.Conflict, match='already back in To do'):
+        reviews.release(conn, job['id'], ANA, job['started_at'], shown)
     assert closed(conn) == ['released']
 
 
 def test_a_manager_releases_what_someone_else_holds(conn, job):
-    key = (conn, job['id'], MIA, job['started_at'], True)
-    with pytest.raises(reviews.Conflict, match="don't hold"):
-        reviews.release(*key)
+    key = (conn, job['id'], MIA, job['started_at'])
     reviews.take(conn, job['id'], ANA, job['started_at'])
     with pytest.raises(reviews.Conflict, match='Ana has taken this'):
-        reviews.reopen(*key)
-    assert reviews.release(*key)['state'] == 'todo'
-    for change, args in ((reviews.release, ()), (reviews.decide, ('approved', 'Late.', 'right'))):
-        with pytest.raises(reviews.Conflict, match="don't hold"):
-            change(conn, job['id'], ANA, job['started_at'], *args)
+        reviews.reopen(*key, seen(conn), True)
+    assert reviews.release(*key, seen(conn), True)['state'] == 'todo'
+    with pytest.raises(reviews.Conflict, match="don't hold"):
+        reviews.decide(conn, job['id'], ANA, job['started_at'], 'approved', 'Late.', 'right')
     reviews.take(conn, job['id'], ANA, job['started_at'])
     idle(conn)  # the manager's list was a minute old
-    assert reviews.release(*key)['state'] == 'todo'
+    assert reviews.release(*key, seen(conn), True)['state'] == 'todo'
     reviews.take(conn, job['id'], ANA, job['started_at'])
     reviews.decide(conn, job['id'], ANA, job['started_at'], 'approved', 'Settled.', 'right')
     with pytest.raises(reviews.Conflict, match='Ana has already decided'):
-        reviews.release(*key)
+        reviews.release(*key, seen(conn), True)
     _, _, history = reviews.open_task(conn, job['id'], MIA)
     assert [(r['closed_why'], r['closed_by']) for r in history] == [('released', {'id': MIA, 'name': 'Mia'})] * 2
+
+
+@pytest.mark.parametrize('change', [reviews.release, reviews.reopen])
+@pytest.mark.parametrize('then', ['taken', 'timed out', 'decided', 'idle', 'nobody'])
+def test_a_manager_changes_only_what_she_saw(conn, job, change, then):
+    reviews.take(conn, job['id'], ANA, job['started_at'])
+    if change is reviews.reopen:
+        reviews.decide(conn, job['id'], ANA, job['started_at'], 'approved', 'Settled.', 'right')
+    old = seen(conn)
+    if then == 'timed out' and change is reviews.release:
+        idle(conn)  # and Ben takes it over
+    else:
+        change(conn, job['id'], ANA, job['started_at'], old)
+    if then != 'nobody':
+        reviews.take(conn, job['id'], BEN, job['started_at'])
+    if then == 'decided':
+        reviews.decide(conn, job['id'], BEN, job['started_at'], 'rejected', 'No.', 'right')
+    if then == 'idle':
+        idle(conn)
+    before = conn.execute('SELECT * FROM intake_public.reviews ORDER BY id').fetchall()
+    message = {'decided': 'Ben has already decided this', 'idle': 'already back in To do',
+               'nobody': 'already back in To do'}.get(then, 'Ben has taken this')
+    with pytest.raises(reviews.Conflict, match=message):
+        change(conn, job['id'], MIA, job['started_at'], old, True)
+    assert conn.execute('SELECT * FROM intake_public.reviews ORDER BY id').fetchall() == before
+
+
+def test_an_old_page_of_your_own_changes_nothing(conn, job):
+    reviews.take(conn, job['id'], ANA, job['started_at'])
+    old = seen(conn)
+    reviews.release(conn, job['id'], ANA, job['started_at'], old)
+    reviews.take(conn, job['id'], ANA, job['started_at'])
+    with pytest.raises(reviews.Conflict, match='You have taken this'):
+        reviews.release(conn, job['id'], ANA, job['started_at'], old)
+    assert closed(conn) == ['released', None]
 
 
 def test_nobody_is_named_when_a_hold_ends_by_itself(owner, conn, job):
@@ -338,6 +378,7 @@ def test_taking_what_you_hold_keeps_the_same_review(conn, job):
 
 def test_a_claim_times_out_when_someone_else_takes_it(conn, job):
     reviews.take(conn, job['id'], ANA, job['started_at'])
+    shown = seen(conn)
     idle(conn, 29)
     with pytest.raises(reviews.Conflict, match='Ana has taken'):
         reviews.take(conn, job['id'], BEN, job['started_at'])
@@ -346,7 +387,7 @@ def test_a_claim_times_out_when_someone_else_takes_it(conn, job):
     assert (task['state'], task['review']) == ('todo', None)
     assert reviews.take(conn, job['id'], BEN, job['started_at'])['review']['by']['name'] == 'Ben'
     assert closed(conn) == ['timed_out', None]
-    for change, args in ((reviews.decide, ('approved', 'Late.', 'right')), (reviews.release, ())):
+    for change, args in ((reviews.decide, ('approved', 'Late.', 'right')), (reviews.release, (shown,))):
         with pytest.raises(reviews.Conflict, match='Ben has taken'):
             change(conn, job['id'], ANA, job['started_at'], *args)
 
@@ -370,11 +411,12 @@ def test_opening_a_task_is_activity_only_by_its_holder(conn, job):
 def test_a_new_run_starts_again_and_keeps_the_history(owner, conn, job):
     reviews.take(conn, job['id'], ANA, job['started_at'])
     reviews.decide(conn, job['id'], ANA, job['started_at'], 'approved', 'Settled.', 'right')
+    shown = seen(conn)
     again = published(owner)
     assert (again['id'], again['started_at'] > job['started_at']) == (job['id'], True)
     [task] = reviews.list_tasks(conn)
     assert (task['state'], task['review'], task['run']) == ('todo', None, again['started_at'])
-    for change, args in ((reviews.take, ()), (reviews.release, ()), (reviews.reopen, ()),
+    for change, args in ((reviews.take, ()), (reviews.release, (shown,)), (reviews.reopen, (shown,)),
                          (reviews.decide, ('approved', 'Old.', 'right'))):
         with pytest.raises(reviews.Conflict, match='run again'):
             change(conn, job['id'], ANA, job['started_at'], *args)

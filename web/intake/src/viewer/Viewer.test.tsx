@@ -140,7 +140,9 @@ test('a page image that fails to load falls back to the text', async () => {
   fireEvent.error(await faxImage(1))
   expect(screen.getByText(/image of page 1 didn't load/)).toBeTruthy()
   expect(screen.getByText('DOB: 03/05/1982')).toBeTruthy()
+  screen.getByRole('button', { name: 'Try again' }).focus()
   fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+  expect(screen.getByRole('region', { name: 'Page 1 content' })).toBe(document.activeElement)
   expect(await faxImage(1)).toBeTruthy()
 })
 
@@ -202,4 +204,18 @@ test("shows the server's error for one referral, and a plain message when nothin
   await open('job-a')
   expect(await screen.findByText('No referral with this id')).toBeTruthy()
   expect(await screen.findByText(/Can't reach the referral server/)).toBeTruthy()
+})
+
+test('the row of the referral that a link opened is scrolled into view, in the list only', async () => {
+  history.replaceState(null, '', '/viewer/#job-b')
+  replies['/api/jobs'] = { body: [job(), job({ id: 'job-b', title: 'Bo Best, CT' })] }
+  replies['/api/jobs/job-b'] = { body: detail({ id: 'job-b' }) }
+  const place = (top: number, bottom: number) => ({ top, bottom, height: bottom - top }) as DOMRect
+  const rects = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+    return this.matches('.list') ? place(100, 500) : this.matches('[aria-current]') ? place(1000, 1080) : place(0, 0)
+  })
+  render(<Viewer />)
+  await screen.findByRole('link', { name: /Bo Best/ })
+  expect(document.querySelector('.list')!.scrollTop).toBe(740) // its middle on the list's middle
+  rects.mockRestore()
 })

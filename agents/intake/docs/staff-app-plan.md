@@ -6,7 +6,9 @@ server (`agents/intake/`) and the page (`web/intake/`). Tests first in both. Not
 ## Contract
 
 Every route below needs `Authorization: Bearer <Supabase access token>`. Refusals are as the queue's today: 401 (sign in, or the
-session ended), 403 (no access, or not a manager), 503 (sign-in can't be checked). Errors are `{"error": "..."}`.
+session ended), 403 (no access), 503 (sign-in can't be checked). Errors are `{"error": "..."}`. An employee who tries a manager's action
+gets the queue's usual 409 ("Kim has taken this."), not a 403. Every answer, errors included, is
+`Cache-Control: private, no-store`.
 
 A person is `{id, name}`. `me` is `{id, name, role}`, with `role` `"employee"` or `"manager"`.
 
@@ -15,16 +17,20 @@ A person is `{id, name}`. `me` is `{id, name, role}`, with `role` `"employee"` o
 | `GET /api/dashboard` | Below |
 | `GET /api/referrals` | `{me, referrals: [...]}`: the published ones, each as `server.listed` gives it |
 | `GET /api/referrals/{id}` | As `server.detailed`, with image addresses under `/api/referrals` |
-| `GET /api/referrals/{id}/pages/{n}.png` | The image, `Cache-Control: private, no-store` |
-| `/api/queue...` | As today. `me` gains `role`; each review gains `closed_by` (a person, or null) |
-| `/api/runs...`, `POST /api/chat` | As today, but staff only; images are `private, no-store` too |
+| `GET /api/referrals/{id}/pages/{n}.png` | The image |
+| `/api/queue...` | As today. `me` gains `role`; each review gains `closed_by` (a person, or null). The bodies of `release` and `reopen` gain a required `seen` |
+| `/api/runs...`, `POST /api/chat` | As today, but staff only. Only the person who started a chat can continue it: for others it has ended (404) |
 
 `/health` stays open and `/internal/work` keeps its secret. Nothing else answers without a member of staff.
+
+`seen` is the `taken_at` of the review on screen, exactly as it came. If the open review is another one, or there is none, the
+answer is a 409 that says what is there now, and nothing changes. That goes for managers too.
 
 ```
 GET /api/dashboard
 { "me":   {id, name, role},
-  "now":  {"todo": 6, "urgent": 2, "due": 1, "mine": 2, "waiting": 3, "oldest": "<ISO time>" | null},
+  "now":  {"todo": 6, "urgent": 2, "due": 1, "mine": 2, "taken": 1, "waiting": 3,
+           "oldest": "<ISO time>" | null},
   "week": {"referrals": 41, "ready": 29, "needs_review": 9, "missing_docs": 3, "decided": 12, "median_seconds": 11400 | null},
   "team": null | {
     "agent":  {"right": 9, "wrong": 2, "unsure": 1, "mistakes": [{"what": "insurance", "count": 2}]},
@@ -32,7 +38,8 @@ GET /api/dashboard
 ```
 
 - `now` counts tasks by the states of `reviews.list_tasks`, so it always agrees with the queue. `urgent` and `due` are parts of
-  `todo`. `mine` is what the caller holds. `oldest` is the earliest `completed_at` among `todo`.
+  `todo`. `mine` is what the caller holds, `taken` what others hold: `todo` + `taken` is what the queue's To do list
+  shows. `oldest` is the earliest `completed_at` among `todo`.
 - `week` is the last 7 × 24 hours: published referrals by `completed_at`, with completed runs only. `decided` counts the runs whose
   first decision fell in it, whichever decision that was; `median_seconds` is from the run's `completed_at` to it, and is null below 5.
   Only a decision about the job's current run counts, because `completed_at` belongs to that run.

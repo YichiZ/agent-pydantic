@@ -1,4 +1,4 @@
-"""The dashboard's numbers. What needs someone now comes from the review queue's own list, so the two always agree."""
+"""The dashboard's numbers. What needs someone now comes from the work queue's own list, so the two always agree."""
 
 from collections import Counter
 from datetime import timedelta
@@ -18,7 +18,8 @@ def _now(conn: psycopg.Connection, tasks: list[dict], held: Counter, me: dict) -
                           ([task['id'] for task in todo],)).fetchone()[0]
     return {'todo': len(todo), 'urgent': sum(task['maybe_urgent'] for task in todo),
             'due': sum(task['review'] is not None for task in todo),  # only a due question still has its review
-            'mine': held[me['id']], 'waiting': sum(task['state'] == 'waiting' for task in tasks), 'oldest': oldest}
+            'mine': held[me['id']], 'taken': held.total() - held[me['id']],
+            'waiting': sum(task['state'] == 'waiting' for task in tasks), 'oldest': oldest}
 
 
 def _week(conn: psycopg.Connection) -> dict:

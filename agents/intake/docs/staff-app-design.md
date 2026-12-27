@@ -18,6 +18,8 @@ today's work, and shows patients only to its own people.
 
 ## Pages
 
+The queue page is called **Work queue** (user, 2026-12-26), the usual word in clinics. Older documents say "review queue".
+
 | Address | Page | Employee | Manager |
 |---|---|---|---|
 | `/` | Landing page, public | Goes on to the dashboard | Same |

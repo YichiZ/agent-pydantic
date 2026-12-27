@@ -88,7 +88,7 @@ export async function getJson<T>(url: string, init: RequestInit, unreachable = N
   const body = await response.json().catch(() => null)
   if (response.ok && body !== null) return body as T
   throw new RequestError(
-    typeof body?.error === 'string' ? body.error : `The referral server didn't answer properly (${response.status}).`,
+    typeof body?.error === 'string' ? body.error : `The referral server didn't answer properly (${response.status}). Try again in a minute.`,
     response.status,
   )
 }
@@ -171,9 +171,14 @@ export const hasEnded = ({ status }: Pick<Job, 'status'>) => !['pending', 'in_pr
 // Google itself answers 429 while the only server is busy or starting.
 const isPassing = ({ status }: RequestError) => status === undefined || status === 429 || status >= 500
 
+const whyWaiting = ({ status }: RequestError) => {
+  if (status === undefined) return "Can't reach the server. Reconnecting."
+  return status === 429 ? 'The server is busy. Trying again.' : 'The server has a problem. Trying again.'
+}
+
 /** Follows a run until it ends, or until the page leaves it. `reloads` asks again after an error that stopped it. */
 export function useRun(id: string | null, reloads: number, load?: StaffApi['load']) {
-  const [state, setState] = useState<{ id: string | null; data?: Run; error?: string; reconnecting?: boolean }>({ id: null })
+  const [state, setState] = useState<{ id: string | null; data?: Run; error?: string; reconnecting?: string }>({ id: null })
 
   useEffect(() => {
     if (!id || !load) return
@@ -192,7 +197,7 @@ export function useRun(id: string | null, reloads: number, load?: StaffApi['load
         if (controller.signal.aborted) return
         if (!(error instanceof RequestError)) return next({ error: "The server's answer couldn't be read." })
         if (!isPassing(error)) return next({ error: error.message })
-        next({ reconnecting: true })
+        next({ reconnecting: whyWaiting(error) })
         // Slower each time, up to 15 s, so a page left open doesn't keep hitting a server that is down.
         timer = setTimeout(poll, POLL_MS * Math.min(failures + 1, 10), failures + 1)
       }

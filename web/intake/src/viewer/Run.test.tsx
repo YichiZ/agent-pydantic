@@ -78,7 +78,7 @@ test('running a sample again opens the run at its own address and shows its step
   await pass(10)
   expect(calls.find(({ method }) => method === 'POST')?.body).toEqual({ event_id: 'fax-a' })
   expect(location.hash).toBe('#run-r1')
-  expect(document.activeElement).toBe(screen.getByRole('main'))
+  expect(document.activeElement).toBe(screen.getByRole('region', { name: 'Referral' }))
   expect(screen.getByRole('heading', { name: 'Ann Able, MRI knee' })).toBeTruthy() // the published name, until it has its own
   expect(steps()).toEqual(['○Read the fax waiting', '○Check the referral waiting', '○Save the result waiting'])
   expect(screen.queryByText(/Refresh to check again/)).toBeNull()
@@ -132,19 +132,19 @@ test("a run's address opens it after a reload, and leaving it stops the polling"
 })
 
 test.each([
-  ['the network fails', undefined],
-  ['the server errors', { status: 502, body: null }],
-  ['Google has no free server', { status: 429, body: null }],
-])('polling carries on when %s', async (_name, broken) => {
+  ['the network fails', undefined, "Can't reach the server. Reconnecting."],
+  ['the server errors', { status: 502, body: null }, 'The server has a problem. Trying again.'],
+  ['Google has no free server', { status: 429, body: null }, 'The server is busy. Trying again.'],
+])('polling carries on when %s, and says why', async (_name, broken, text) => {
   replies[RUN] = { body: newRun() }
   await show('run-r1')
   replies[RUN] = broken
   await pass(1500)
-  expect(screen.getByText(/Reconnecting/)).toBeTruthy()
+  expect(screen.getByText((shown) => shown.startsWith(text))).toBeTruthy()
   expect(steps()).toHaveLength(3)
   replies[RUN] = { body: run() }
   await pass(1500)
-  expect(screen.queryByText(/Reconnecting/)).toBeNull()
+  expect(screen.queryByText((shown) => shown.startsWith(text))).toBeNull()
   expect(steps()[2]).toContain('done')
 })
 
@@ -238,4 +238,46 @@ test('an empty list does not tell staff to use a command', async () => {
   expect(screen.getByText('No referrals yet.')).toBeTruthy()
   expect(document.querySelector('code')).toBeNull()
   expect(screen.getByRole('heading', { name: 'Referrals' })).toBe(document.activeElement)
+})
+
+test('an answer that is not from the server says what to do', async () => {
+  replies[`GET ${API}/api/referrals`] = { status: 503, body: null }
+  await show()
+  expect(screen.getByText(/didn't answer properly \(503\)\. Try again in a minute/)).toBeTruthy()
+})
+
+test('a failed run tells what is true of a run, and can be run again', async () => {
+  replies[RUN] = { body: run({ status: 'failed', decision: null, markdown: null, citations: [], error: 'Out of time.' }) }
+  await show('run-r1')
+  const outcome = screen.getByRole('region', { name: 'Outcome' })
+  expect(outcome.textContent).toMatch(/This run failed.*published result hasn't changed/)
+  expect(outcome.textContent).not.toMatch(/could not be read|by hand/)
+  replies[START] = { status: 202, body: { id: 'r2' } }
+  replies[`GET ${API}/api/runs/r2`] = { body: newRun({ id: 'r2' }) }
+  fireEvent.click(runButton())
+  await pass(10)
+  expect(calls.find(({ method }) => method === 'POST')?.body).toEqual({ event_id: 'fax-a' })
+  expect(location.hash).toBe('#run-r2')
+  expect(screen.queryByRole('button', { name: 'Run it again' })).toBeNull()
+})
+
+test('opening a referral moves the focus to it, and going back moves it to its row, after a run too', async () => {
+  replies[RUN] = { body: run() }
+  await show('')
+  const row = () => screen.getByRole('link', { name: /Ann Able/ })
+  expect(screen.getByRole('heading', { level: 1, name: 'Referrals' })).toBe(document.activeElement)
+  row().focus()
+  await go('job-a')
+  expect(screen.getByRole('region', { name: 'Referral' })).toBe(document.activeElement)
+  await go('run-r1')
+  await go('')
+  expect(row()).toBe(document.activeElement)
+})
+
+test('one main part on every view', async () => {
+  await show('')
+  expect(screen.getByRole('main').contains(screen.getByRole('link', { name: /Ann Able/ }))).toBe(true)
+  await go('job-a')
+  expect(screen.getByRole('main').contains(screen.getByRole('region', { name: 'Referral' }))).toBe(true)
+  expect(screen.getByRole('heading', { level: 1, name: 'Referral' })).toBeTruthy() // the list and its heading are hidden then
 })

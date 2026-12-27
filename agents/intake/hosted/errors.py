@@ -7,6 +7,7 @@ import logging
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from starlette.datastructures import MutableHeaders
 from starlette.exceptions import HTTPException
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
@@ -78,6 +79,21 @@ class PlainErrors:
                 raise  # such as FastAPI's own signal that it has refused a large body
             log_error('A request failed', e)
             await error(500, 'Something went wrong. Try again.')(scope, receive, send)
+
+
+class NoStore:
+    """Tells the browser to keep no copy of any answer, so none is left after signing out."""
+
+    def __init__(self, app: ASGIApp):
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        async def marked(message: Message) -> None:
+            if message['type'] == 'http.response.start':
+                MutableHeaders(scope=message)['Cache-Control'] = 'private, no-store'
+            await send(message)
+
+        await self.app(scope, receive, marked)
 
 
 def add_error_handlers(app: FastAPI) -> None:

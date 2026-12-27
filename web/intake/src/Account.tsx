@@ -6,9 +6,9 @@ import { isUnreachable } from './staffApi.ts'
 
 const MIN_PASSWORD = 12
 const LINK_BROKEN = 'This link has expired or was already used.'
-// Kept the same for every outcome that depends on whether the account exists.
+// The same for every answer, because even "too many tries" is only said about an address that has an account.
 const RESET_ANSWER =
-  'If that address has an account, an email with a link is on its way. It can take a few minutes. Use the newest email, because older links stop working.'
+  'If that address has an account, an email with a link is on its way. If nothing comes in a few minutes, try again. Use the newest email, because older links stop working.'
 
 type AuthFailure = { message?: string; status?: number; code?: string }
 
@@ -137,11 +137,7 @@ function SignIn({ sb, email, field, why, onForgot }: FormProps & { why: string; 
   )
 }
 
-/** Whether a failed request says nothing about the account, so that it can be shown. */
-const tellsNothing = (error: AuthFailure) =>
-  isUnreachable(error) ||
-  error.status === 429 ||
-  ['captcha_failed', 'validation_failed', 'email_address_invalid'].includes(error.code ?? '')
+const isUnanswered = (error: AuthFailure) => isUnreachable(error) && !error.status
 
 type ForgotProps = FormProps & { linkFailed: boolean; onBack: () => void }
 
@@ -156,7 +152,7 @@ function ForgotPassword({ sb, email, field, linkFailed, onBack }: ForgotProps) {
       // Always the same page, because Supabase only sends people to addresses on its list.
       const redirectTo = `${location.origin}/dashboard/`
       const { error: refused } = await sb.auth.resetPasswordForEmail(email, { redirectTo })
-      return { error: refused && tellsNothing(refused) ? refused : null }
+      return { error: refused && isUnanswered(refused) ? refused : null }
     })
     setSent(!failure)
   }
@@ -238,13 +234,15 @@ export function NewPassword({ sb, email, onDone, onSignOut }: NewPasswordProps) 
 }
 
 /** The link is being checked, or couldn't be. */
-export function LinkCheck({ unreachable, onRetry }: { unreachable: boolean; onRetry: () => void }) {
+type CheckingProps = { what: 'link' | 'sign-in'; problem: string | false; onRetry: () => void }
+
+export function Checking({ what, problem, onRetry }: CheckingProps) {
   return (
     <Card title={SITE_NAME}>
-      <p role="status">{!unreachable && 'Checking your link'}</p>
-      {unreachable && (
+      <p role="status">{!problem && `Checking your ${what}`}</p>
+      {problem && (
         <>
-          <Alert>{NO_API}</Alert>
+          <Alert>{problem}</Alert>
           <button type="button" className="primary" onClick={onRetry}>
             Try again
           </button>

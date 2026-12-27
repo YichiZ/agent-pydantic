@@ -89,7 +89,14 @@ export function PageText({ text, quote, note, onRetry }: TextProps) {
       <p className="note">
         {note}{' '}
         {onRetry && (
-          <button type="button" className="plain" onClick={onRetry}>
+          <button
+            type="button"
+            className="plain"
+            onClick={(event) => {
+              event.currentTarget.closest<HTMLElement>('.scroller')?.focus() // the button goes away
+              onRetry()
+            }}
+          >
             Try again
           </button>
         )}

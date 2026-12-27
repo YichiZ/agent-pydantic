@@ -46,11 +46,14 @@ export type Action =
       follow_up_on: string | null
     }
 
-/** A manager can release or reopen what is somebody else's, so a refusal can be about the role. */
 export const act = (api: StaffApi, { id, run, review }: Task, { verb, ...body }: Action) =>
   api.post<{ task: Task }>(
     `/api/queue/${id}/${verb}`,
-    // A Take says which question to the office is on screen, so that an old list can't end a newer one.
-    { run, ...body, ...(verb === 'take' && { asked: review?.taken_at ?? null }) },
-    { byRole: true },
+    // They say which review is on screen, so that an old page can't end a newer one.
+    {
+      run,
+      ...body,
+      ...(verb === 'take' && { asked: review?.taken_at ?? null }),
+      ...((verb === 'release' || verb === 'reopen') && { seen: review?.taken_at }),
+    },
   )

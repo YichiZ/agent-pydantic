@@ -24,7 +24,8 @@ type Props = {
   said: string
   tab: Tab
   onTab: (tab: Tab) => void
-  unsaved: (task: Task) => boolean
+  /** What was entered but not saved, as a tag. */
+  unsaved: (task: Task) => string | null
   sending: boolean
   onTake: (task: Task) => Promise<Outcome>
   onRefresh: () => void
@@ -57,15 +58,16 @@ export function QueueList(props: Props) {
   const tasks = tasksIn(tab)
   if (tab === 'waiting') tasks.sort((a, b) => followUpOf(a).localeCompare(followUpOf(b))) // tasksIn made this array
   return (
-    <nav className="list" aria-label="Review queue" ref={nav}>
+    <nav className="list" aria-label="Work queue" ref={nav}>
       <header>
         <h1 ref={heading} tabIndex={-1}>
-          Review queue
+          Work queue
         </h1>
         <button type="button" className="plain" onClick={onRefresh} aria-busy={loading}>
           Refresh
         </button>
       </header>
+      <p className="note">Referrals that need a decision from you.</p>
       {error && (
         <p className="alert" role="alert">
           {error}
@@ -124,14 +126,14 @@ export function QueueList(props: Props) {
   )
 }
 
-function Row({ task, me, unsaved }: { task: Task; me: Person; unsaved: boolean }) {
+function Row({ task, me, unsaved }: { task: Task; me: Person; unsaved: string | null }) {
   const { review } = task
   return (
     <a href={`#${task.id}`}>
       <span className="what">
         <span className="name">{nameOf(task)}</span> {task.maybe_urgent && <span className="tag urgent">Maybe urgent</span>}{' '}
         {isDue(task) && <span className="tag needs_review">Follow-up due</span>}{' '}
-        {unsaved && <span className="tag needs_review">Unsaved note</span>}
+        {unsaved && <span className="tag needs_review">{unsaved}</span>}
       </span>{' '}
       <span className="reason">{task.action && capitalized(task.action)}</span>{' '}
       <span className="meta">

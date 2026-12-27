@@ -46,9 +46,9 @@ def run_json(job: dict) -> dict:
 
 
 async def png(find: Callable[[UUID], dict], job_id: UUID, number: int, drawing: CapacityLimiter) -> Response:
-    """A page of the job that `find` returns. The browser keeps no copy, so none is left after signing out."""
+    """A page of the job that `find` returns."""
     image = await to_thread.run_sync(lambda: draw_page(find(job_id), number), limiter=drawing)
-    return Response(image, media_type='image/png', headers={'Cache-Control': 'private, no-store'})
+    return Response(image, media_type='image/png')
 
 
 class Sources:

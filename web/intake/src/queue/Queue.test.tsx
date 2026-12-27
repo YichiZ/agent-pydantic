@@ -95,7 +95,8 @@ test('shows the lists with counts, urgent marks and who holds what', async () =>
     task({ id: 'd', title: null, event_id: 'fax-d', state: 'done', review: review({ by: BEN, decision: 'approved', note: 'ok', decided_at: '2026-12-25T17:00:00Z' }) }),
   )
   await show()
-  expect(document.title).toBe(`Review queue - ${SITE_NAME}`)
+  expect(screen.getByRole('heading', { level: 1, name: 'Work queue' }).closest('nav')!.textContent).toContain('Referrals that need a decision from you.')
+  expect(document.title).toBe(`Work queue - ${SITE_NAME}`)
   expect(calls[0].token).toBe('Bearer token-Ana')
   const [todo, held] = rows()
   expect(todo).toMatch(/Chest CT.*Maybe urgent.*Order is marked STAT.*Take/)
@@ -125,7 +126,7 @@ test('Take in the list opens the referral and moves the focus to it, and a doubl
   await pass()
   await pass()
   expect(location.hash).toBe('#job-a')
-  expect(document.activeElement).toBe(screen.getByRole('main'))
+  expect(document.activeElement).toBe(screen.getByRole('region', { name: 'Referral' }))
   expect(note()).toBeTruthy()
   expect(button('Mine 1').getAttribute('aria-pressed')).toBe('true')
 })
@@ -205,7 +206,7 @@ test('reopen and release send the run on screen and move the focus', async () =>
   replies['POST /api/queue/job-a/reopen'] = { body: { task: task() } }
   serve(task())
   await click('Reopen')
-  expect(posts()[0].body).toEqual({ run: RUN })
+  expect(posts()[0].body).toEqual({ run: RUN, seen: review().taken_at })
   expect(panel()).toBe(document.activeElement)
   expect(button('Take')).toBeTruthy()
 })
@@ -321,10 +322,11 @@ test('the open referral follows what others do', async () => {
   expect(panel().textContent).toMatch(/Ben has held this/)
 })
 
-test('losing a claim is announced, without asking for the details again', async () => {
+test('losing a claim to the clock is announced, without asking for the details again', async () => {
   serve(mine())
   await show('job-a')
   note().focus()
+  await pass(30 * 60_000)
   serve(task())
   await pass(30_000)
   expect(within(panel()).getByRole('status').textContent).toMatch(/no longer hold/)
@@ -409,7 +411,7 @@ test('a referral that is not in the queue says so', async () => {
   await show('nope')
   expect(screen.getByRole('alert').textContent).toBe('This referral is not in the queue.')
   await go('')
-  expect(screen.getByRole('heading', { name: 'Review queue' })).toBe(document.activeElement)
+  expect(screen.getByRole('heading', { name: 'Work queue' })).toBe(document.activeElement)
 })
 
 test("a new run's task never lands on the old summary, so nobody decides on what they haven't seen", async () => {
@@ -693,11 +695,22 @@ test('everything half-entered survives a conflict, hidden until the referral is 
   expectFilled()
 })
 
-test('only a note counts as unsaved', async () => {
+test('answers without a note ask before leaving too, as long as the referral is held', async () => {
   serve(mine())
   await show('job-a')
+  const leaving = () => !window.dispatchEvent(new Event('beforeunload', { cancelable: true }))
+  expect(leaving()).toBe(false)
   fireEvent.click(radio('Yes'))
-  expect(window.dispatchEvent(new Event('beforeunload', { cancelable: true }))).toBe(true)
+  expect(leaving()).toBe(true)
+  const ask = vi.spyOn(window, 'confirm').mockReturnValue(false)
+  await click('Sign out')
+  expect(ask).toHaveBeenCalledOnce()
+  expect(radio('Yes').checked).toBe(true)
+  serve(task()) // the answers are hidden then, so nobody could discard them
+  await click('Refresh referral')
+  expect(leaving()).toBe(false)
+  serve(mine())
+  await click('Refresh referral')
   await go('')
   await click('Mine 1')
   expect(rows()[0]).not.toContain('Unsaved note')
@@ -774,7 +787,7 @@ test.each([
   replies[`POST /api/queue/job-a/${verb.toLowerCase()}`] = { body: { task: task() } }
   serve(task())
   await click(name)
-  expect(posts().map(({ body }) => body)).toEqual([{ run: RUN }])
+  expect(posts().map(({ body }) => body)).toEqual([{ run: RUN, seen: theirs.review?.taken_at }])
   expect(panel()).toBe(document.activeElement)
   expect(button('Take')).toBeTruthy()
 })
@@ -794,9 +807,9 @@ test('someone who is no longer a manager is told so, and the page stays open wit
   await show('job-a')
   me = ANA
   serve(held)
-  replies['POST /api/queue/job-a/release'] = { status: 403, body: { error: 'Only a manager can do this.' } }
+  replies['POST /api/queue/job-a/release'] = { status: 409, body: { error: 'Ben has taken this.' } }
   await click("Release Ben's task")
-  expect(screen.getByRole('alert').textContent).toBe('Only a manager can do this.')
+  expect(screen.getByRole('alert').textContent).toBe('Ben has taken this.')
   expect(screen.queryByRole('button', { name: "Release Ben's task" })).toBeNull()
   expect(panel().textContent).toMatch(/Ben has held this/)
 })
@@ -829,4 +842,118 @@ test.each([
   serve(mine())
   await show()
   expect(button(name).getAttribute('aria-pressed')).toBe('true')
+})
+
+test('a newer review than the one on screen is not touched, and the message comes with what is true now', async () => {
+  me = { ...ANA, role: 'manager' }
+  serve(task({ state: 'taken', review: review({ by: BEN }) }))
+  await show('job-a')
+  const newer = task({ state: 'done', review: decidedByBen() })
+  serve(newer)
+  replies['POST /api/queue/job-a/release'] = { status: 409, body: { error: 'Ben has already decided this.' } }
+  await click("Release Ben's task")
+  expect(screen.getByRole('alert').textContent).toBe('Ben has already decided this.')
+  expect(button("Reopen Ben's decision")).toBeTruthy()
+  await pass(30_000) // a quiet refresh that changes nothing leaves it there to read
+  expect(screen.getByRole('alert')).toBeTruthy()
+  serve(task())
+  await pass(30_000)
+  await pass()
+  expect(screen.queryByRole('alert')).toBeNull()
+  expect(button('Take')).toBeTruthy()
+})
+
+test('refreshing the referral clears an old error', async () => {
+  serve(mine())
+  await show('job-a')
+  await click('Approve')
+  expect(screen.getByRole('alert').textContent).toMatch(/Write a note first/)
+  await click('Refresh referral')
+  expect(screen.queryByRole('alert')).toBeNull()
+})
+
+test('a task that a manager released while its holder was typing says who did it, and keeps the note', async () => {
+  serve(mine())
+  await show('job-a')
+  await pass(6 * 60_000)
+  write('called the office')
+  await pass()
+  serve(task())
+  const released = review({ closed_at: '2026-12-25T18:06:00Z', closed_why: 'released', closed_by: { id: 'user-cy', name: 'Cy' } })
+  replies['/api/queue/job-a'] = { body: taskDetail({}, [released]) }
+  await pass(30_000)
+  await pass()
+  expect(within(panel()).getByRole('status').textContent).toMatch(/no longer hold/)
+  expect(screen.getByRole('list', { name: 'History' }).textContent).toContain('Released by Cy')
+  expect(note().value).toBe('called the office')
+})
+
+test('the chosen list stays in the address, also behind an open referral', async () => {
+  history.replaceState(null, '', '/queue/?list=todo')
+  serve(mine())
+  await show()
+  const entries = history.length
+  await click('Mine 1')
+  expect(location.pathname + location.search).toBe('/queue/?list=mine')
+  expect(history.length).toBe(entries)
+  await go('job-a')
+  expect(location.search + location.hash).toBe('?list=mine#job-a')
+  cleanup() // a reload
+  await show('')
+  await go('')
+  expect(button('Mine 1').getAttribute('aria-pressed')).toBe('true')
+})
+
+test('a note that is too long stays whole and is refused with its length', async () => {
+  serve(mine())
+  await show('job-a')
+  const long = 'é'.repeat(1034)
+  expect(note().maxLength).toBe(-1)
+  write(`${long}  `)
+  fireEvent.click(radio('Yes'))
+  expect(panel().textContent).toContain('1034 of 1000 characters')
+  await click('Approve')
+  expect(posts()).toEqual([])
+  expect(screen.getByRole('alert').textContent).toMatch(/Shorten the note to 1000 characters/)
+  expect(note()).toBe(document.activeElement)
+  expect(note().value).toBe(`${long}  `)
+  write('😀'.repeat(1000)) // the server counts characters, not halves of them
+  await click('Approve')
+  expect(posts()).toHaveLength(1)
+})
+
+test('Back and Forward change the list and the open referral together', async () => {
+  history.replaceState(null, '', '/queue/?list=done')
+  serve(mine())
+  await show()
+  const pressed = () => screen.getByRole('button', { pressed: true }).textContent
+  const travel = async (steps: number) => {
+    history.go(steps)
+    await pass(50)
+  }
+  await go('job-a')
+  write('called the office')
+  await go('')
+  await click('Waiting 0')
+  await travel(-1)
+  expect(location.search + location.hash).toBe('?list=done#job-a')
+  expect(note().value).toBe('called the office')
+  expect(pressed()).toBe('Done 0')
+  await travel(1)
+  expect(location.search + location.hash).toBe('?list=waiting')
+  expect(screen.queryByRole('region', { name: 'Review' })).toBeNull()
+  expect(pressed()).toBe('Waiting 0')
+})
+
+test('the list also marks a referral whose answers are not saved', async () => {
+  serve(mine())
+  await show('job-a')
+  fireEvent.click(radio('Yes'))
+  await go('')
+  await click('Mine 1')
+  expect(rows()[0]).toContain('Unsaved answers')
+  await go('job-a')
+  write('called')
+  await go('')
+  expect(rows()[0]).toContain('Unsaved note')
 })

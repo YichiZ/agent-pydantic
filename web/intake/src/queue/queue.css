@@ -1,4 +1,4 @@
-/* The review queue, on top of the shared styles in index.css. */
+/* The work queue, on top of the shared styles in index.css. */
 .queue .plain,
 .queue .primary,
 .review input[type='date'],
@@ -15,7 +15,7 @@
 .queue[data-view='referral'] .list {
   display: none;
 }
-@media (min-width: 900px) {
+@media (width >= 56.25em) {
   .queue .jobs a {
     display: grid;
     grid-template-columns: minmax(0, 5fr) minmax(0, 4fr) 11rem;
@@ -24,6 +24,13 @@
   }
   .queue .jobs .held {
     grid-column: 3;
+  }
+  /* A row without a Take button lines up with those that have one. */
+  .queue .jobs li > button {
+    width: 4.25rem;
+  }
+  .queue .jobs:has(button) a:only-child {
+    margin-right: 4.5rem;
   }
   .queue .jobs li + li {
     border-top: 1px solid var(--rule);
@@ -146,7 +153,7 @@
 }
 
 /* On a phone the pages stay in view, so what gets the focus must not end up under them. */
-@media (max-width: 719px) {
+@media (width < 45em) {
   .review,
   .review textarea,
   .review button {
@@ -154,5 +161,11 @@
   }
   .review input {
     scroll-margin-top: calc(50dvh + 8rem); /* and so do the question and the error above an answer */
+  }
+}
+@media (width < 45em) and (height < 32em) {
+  .review,
+  .review :is(textarea, button, input) {
+    scroll-margin-top: 0.5rem;
   }
 }

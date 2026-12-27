@@ -1,5 +1,5 @@
 """The staff app's API: the dashboard, every referral, new runs of the committed samples, chat about them, and the
-review queue. Only for members of staff, except /health and /internal/work. Synthetic data only.
+work queue. Only for members of staff, except /health and /internal/work. Synthetic data only.
 
     python -m agents.intake.hosted.app
 
@@ -34,7 +34,7 @@ from agents.intake.chat import CHAT_RESERVE_USD, MAX_QUESTION, ChatDeps, ask
 from agents.intake.hosted import store
 from agents.intake.hosted.activities import Activities
 from agents.intake.hosted.dashboard import dashboard
-from agents.intake.hosted.errors import NO_REFERRAL, NO_RUN, PlainErrors, add_error_handlers, log_error
+from agents.intake.hosted.errors import NO_REFERRAL, NO_RUN, NoStore, PlainErrors, add_error_handlers, log_error
 from agents.intake.hosted.queue_routes import add_queue_routes
 from agents.intake.hosted.run import work
 from agents.intake.hosted.settings import Settings, SettingsError, cleaned, load
@@ -92,7 +92,7 @@ class Service:
         self.activities = Activities(jobs.connect, ehr, model)
         self.samples = {pdf.stem: (str(pdf), sha256(pdf)) for pdf in EVENTS.glob('*.pdf')}
         self.running: set[asyncio.Task] = set()
-        self.answering: set[UUID] = set()
+        self.answering: set[tuple[str, UUID]] = set()  # who asked, and in which chat
         self._temporal: Client | None = None
 
     async def work(self, job_id: UUID) -> None:
@@ -126,7 +126,7 @@ class Service:
     def begin_question(self, body: ChatRequest, visitor: str) -> tuple[list[ModelMessage], int]:
         """The chat so far, and the reservation for this question. Everything that can refuse it comes first."""
         with database() as conn:
-            saved = store.load_messages(conn, body.chat_id) if body.chat_id else []
+            saved = store.load_messages(conn, body.chat_id, visitor) if body.chat_id else []
             if saved is None:
                 raise HTTPException(404, 'This chat has ended. Start a new one.')
             if body.chat_id and store.count_turns(conn, body.chat_id) >= QUESTIONS_PER_CHAT:
@@ -264,15 +264,17 @@ def add_routes(app: FastAPI, service: Service, staff: Staff, drawing: CapacityLi
 
     @app.post('/api/chat', dependencies=[Depends(not_paused)])
     async def chat(body: ChatRequest, me: Me) -> dict:
+        visitor = str(me['id'])
         if body.chat_id is None:
-            return await service.answer(body, str(me['id']))
-        if body.chat_id in service.answering:  # both answers would continue the same history
+            return await service.answer(body, visitor)
+        question = visitor, body.chat_id
+        if question in service.answering:  # both answers would continue the same history
             raise HTTPException(409, 'Your last question in this chat is still being answered. Wait for it.')
-        service.answering.add(body.chat_id)
+        service.answering.add(question)
         try:
-            return await service.answer(body, str(me['id']))
+            return await service.answer(body, visitor)
         finally:
-            service.answering.discard(body.chat_id)
+            service.answering.discard(question)
 
     @app.post('/internal/work', dependencies=[Depends(from_tasks)])
     async def do_work(body: WorkRequest) -> dict:
@@ -309,6 +311,9 @@ def create_app(settings: Settings, ehr: Ehr, model: Model | str | None = None,
     # Last, so it is the outermost, and the page can read an error too.
     app.add_middleware(CORSMiddleware, allow_origins=[settings.allowed_origin], allow_methods=['GET', 'POST'],
                        allow_headers=['Authorization', 'Content-Type'])
+    # Not add_middleware: FastAPI refuses a large body outside of those, and that answer needs the header too.
+    build = app.build_middleware_stack
+    app.build_middleware_stack = lambda: NoStore(build())
     return app
 
 

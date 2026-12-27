@@ -87,11 +87,24 @@ def test_half_a_surrogate_pair_is_not_a_question(client):
 def test_refusals_cost_nothing(hosted, client):
     assert ask(client, chat_id=str(uuid4())).status_code == 404
     assert ask(client, run_id=str(uuid4())).status_code == 404
-    chat_id = store.create_chat(hosted.conn, 'ann')
+    chat_id = store.create_chat(hosted.conn, str(ANA))
     for _ in range(20):
         store.append_turn(hosted.conn, chat_id, [], {})
     assert ask(client, chat_id=str(chat_id)).status_code == 429
     assert hosted.rows('SELECT * FROM intake_public.usage') == []
+
+
+def test_a_chat_is_only_its_own_persons(hosted, client):
+    chat_id = ask(client).json()['chat_id']
+    spent = hosted.rows('SELECT count(*) FROM intake_public.usage')
+    ended = ask(client, chat_id=str(uuid4()))
+    client.headers.update(signed_in('mia'))  # not a manager's either
+    for answering in (set(), {(str(ANA), UUID(chat_id))}):  # nor does it say that Ana is waiting for an answer
+        client.app.state.service.answering = answering
+        other = ask(client, chat_id=chat_id)
+        assert (other.status_code, other.json()) == (404, ended.json())
+    assert store.count_turns(hosted.conn, UUID(chat_id)) == 1
+    assert hosted.rows('SELECT count(*) FROM intake_public.usage') == spent
 
 
 def test_a_question_waits_until_the_open_fax_is_read(hosted, client, public_database):
@@ -150,7 +163,7 @@ def test_a_second_question_is_refused_until_the_first_is_answered(hosted):
         await asyncio.to_thread(release.wait, 10)
         return scripted_model([GET], said(QUOTED)).function(messages, info)
 
-    chat_id = str(store.create_chat(hosted.conn, 'ann'))
+    chat_id = str(store.create_chat(hosted.conn, str(ANA)))
     with hosted.client(FunctionModel(slow)) as client, ThreadPoolExecutor() as pool:
         first = pool.submit(ask, client, chat_id=chat_id)
         assert asked.wait(10)

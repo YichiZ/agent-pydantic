@@ -17,12 +17,6 @@ export type Handlers = {
   onSession: (session: Session) => void
 }
 
-type PostOptions = {
-  signal?: AbortSignal
-  /** Needs a role as well. A 403 can then be about that, so it doesn't close the page. */
-  byRole?: boolean
-}
-
 export type StaffApi = ReturnType<typeof staffApi>
 
 /** The requests of one user. None is ever sent with another user's token. */
@@ -36,14 +30,14 @@ export function staffApi(sb: SupabaseClient, userId: string, { onEnded, onDenied
     throw new RequestError(ENDED)
   }
 
-  const send = async <T>(call: (init: RequestInit) => Promise<T>, init: RequestInit, byRole = false): Promise<T> => {
+  const send = async <T>(call: (init: RequestInit) => Promise<T>, init: RequestInit): Promise<T> => {
     const token = await tokenOf()
     try {
       return await call({ ...init, headers: { ...init.headers, Authorization: `Bearer ${token}` } })
     } catch (error) {
       if (error instanceof RequestError && !init.signal?.aborted) {
         if (error.status === 401) onEnded(token)
-        if (error.status === 403 && !byRole) onDenied(token, error.message)
+        if (error.status === 403) onDenied(token, error.message)
       }
       throw error
     }
@@ -60,11 +54,10 @@ export function staffApi(sb: SupabaseClient, userId: string, { onEnded, onDenied
   return {
     load: <T>(path: string, init: RequestInit) => send((signed) => callApi<T>(path, signed), init),
     loadImage: (path: string, signal: AbortSignal) => send((signed) => fetchImage(path, signed), { signal }),
-    post: <T>(path: string, body: object, { signal, byRole }: PostOptions = {}) =>
+    post: <T>(path: string, body: object, { signal }: { signal?: AbortSignal } = {}) =>
       send(
         (signed) => callApi<T>(path, signed),
         { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal },
-        byRole,
       ),
   }
 }

@@ -308,13 +308,14 @@ def test_yesterday_in_utc_does_not_count(public_database, zone):
 
 def test_chat_history(public_database):
     chat = store.create_chat(public_database, 'ann')
-    assert (store.load_messages(public_database, chat), store.count_turns(public_database, chat)) == ([], 0)
+    assert (store.load_messages(public_database, chat, 'ann'), store.count_turns(public_database, chat)) == ([], 0)
     assert store.append_turn(public_database, chat, [{'q': 1}, {'a': 1}], {'paragraphs': []}, 0.01) == 1
     assert store.append_turn(public_database, chat, [{'q': 2}], {'not_found': True}) == 2
-    assert store.load_messages(public_database, chat) == [{'q': 1}, {'a': 1}, {'q': 2}]
+    assert store.load_messages(public_database, chat, 'ann') == [{'q': 1}, {'a': 1}, {'q': 2}]
     assert store.count_turns(public_database, chat) == 2
-    assert store.load_messages(public_database, UNKNOWN) is None
-    assert store.load_messages(public_database, store.create_chat(public_database, 'ann')) == []
+    assert store.load_messages(public_database, UNKNOWN, 'ann') is None
+    assert store.load_messages(public_database, chat, 'bob') is None
+    assert store.load_messages(public_database, store.create_chat(public_database, 'ann'), 'ann') == []
 
 
 def test_two_answers_at_once_are_both_kept(public_database):

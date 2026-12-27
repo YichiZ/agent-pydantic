@@ -1,4 +1,4 @@
-"""The review queue: the published results a person must decide on, who holds each, and what they decided. Every change
+"""The work queue: the published results a person must decide on, who holds each, and what they decided. Every change
 is one transaction that first locks the job's row, so two people can't both act on what they saw. Nothing here writes
 to `jobs` or deletes a review."""
 
@@ -122,13 +122,24 @@ def _refusal(review: dict, user_id: UUID) -> Conflict:
     """Why the caller can't act on a review that is decided, or held by someone else."""
     if review['decided_at']:
         return Conflict(f'{_who(review, user_id)} already decided this.')
-    return Conflict(f'{review["name"]} has taken this.')
+    return Conflict(f'{_who(review, user_id)} taken this.')
 
 
-def _held(conn: psycopg.Connection, job_id: UUID, user_id: UUID, anyones: bool = False) -> int:
-    """The id of the review the caller holds, or anyone does. Idle is fine as long as nobody else took the task."""
+def _as_seen(conn: psycopg.Connection, job_id: UUID, user_id: UUID, seen: datetime) -> dict:
+    """The open review, if it is the one the caller saw. `seen` is its `taken_at`, so that an old page can't end a hold
+    or a decision that came later."""
     review = _open_review(conn, job_id)
-    if review and not review['decided_at'] and (anyones or review['user_id'] == user_id):
+    if review and review['taken_at'] == seen:
+        return review
+    if review is None or review['idle']:
+        raise Conflict('This is already back in To do.')
+    raise _refusal(review, user_id)
+
+
+def _held(conn: psycopg.Connection, job_id: UUID, user_id: UUID) -> int:
+    """The id of the review the caller holds. Idle is fine as long as nobody else took the task."""
+    review = _open_review(conn, job_id)
+    if review and not review['decided_at'] and review['user_id'] == user_id:
         return review['id']
     if review is None or review['idle']:
         raise Conflict("You don't hold this any more. Take it first.")
@@ -173,11 +184,15 @@ def take(conn: psycopg.Connection, job_id: UUID, user_id: UUID, run: datetime, a
         return list_tasks(conn, job_id)[0]
 
 
-def release(conn: psycopg.Connection, job_id: UUID, user_id: UUID, run: datetime, manager: bool = False) -> dict:
+def release(conn: psycopg.Connection, job_id: UUID, user_id: UUID, run: datetime, seen: datetime,
+            manager: bool = False) -> dict:
     """Back to To do. A manager can release what someone else holds; the history says who did."""
     with conn.transaction():
         _lock(conn, job_id, run)
-        _close(conn, _held(conn, job_id, user_id, anyones=manager), 'released', user_id)
+        review = _as_seen(conn, job_id, user_id, seen)
+        if review['decided_at'] or review['user_id'] != user_id and not manager:
+            raise _refusal(review, user_id)
+        _close(conn, review['id'], 'released', user_id)
         return list_tasks(conn, job_id)[0]
 
 
@@ -208,14 +223,14 @@ def decide(conn: psycopg.Connection, job_id: UUID, user_id: UUID, run: datetime,
         return list_tasks(conn, job_id)[0]
 
 
-def reopen(conn: psycopg.Connection, job_id: UUID, user_id: UUID, run: datetime, manager: bool = False) -> dict:
+def reopen(conn: psycopg.Connection, job_id: UUID, user_id: UUID, run: datetime, seen: datetime,
+           manager: bool = False) -> dict:
     """Back to To do, by the person who decided or a manager. The history keeps it, with who reopened it."""
     with conn.transaction():
         _lock(conn, job_id, run)
-        review = _open_review(conn, job_id)
-        if review is None or not review['decided_at']:
-            raise Conflict('There is no decision to reopen.' if review is None or review['idle'] else
-                           f'There is no decision to reopen: {review["name"]} has taken this.')
+        review = _as_seen(conn, job_id, user_id, seen)
+        if not review['decided_at']:
+            raise _refusal(review, user_id)
         if review['user_id'] != user_id and not manager:
             raise Conflict(f'{review["name"]} decided this, so only they or a manager can reopen it.')
         _close(conn, review['id'], 'reopened', user_id)

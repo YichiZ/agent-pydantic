@@ -1,4 +1,4 @@
-"""Who may use the staff routes, with a stand-in for Supabase, and what the review queue's answer."""
+"""Who may use the staff routes, with a stand-in for Supabase, and what the work queue's answer."""
 
 import json
 import logging
@@ -26,6 +26,7 @@ from agents.intake.tests.test_app import ENV, ORIGIN, PUBLISHED, SAMPLE, TestCli
 JOB = f'/api/queue/{PUBLISHED["id"]}'
 ANA_IS, MIA_IS = {'id': str(ANA), 'name': 'Ana'}, {'id': str(MIA), 'name': 'Mia'}
 RUN = {'run': PUBLISHED['started_at'].isoformat()}
+SEEN = RUN | {'seen': '2026-12-21T08:12:00Z'}  # of nothing that is there
 DECISION = RUN | {'decision': 'approved', 'note': 'The clinic confirmed.', 'agent': 'wrong',
                   'agent_wrong': ['not_needed']}
 BAD_DATE = 'Choose a follow-up date from tomorrow to 90 days ahead.'
@@ -38,8 +39,8 @@ READ = [('GET', '/api/dashboard', None), ('GET', '/api/referrals', None), ('GET'
         ('GET', f'/api/runs/{PUBLISHED["id"]}/pages/1.png', None), ('POST', '/api/runs', {'event_id': SAMPLE}),
         ('POST', '/api/chat', {'question': 'Why?'})]
 ROUTES = [('GET', '/api/queue', None), ('GET', JOB, None), ('GET', f'{JOB}/pages/1.png', None),
-          ('POST', f'{JOB}/take', RUN), ('POST', f'{JOB}/release', RUN), ('POST', f'{JOB}/decide', DECISION),
-          ('POST', f'{JOB}/reopen', RUN)]
+          ('POST', f'{JOB}/take', RUN), ('POST', f'{JOB}/release', SEEN), ('POST', f'{JOB}/decide', DECISION),
+          ('POST', f'{JOB}/reopen', SEEN)]
 
 
 def in_days(days: int) -> str:
@@ -188,31 +189,48 @@ def test_from_the_list_to_a_decision_and_back(client, ana):
     done = ana('POST', '/decide', DECISION | run | {'note': '  It is settled. '}).json()['task']
     assert (done['state'], done['review']['note']) == ('done', 'It is settled.')
     assert (done['review']['agent'], done['review']['agent_wrong']) == ('wrong', ['not_needed'])
-    assert ana('POST', '/reopen', run).json()['task']['state'] == 'todo'
+    assert ana('POST', '/reopen', run | {'seen': done['review']['taken_at']}).json()['task']['state'] == 'todo'
     opened = ana('GET').json()
     assert (opened['task']['run'], opened['job']['started_at']) == (task['run'], task['run'])
     assert [(r['closed_why'], r['closed_by']) for r in opened['history']] == [('reopened', ANA_IS)]
-    ana('POST', '/take', run)
-    assert ana('POST', '/release', run).json()['task']['state'] == 'todo'
+    held = ana('POST', '/take', run).json()['task']['review']
+    assert ana('POST', '/release', run | {'seen': held['taken_at']}).json()['task']['state'] == 'todo'
 
 
 def set_role(owner, person, role: str) -> None:
     owner.execute('UPDATE intake_public.staff SET role = %s WHERE user_id = %s', (role, person))
 
 
+def on_screen(answer) -> dict:
+    """The body that releases or reopens what this answer shows."""
+    return RUN | {'seen': answer.json()['task']['review']['taken_at']}
+
+
+@pytest.mark.parametrize('path', ['/release', '/reopen'])
+def test_an_old_screen_changes_nothing(ana, path):
+    old = on_screen(ana('POST', '/take', RUN))
+    ana('POST', '/release', old)
+    ana('POST', '/take', RUN, by='ben')
+    refused = ana('POST', path, old, by='mia')
+    assert (refused.status_code, refused.json()) == (409, {'error': 'Ben has taken this.'})
+    for body in (RUN, RUN | {'seen': None}, RUN | {'seen': '2026-12-21T08:12:00'}):
+        assert ana('POST', path, body, by='mia').status_code == 422
+    assert ana('GET').json()['task']['review']['by']['name'] == 'Ben'
+
+
 def test_a_manager_steps_in_and_the_history_says_who(client, ana):
     assert client.get('/api/queue', headers=signed_in('mia')).json()['me'] == MIA_IS | {'role': 'manager'}
-    ana('POST', '/take', RUN)
-    refused = ana('POST', '/release', RUN, by='ben')
+    seen = on_screen(ana('POST', '/take', RUN))
+    refused = ana('POST', '/release', seen, by='ben')
     assert (refused.status_code, refused.json()) == (409, {'error': 'Ana has taken this.'})
     assert ana('POST', '/decide', DECISION, by='mia').status_code == 409  # not without taking it
-    assert ana('POST', '/release', RUN, by='mia').json()['task']['state'] == 'todo'
+    assert ana('POST', '/release', seen, by='mia').json()['task']['state'] == 'todo'
     late = ana('POST', '/decide', DECISION)
     assert (late.status_code, late.json()) == (409, {'error': "You don't hold this any more. Take it first."})
     ana('POST', '/take', RUN)
-    ana('POST', '/decide', DECISION)
-    assert ana('POST', '/reopen', RUN, by='ben').status_code == 409
-    assert ana('POST', '/reopen', RUN, by='mia').json()['task']['state'] == 'todo'
+    seen = on_screen(ana('POST', '/decide', DECISION))
+    assert ana('POST', '/reopen', seen, by='ben').status_code == 409
+    assert ana('POST', '/reopen', seen, by='mia').json()['task']['state'] == 'todo'
     assert [(r['by'], r['closed_why'], r['closed_by']) for r in ana('GET').json()['history']] == [
         (ANA_IS, 'reopened', MIA_IS), (ANA_IS, 'released', MIA_IS)]
 
@@ -221,14 +239,14 @@ def test_a_new_role_works_at_once(client, ana, database):
     def team(name: str):
         return client.get('/api/dashboard', headers=signed_in(name)).json()['team']
 
-    ana('POST', '/take', RUN)
+    seen = on_screen(ana('POST', '/take', RUN))
     assert team('ben') is None
     set_role(database, BEN, 'manager')
     assert team('ben')['people'][0] == ANA_IS | {'taken': 1, 'decided': 0}
     set_role(database, MIA, 'employee')
     assert team('mia') is None
-    assert ana('POST', '/release', RUN, by='mia').status_code == 409
-    assert ana('POST', '/release', RUN, by='ben').status_code == 200
+    assert ana('POST', '/release', seen, by='mia').status_code == 409
+    assert ana('POST', '/release', seen, by='ben').status_code == 200
 
 
 # --- every referral ---
@@ -358,6 +376,7 @@ def test_nothing_private_is_answered_logged_or_traced(client, ana, supabase, cap
     caplog.set_level(logging.DEBUG)
     logfire.instrument_httpx(client.app.state.staff._client)  # as main() does for every client
     answers = [ana(method, path.removeprefix(JOB), body) for method, path, body in ROUTES[1:]]
+    ana('POST', '/reopen', on_screen(ana('GET')))
     ana('POST', '/take', RUN)
     answers += [ana('POST', '/decide', DECISION | change) for change in ({'agent': 'right'}, {'agent': 'secret'}, {})]
     assert [a.status_code for a in answers[-3:]] == [422, 422, 200]
