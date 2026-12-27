@@ -388,8 +388,9 @@ predict and explain, and keeps going until every part of the chapter is mastered
    - Earlier subskills are re-tested without warning (spaced review); a failed review lowers the level.
 5. **Final check:** a mixed set with at least one question per subskill, one question that combines them, and a
    **teach-back**: "Explain this chapter to a teammate who hasn't read it, in a few sentences." The tutor plays that
-   teammate and asks one or two naive follow-up questions. Pass → **Mastered**, with a short summary of the weakest
-   areas. Fail → back to the loop on the subskills the explanation got wrong or left out.
+   teammate and asks about each idea the explanation left out, on the spot. Pass → **Mastered**, with a short summary
+   of the weakest areas. A wrong answer, or missing the same idea again → back to the loop on that idea; what the
+   final check already showed still counts afterwards.
 6. **Coming back later:** if the learner returns to a chapter after a day or more, the first question re-tests a
    subskill at level 4 or higher.
 
@@ -978,7 +979,9 @@ invalid ones become `[]` and never fail the turn. When `mode = quiz_question`, s
 - **Server-side rules** (code, not prompt), applying §3.7.3: levels are computed from the recorded checks, never set
   by the model, and so are the open gaps and the next target. `learning` is allowed only after 10 diagnostic checks
   that reach every subskill, `final` only when every subskill is at the goal and no gap is open. `mastered` is allowed
-  only when, after entering `final`, every subskill has a correct check and a `teach_back` check is correct; it sets `mastered_at`.
+  only when, after entering `final`, every subskill has a correct check, a teach-back was given and no gap is open; it sets `mastered_at`.
+  In `final`, an unhelped correct follow-up closes a gap at once (no spacing: the subskill is already at the goal); a
+  `wrong` check, or a follow-up missed again, moves the session back to `learning`. The model can't make that move.
   This makes "levels are earned" hold even if the model drifts.
 - **Turn response** carries `learn: { phase, subskills, goal_level }` so the UI redraws the map after each turn.
 - **Message limit:** Learn shares the same 100 messages a month as Chats. **I don't know** and **Hint** are free,

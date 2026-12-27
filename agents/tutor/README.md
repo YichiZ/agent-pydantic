@@ -543,46 +543,6 @@ in the extracted text (at least 90% of its words) in the expected mode. No model
 | | extract, plain (`web`) | 4 | 4/4 (found 4, cheapest 4) | 0.23 s / 0.32 s (all 7) | $0 | |
 | | extract, JavaScript | 3 | 0/3: expected, no browser any more (§5.3) | | $0 | j1–j3 needs_login |
 
-### Socratic eval (Learn mode)
-
-`--kind socratic --user EMAIL [--chapters ID …] [--personas …] [--resume N] [--concurrency N]` runs simulated
-learners (Novice, Misconceptions, Expert, Bluffer; design doc §8.2) against the real Learn agent through the
-server's Learn turn (`socratic_evals.py`), on a local copy of the database. Cases (chapter key ideas and planted
-misconceptions, from `docs/socratic-prototype-findings.md` §8) are in the gitignored
-`agents/tutor/data/evals-socratic.json`; transcripts and checker reports go to `data/eval-runs/socratic-*.json`.
-Tutor, learner and checker run on Codex ($0); only the tutor's query embeddings cost money. Grading accuracy is the
-tutor's grade against the checker's, not the learner's; the Novice may only use terms the tutor has said (checked
-in code, regenerated up to twice); a session whose learner leaked more than 3 times is re-run once, then left out.
-**Scores are provisional** until the owner hand-labels 10 transcripts to calibrate the checker (§8.2 Process 5).
-
-Three eval-and-fix rounds on local Docker Postgres (2026-12-19). Sessions: 4 personas per chapter plus 1 resume case;
-the Novice sessions that leaked twice are left out. "Grading" is agreement with the checker (mean / worst session).
-
-| Round | Chapters | Sessions | Grading | Wrong graded correct | Time per turn | Cost | §8.2 targets met |
-|-------|----------|----------|---------|----------------------|---------------|------|------------------|
-| 1 | llm, aie5 | 9 | 0.98 / 0.95 | 0 | 4.4 s (46 session-min) | $0.00003 embeddings; Codex $0 | 8 of 18 |
-| 2 | llm, aie5 | 9 (1 left out) | 0.97 / 0.86 | 0 | 4.3 s (44 session-min) | $0.00002 embeddings; Codex $0 | 8 of 18 |
-| 3 | llm, aie5, rag, aie6 | 17 (3 left out) | 0.95 / 0.73 | 0 | 5.4 s (122 session-min) | $0.00008 embeddings; Codex $0 | 8 of 18 |
-| 4 (2026-12-26, 10 opening questions and gaps) | llm, aie5 | 8 (1 never started, 3 cut off by model timeouts or a dropped connection) | 0.95 / 0.82 | 0 | 14.8 s, see below (130 session-min) | Codex $0 | 9 of 20 |
-
-Round 3: met 0 invented subskills, answerable, 0 wrong graded correct, misconceptions found (4/4), no loops, no
-flattery, teach-back strictness, spaced review. Missed by a little: coverage (one session at 0.70), grounding (one at
-0.95), one question per turn (worst 0.85), answer leaks (worst 0.91), grading (one Bluffer session at 0.73), 2
-contradictions in one session, diagnostic gap (the Bluffer at 1.71). Missed by a lot: messages to mastery (Expert
-22-36 against 15, because levels 4-5 need two spaced checks per subskill; no Novice session both stayed in its ledger
-and finished within the 80-message cap), and false mastery (2 Bluffer sessions reached level 4 on one subskill; no
-Bluffer reached mastered).
-
-Round 4: every session that started asked exactly 10 opening questions, reached every subskill in them, and kept all
-its new questions on the app's target; no false mastery and no contradictions. Gaps opened / left at the end: Novice
-11/1 and 10/1, Misconceptions 4/0 and 2/0, Expert 0/0 and 1/0, Bluffer 6/2. Messages to mastery: Expert 29 (22 in
-round 3), Misconceptions 57 and 47 (58 and 34); the other sessions hit the cap or were cut off. Missed by a little:
-grounding (one session at 0.86), leaks (0.91), grading (the Bluffer at 0.82). An earlier run the same day is left out:
-other evals ran beside it and 7 of its 8 sessions timed out.
-Time per turn isn't comparable with rounds 1-3: Codex was slow that evening. Timed side by side, the old Learn's first
-turn took 63-98 s and the new one's 80 s or timed out at 100 s; on a quiet connection new turns took 4-6 s (17 s for the first). Input
-per turn is up from about 19k to 25k tokens on these chapters.
-
 ### Edge evals (`edge_evals/`)
 
 429 cases that push real PDFs, real links and student habits through the real `/index` and `/turn` endpoints. Each case
@@ -607,6 +567,55 @@ keep concurrency at 9 or below. Results and predictions go to `data/edge-runs/` 
 
 Times were measured with up to 36 conversations at once, so they are upper bounds. Embeddings use the paid OpenAI key;
 their cost wasn't recorded.
+
+### Socratic eval (Learn mode)
+
+`--kind socratic --user EMAIL [--chapters ID …] [--personas …] [--resume N] [--concurrency N]` runs simulated
+learners (Novice, Misconceptions, Expert, Bluffer; design doc §8.2) against the real Learn agent through the
+server's Learn turn (`socratic_evals.py`), on a local copy of the database. Cases (chapter key ideas and planted
+misconceptions, from `docs/socratic-prototype-findings.md` §8) are in the gitignored
+`agents/tutor/data/evals-socratic.json`; transcripts and checker reports go to `data/eval-runs/socratic-*.json`.
+Tutor, learner and checker run on Codex ($0); only the tutor's query embeddings cost money. Grading accuracy is the
+tutor's grade against the checker's, not the learner's; the Novice may only use terms the tutor has said (checked
+in code, regenerated up to twice); a session whose learner leaked more than 3 times is re-run once, then left out.
+**Scores are provisional** until the owner hand-labels 10 transcripts to calibrate the checker (§8.2 Process 5).
+
+Three eval-and-fix rounds on local Docker Postgres (2026-12-19). Sessions: 4 personas per chapter plus 1 resume case;
+the Novice sessions that leaked twice are left out. "Grading" is agreement with the checker (mean / worst session).
+
+| Round | Chapters | Sessions | Grading | Wrong graded correct | Time per turn | Cost | §8.2 targets met |
+|-------|----------|----------|---------|----------------------|---------------|------|------------------|
+| 1 | llm, aie5 | 9 | 0.98 / 0.95 | 0 | 4.4 s (46 session-min) | $0.00003 embeddings; Codex $0 | 8 of 18 |
+| 2 | llm, aie5 | 9 (1 left out) | 0.97 / 0.86 | 0 | 4.3 s (44 session-min) | $0.00002 embeddings; Codex $0 | 8 of 18 |
+| 3 | llm, aie5, rag, aie6 | 17 (3 left out) | 0.95 / 0.73 | 0 | 5.4 s (122 session-min) | $0.00008 embeddings; Codex $0 | 8 of 18 |
+| 4 (2026-12-26, 10 opening questions and gaps) | llm, aie5 | 8 (1 never started, 3 cut off by model timeouts or a dropped connection) | 0.95 / 0.82 | 0 | 14.8 s, see below (130 session-min) | Codex $0 | 9 of 20 |
+| 5 (2026-12-27, missed ideas settled in the final check) | llm, aie5 | 8 (1 novice left out of the scores) | 0.96 / 0.84 | 0 | 5.8 s (58 session-min for the 7 scored) | Codex $0 | 12 of 19 |
+
+Round 3: met 0 invented subskills, answerable, 0 wrong graded correct, misconceptions found (4/4), no loops, no
+flattery, teach-back strictness, spaced review. Missed by a little: coverage (one session at 0.70), grounding (one at
+0.95), one question per turn (worst 0.85), answer leaks (worst 0.91), grading (one Bluffer session at 0.73), 2
+contradictions in one session, diagnostic gap (the Bluffer at 1.71). Missed by a lot: messages to mastery (Expert
+22-36 against 15, because levels 4-5 need two spaced checks per subskill; no Novice session both stayed in its ledger
+and finished within the 80-message cap), and false mastery (2 Bluffer sessions reached level 4 on one subskill; no
+Bluffer reached mastered).
+
+Round 4: every session that started asked exactly 10 opening questions, reached every subskill in them, and kept all
+its new questions on the app's target; no false mastery and no contradictions. Gaps opened / left at the end: Novice
+11/1 and 10/1, Misconceptions 4/0 and 2/0, Expert 0/0 and 1/0, Bluffer 6/2. Messages to mastery: Expert 29 (22 in
+round 3), Misconceptions 57 and 47 (58 and 34); the other sessions hit the cap or were cut off. Missed by a little:
+grounding (one session at 0.86), leaks (0.91), grading (the Bluffer at 0.82). An earlier run the same day is left out:
+other evals ran beside it and 7 of its 8 sessions timed out.
+Time per turn isn't comparable with rounds 1-3: Codex was slow that evening. Timed side by side, the old Learn's first
+turn took 63-98 s and the new one's 80 s or timed out at 100 s; on a quiet connection new turns took 4-6 s (17 s for the first). Input
+per turn is up from about 19k to 25k tokens on these chapters.
+
+Round 5: 5 of 8 sessions reached mastered within 80 messages, against 1 of 8 in the run before the change (same day,
+same cases, worked examples already in). Experts took 41 and 50 messages (64 and never), Misconceptions 62 and 41 (never,
+never), and one Novice 80 on its second try (its first leaked too often, so the scores leave it out). Every session that
+entered the final check finished without going back, after 3-6 follow-ups on the explanation. No Bluffer reached the
+final check. Missed: coverage (both Bluffers at 0.70), leaks (worst 0.83), grading (one Bluffer at 0.84), diagnostic gap (1.11),
+planted beliefs (one session never tested them) and messages to mastery. The checker disagreed with one pass: that
+explanation and its 3 follow-ups never covered the chapter's security metrics. One run per case, so expect some noise.
 
 ## Where your data lives
 
