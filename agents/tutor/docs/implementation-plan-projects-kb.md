@@ -95,7 +95,7 @@ Order: deploy gate → sandbox build → backup → migrate → switch sandbox �
 secrets (`TUTOR_SECRET`, agent token) live in a private file outside the repo; if it's gone, mint new ones (README
 "Deploy").
 
-**Live e2e on https://main.d1bdtuu1pmh5v9.amplifyapp.com**, in Chrome, as `test@example.com`. Claude never types a
+**Live e2e on https://www.lifeopsapp.com**, in Chrome, as `test@example.com`. Claude never types a
 password: it signs Chrome in with a one-time link from the Supabase Admin API (`generate_link`, type `magiclink`).
 New-user and two-user checks use throwaway accounts made the same way (confirmed, no password) and deleted
 afterwards. At most **3 short messages** per run. Each step adds its checks and re-runs the earlier ones that send no
