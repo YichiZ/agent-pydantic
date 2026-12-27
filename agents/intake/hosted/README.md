@@ -3,7 +3,7 @@
 For members of staff who sign in: a dashboard, every referral, the work queue, new runs of the 42 committed sample
 referrals, and questions about them. Nobody else gets a referral, a fax page or an answer. **For synthetic data only.**
 There are no uploads. Real patient data would need signed agreements with every vendor below, an access log, and no page
-text in Logfire. The reasons for each choice are in [staff-app-design.md](../docs/staff-app-design.md) and
+text in Logfire, nor the names and birth dates in the addresses of its traced requests (`instrument_httpx`). The reasons for each choice are in [staff-app-design.md](../docs/staff-app-design.md) and
 [temporal-chat-design.md](../docs/temporal-chat-design.md).
 
 ```
@@ -83,7 +83,8 @@ else has taken or decided the task since, they get a 409 and nothing changes.
 
 ## The work queue
 
-The routes start with `/api/queue`; [the plan](../docs/review-queue-plan.md) lists them. `INTAKE_PAUSED` doesn't stop the
+The routes start with `/api/queue`; [its plan](../docs/review-queue-plan.md) lists them, and
+[the staff app's plan](../docs/staff-app-plan.md) what changed since. `INTAKE_PAUSED` doesn't stop the
 queue.
 
 | Table | What | The server's login may |

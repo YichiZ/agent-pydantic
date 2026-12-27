@@ -35,10 +35,13 @@ def port(monkeypatch):
         thread.join()
 
 
-def post(port: int, path: str, *pieces: bytes) -> tuple[bytes, float]:
+SIGNED = {'Authorization': 'Bearer a.b.c', **work_header()}
+
+
+def post(port: int, path: str, *pieces: bytes, headers: dict = SIGNED) -> tuple[bytes, float]:
     """Everything the server sends until it closes the connection, and after how long. `pieces` are sent 0.2 s apart."""
     head = [f'POST {path} HTTP/1.1', 'Host: x', 'Content-Type: application/json', f'Content-Length: {len(BODY)}',
-            *(f'{name}: {value}' for name, value in work_header().items())]
+            *(f'{name}: {value}' for name, value in headers.items())]
     with socket.create_connection(('127.0.0.1', port), timeout=10) as conn:
         start = time.monotonic()
         conn.sendall('\r\n'.join([*head, '', '']).encode())
@@ -59,6 +62,13 @@ def test_an_unfinished_body_is_dropped(port, path, pieces):
     answer, seconds = post(port, path, *pieces)
     assert answer.startswith(b'HTTP/1.1 408') and b'did not arrive' in answer
     assert seconds < 1.5
+
+
+@pytest.mark.parametrize(('path', 'status'), [('/api/chat', b'401'), ('/api/nothing', b'401'), ('/internal/work', b'403')])
+def test_a_stranger_is_refused_before_the_body(port, path, status):
+    answer, seconds = post(port, path, headers={})
+    assert answer.startswith(b'HTTP/1.1 ' + status)
+    assert seconds < 0.4
 
 
 def test_a_long_answer_is_not_cut(port):

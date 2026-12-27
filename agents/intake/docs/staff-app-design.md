@@ -123,5 +123,5 @@ Hiding pages isn't enough, because the data behind them is open today:
 
 - The published samples were all loaded together, so ages and "last 7 days" mean little until referrals arrive over time.
 - Before going live, Supabase needs `https://priorclear.lifeopsapp.com/dashboard/` in its list. Real patient data still needs
-  everything listed in
-  the queue's design.
+  everything listed in the queue's design, an automatic sign-out after some idle minutes (a tab closed on a shared computer
+  stays signed in), and no names or birth dates in the traces of patient searches.

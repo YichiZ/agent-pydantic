@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type KeyboardEvent, type RefObject } from 
 import { RequestError, useWaking, type Answer, type Citation } from '../api.ts'
 import { WAKING } from '../labels.ts'
 import { useLeaveWarning } from '../leave.ts'
+import { useStaff } from '../session.ts'
 
 const MAX_QUESTION = 500
 
@@ -35,9 +36,16 @@ function paragraphsOf(answer: Answer, runId: string | null): Turn['paragraphs'] 
   }))
 }
 
+/** A question that was refused because the session had ended, until its writer signs in again. */
+let kept: { userId: string; text: string } | null = null
+
 export function Chat({ open, active, box, onAsk, onCite }: Props) {
   const [turns, setTurns] = useState<Turn[]>([])
-  const [question, setQuestion] = useState('')
+  const { userId } = useStaff()
+  const [question, setQuestion] = useState(() => (kept?.userId === userId ? kept.text : ''))
+  useEffect(() => {
+    kept = null
+  }, [])
   const [asking, setAsking] = useState<string | null>(null)
   const chatId = useRef<string>(undefined)
   const request = useRef<AbortController>(null)
@@ -74,6 +82,7 @@ export function Chat({ open, active, box, onAsk, onCite }: Props) {
     } catch (error) {
       const message = error instanceof RequestError ? error.message : "The server's answer couldn't be read."
       turn = { question: text, error: message }
+      if (!controller.signal.aborted && error instanceof RequestError && error.status === 401) kept = { userId, text }
     }
     if (controller.signal.aborted) return // the chat was cleared
     if (turn.error) setQuestion((typed) => typed || text)

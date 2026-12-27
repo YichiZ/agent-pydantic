@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { Session, SupabaseClient } from '@supabase/supabase-js'
-import { Alert, Card, Checking, LinkBroken, NewPassword, SignedOut } from './Account.tsx'
+import { Alert, Card, Checking, LinkBroken, LinkQuestion, NewPassword, SignedOut } from './Account.tsx'
 import { NO_API } from './api.ts'
 import { takeLink, type Link } from './link.ts'
 import { SITE_NAME } from './name.ts'
 import { SessionContext } from './session.ts'
 import { SESSION_KEY } from './site.ts'
-import { isUnreachable, staffApi, type Handlers } from './staffApi.ts'
+import { ENDED, isUnreachable, staffApi, type Handlers } from './staffApi.ts'
 
 // The user whose reset link was opened in this tab. The link is gone after the first load, so a reload needs this.
 const RECOVERY_KEY = 'intake-queue.recovering'
@@ -39,6 +39,9 @@ function forgetSession() {
 const LONGEST_CHECK_MS = 10_000
 const UNCHECKED = "Your sign-in is saved, but it can't be checked right now. Check your connection, then try again."
 
+/** A link, whose account it opens once Supabase has said so, and whether the reader agreed to that. */
+type OpenedLink = Link & { email?: string; accepted?: boolean }
+
 type Props = { sb: SupabaseClient; link: Link | null; children: ReactNode; onReconnect: () => void }
 export type SignedInProps = Pick<Props, 'link' | 'children'> & { sb: SupabaseClient | null; reconnect?: () => SupabaseClient | null }
 
@@ -57,13 +60,13 @@ export function SignedIn({ sb: first, reconnect, ...rest }: SignedInProps) {
 function Gate({ sb, link: firstLink, children, onReconnect }: Props) {
   const [session, setSession] = useState<Session | null | undefined>(undefined) // undefined until Supabase has answered
   const [unchecked, setUnchecked] = useState(false) // a session is saved, but Supabase can't be asked about it
-  const [link, setLink] = useState(firstLink)
+  const [link, setLink] = useState<OpenedLink | null>(firstLink)
   const [unreachable, setUnreachable] = useState(false)
   const [recovering, setRecovering] = useState(savedRecovering)
   const [denied, setDenied] = useState<{ userId: string; message: string } | null>(null)
   const [why, setWhy] = useState('')
   const [welcome, setWelcome] = useState('')
-  const current = useRef<Session | null>(null)
+  const current = useRef<Session | null>(undefined) // undefined until Supabase has answered
   const lastUser = useRef<string>(undefined)
 
   const markRecovering = useCallback((userId: string | null) => {
@@ -87,7 +90,10 @@ function Gate({ sb, link: firstLink, children, onReconnect }: Props) {
 
   useEffect(() => {
     const { data } = sb.auth.onAuthStateChange((event, next) => {
-      if (event === 'SIGNED_OUT') markRecovering(null)
+      if (event === 'SIGNED_OUT') {
+        markRecovering(null)
+        if (current.current !== null) setWhy(ENDED) // not by a sign-out here, which comes first
+      }
       if (event !== 'INITIAL_SESSION' || next) return adopt(next)
       // No session, or one that couldn't be refreshed: only getSession tells which.
       void sb.auth.getSession().then(({ data: { session: saved }, error }) => {
@@ -131,19 +137,29 @@ function Gate({ sb, link: firstLink, children, onReconnect }: Props) {
 
   useEffect(() => {
     if (link?.kind !== 'tokens' || unreachable) return
+    if (link.email && !link.accepted) return // the reader is being asked
     let gone = false
     const { access_token, refresh_token } = link
+    const failed = (error: unknown) => (isUnreachable(error) ? setUnreachable(true) : setLink({ kind: 'broken' }))
+    const ask = async () => {
+      const { data, error } = await sb.auth
+        .getUser(access_token)
+        .catch((thrown: unknown) => ({ data: { user: null }, error: thrown }))
+      if (gone) return
+      if (!data.user) return failed(error)
+      setLink({ ...link, email: data.user.email || data.user.id })
+    }
     const open = async () => {
       const { data, error } = await sb.auth
         .setSession({ access_token, refresh_token })
         .catch((thrown: unknown) => ({ data: { session: null }, error: thrown }))
       if (gone) return
-      if (!data.session) return isUnreachable(error) ? setUnreachable(true) : setLink({ kind: 'broken' })
+      if (!data.session) return failed(error)
       markRecovering(data.session.user.id)
       adopt(data.session)
       setLink(null)
     }
-    void open()
+    void (link.accepted ? open() : ask())
     return () => {
       gone = true
     }
@@ -173,7 +189,7 @@ function Gate({ sb, link: firstLink, children, onReconnect }: Props) {
   const onEnded = useCallback(
     (token: string | null) => {
       if (current.current && (token === null || token === current.current.access_token)) {
-        signOut('Your session has ended. Sign in again.')
+        signOut(ENDED)
       }
     },
     [signOut],
@@ -183,6 +199,9 @@ function Gate({ sb, link: firstLink, children, onReconnect }: Props) {
   }, [])
 
   if (link?.kind === 'tokens') {
+    if (link.email && !link.accepted) {
+      return <LinkQuestion email={link.email} onContinue={() => setLink({ ...link, accepted: true })} onCancel={() => setLink(null)} />
+    }
     return <Checking what="link" problem={unreachable && NO_API} onRetry={() => setUnreachable(false)} />
   }
   if (session === undefined) {

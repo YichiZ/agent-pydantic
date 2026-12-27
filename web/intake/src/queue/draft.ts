@@ -10,6 +10,8 @@ export type Draft = {
   followUp?: string
   /** The run that `agent` and `wrong` are about. */
   run?: string
+  /** The referral's name, for when it has left the queue. */
+  name?: string
 }
 
 export const NO_DRAFT: Draft = { note: '', agent: null, wrong: [] }

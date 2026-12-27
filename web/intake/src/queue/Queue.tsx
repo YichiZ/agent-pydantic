@@ -11,14 +11,14 @@ import { act as sendAction, type Action, type Task, type TaskDetail, type TaskLi
 import { draftFor, NO_DRAFT, type Draft } from './draft.ts'
 import { isMine, TABS, type Tab } from './labels.ts'
 import { QueueList } from './QueueList.tsx'
-import { ReviewPanel } from './ReviewPanel.tsx'
+import { LeftNote, ReviewPanel } from './ReviewPanel.tsx'
 
 const TITLE = `Work queue - ${SITE_NAME}`
 const REFRESH_MS = 30_000
 const STILL_HERE_MS = 5 * 60_000 // well inside the 30 minutes after which others can take a referral
 const TIMES_OUT_MS = 29 * 60_000 // a little less, because the two clocks aren't the same
 
-/** What an action led to. Null if another one was still on its way, so nothing was sent. */
+/** What an action led to. Null if there is nothing to tell: another one was still on its way, or the user has moved on. */
 export type Outcome = { error?: string; conflict?: boolean } | null
 
 /** The list that a link to this page asks for: `/queue/?list=mine`. */
@@ -43,7 +43,13 @@ export function Queue({ allDrafts, onDrafts }: Props) {
   const [asked, setAsked] = useState({ list: 0, detail: 0, byHand: false })
   const list = useJson<TaskList>('/api/queue', asked.list, api.load)
   const detail = useJson<TaskDetail>(id && `/api/queue/${id}`, asked.detail, api.load)
-  const refresh = (byHand: boolean) => setAsked(({ list, detail }) => ({ list: list + 1, detail: detail + 1, byHand }))
+  // What failed after the user had left the referral, or in the list. `at` is where they were then.
+  const [problem, setProblem] = useState<{ at: string | null; text: string } | null>(null)
+  const problemHere = problem?.at === id ? problem : null
+  const refresh = (byHand: boolean) => {
+    if (byHand) setProblem(null)
+    setAsked(({ list, detail }) => ({ list: list + 1, detail: detail + 1, byHand }))
+  }
   const reloadDetail = () => setAsked((previous) => ({ ...previous, detail: previous.detail + 1, byHand: false }))
 
   const tab = useSyncExternalStore(onAddressChange, askedTab)
@@ -104,7 +110,9 @@ export function Queue({ allDrafts, onDrafts }: Props) {
   useLeaveWarning(unsaved)
 
   // The list and one referral are two pages, and the focus moves with them.
+  const visits = useRef(0)
   useEffect(() => {
+    visits.current += 1
     ;(id ? pane : heading).current?.focus()
   }, [id])
   const name = detail.data && nameOf(detail.data.task)
@@ -120,6 +128,8 @@ export function Queue({ allDrafts, onDrafts }: Props) {
   const act = async (task: Task, action: Action): Promise<Outcome> => {
     if (busy.current) return null
     busy.current = true
+    const visit = visits.current
+    setProblem(null)
     setSending(true)
     try {
       const { task: next } = await sendAction(api, task, action)
@@ -133,24 +143,27 @@ export function Queue({ allDrafts, onDrafts }: Props) {
     } catch (error) {
       const conflict = error instanceof RequestError && [404, 409].includes(error.status ?? 0)
       if (conflict) refresh(false)
-      return { error: error instanceof RequestError ? error.message : "The server's answer couldn't be read.", conflict }
+      const text = error instanceof RequestError ? error.message : "The server's answer couldn't be read."
+      if (visit === visits.current) return { error: text, conflict }
+      setProblem({ at: selectedId(), text: `${nameOf(task)}: ${text}` })
+      return null
     } finally {
       busy.current = false
       setSending(false)
     }
   }
 
-  const takeFromList = async (task: Task): Promise<Outcome> => {
+  const takeFromList = async (task: Task) => {
     const outcome = await act(task, { verb: 'take' })
-    if (!outcome || outcome.error || selectedId()) return outcome // or the user has opened something else
+    if (outcome?.error) setProblem({ at: null, text: outcome.error })
+    if (!outcome || outcome.error || selectedId()) return // or the user has opened something else
     chooseTab('mine')
     location.hash = task.id
-    return outcome
   }
 
-  const setDraft = (draft: Draft, run: string) => {
+  const setDraft = (draft: Draft, run?: string, name?: string) => {
     if (!id) return
-    onDrafts((previous) => ({ ...previous, [userId]: { ...previous[userId], [id]: { ...draft, run } } }))
+    onDrafts((previous) => ({ ...previous, [userId]: { ...previous[userId], [id]: { ...draft, run, name } } }))
     if (draft !== NO_DRAFT) stillHere()
   }
   const leave = () => {
@@ -159,8 +172,13 @@ export function Queue({ allDrafts, onDrafts }: Props) {
     signOut()
   }
 
+  const hasLeft = (task: string) => list.data && !list.data.tasks.some((each) => each.id === task)
+  const leftNotes = Object.entries(drafts).flatMap(([task, { note, name }]) =>
+    note.trim() && hasLeft(task) ? [{ id: task, name: name ?? task }] : [],
+  )
   const waking = useWaking((list.loading && !list.data) || sending)
-  const open = id && list.data && detail.data ? { ...detail.data, me: list.data.me } : null
+  const gone = Boolean(id && hasLeft(id) && detail.error) // what was loaded before may still be there
+  const open = id && list.data && detail.data && !gone ? { ...detail.data, me: list.data.me } : null
   const shown = open && choice?.id === id && choice.run === open.task.run ? choice.shown : null
   return (
     <>
@@ -175,6 +193,8 @@ export function Queue({ allDrafts, onDrafts }: Props) {
           said={asked.byHand ? (list.loading ? 'Refreshing' : list.error ? '' : 'Up to date') : ''}
           tab={tab}
           onTab={chooseTab}
+          problem={id ? null : problemHere}
+          leftNotes={leftNotes}
           unsaved={(task) => (drafts[task.id]?.note.trim() ? 'Unsaved note' : hasAnswers(task) ? 'Unsaved answers' : null)}
           sending={sending}
           onTake={takeFromList}
@@ -190,10 +210,24 @@ export function Queue({ allDrafts, onDrafts }: Props) {
               </button>
             </div>
           )}
+          {id && problemHere && (
+            <p className="alert" role="alert">
+              {problemHere.text}
+            </p>
+          )}
           {detail.error && (
             <p className="alert" role="alert">
               {detail.error}
             </p>
+          )}
+          {id && gone && drafts[id]?.note.trim() && (
+            <LeftNote
+              note={drafts[id].note}
+              onDiscard={() => {
+                setDraft(NO_DRAFT)
+                pane.current?.focus()
+              }}
+            />
           )}
           {id && open ? (
             <Referral
@@ -211,7 +245,7 @@ export function Queue({ allDrafts, onDrafts }: Props) {
                 me={open.me}
                 history={open.history}
                 draft={draftFor(drafts[id], open.task.run)}
-                onDraft={(draft) => setDraft(draft, open.task.run)}
+                onDraft={(draft) => setDraft(draft, open.task.run, nameOf(open.task))}
                 sending={sending}
                 waking={waking}
                 loading={detail.loading}

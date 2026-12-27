@@ -13,7 +13,7 @@ export function takeLink(): Link | null {
   if (!access_token && !refused) return null
   history.replaceState(history.state, '', location.pathname)
   const refresh_token = hash.get('refresh_token')
-  // Any other kind would switch this browser to the account of whoever made the link.
+  // Only reset links are ever sent. Whoever forges one can say so too, so SignedIn asks whose account it may open.
   if (refused || !access_token || !refresh_token || hash.get('type') !== 'recovery') return { kind: 'broken' }
   return { kind: 'tokens', access_token, refresh_token }
 }

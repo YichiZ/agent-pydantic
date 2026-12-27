@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import type { Answer } from '../api.ts'
-import { ANA, fakeFetch, fakeSupabase, job, published, run, session, type Call, type Reply } from '../fixtures.ts'
+import { ANA, BEN, fakeFetch, fakeSupabase, job, published, run, session, type Call, type Reply } from '../fixtures.ts'
 import { SignedIn } from '../SignedIn.tsx'
 import { Viewer } from './Viewer.tsx'
 
@@ -268,4 +268,30 @@ test('a question that is too long stays whole and is refused with its length', a
   expect(box().value).toBe(long)
   type('Short?')
   expect(screen.queryByRole('alert')).toBeNull()
+})
+
+test('a question refused because the session ended is still there after signing in again', async () => {
+  history.replaceState(null, '', '/viewer/#job-a')
+  const fake = fakeSupabase(session())
+  render(
+    <SignedIn sb={fake.sb} link={null}>
+      <Viewer />
+    </SignedIn>,
+  )
+  await pass(10)
+  chat = { status: 401, body: { error: 'No.' } }
+  await ask('Which referrals?')
+  expect(screen.getByRole('heading', { name: 'Sign in' })).toBeTruthy()
+  act(() => fake.emit('SIGNED_IN', session(BEN)))
+  await pass(10)
+  expect(box().value).toBe('')
+  act(() => fake.emit('SIGNED_OUT', null))
+
+  act(() => fake.emit('SIGNED_IN', session()))
+  await pass(10)
+  chat = { status: 401, body: { error: 'No.' } }
+  await ask('Which referrals?')
+  act(() => fake.emit('SIGNED_IN', session()))
+  await pass(10)
+  expect(box().value).toBe('Which referrals?')
 })

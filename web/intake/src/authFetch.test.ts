@@ -25,3 +25,9 @@ test('a request that nobody answers ends', async () => {
   await expect(authFetch(SIGN_IN)).rejects.toThrow('late')
   timeout.mockRestore()
 })
+
+test("the refusal of a link's token doesn't tell supabase-js to remove the saved session", async () => {
+  vi.stubGlobal('fetch', async () => new Response('{"error_code":"session_not_found"}', { status: 403 }))
+  const refusal = await authFetch('https://auth.example/auth/v1/user', { method: 'GET' })
+  expect([refusal.status, await refusal.json()]).toEqual([403, {}])
+})

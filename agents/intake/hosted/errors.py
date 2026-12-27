@@ -27,7 +27,7 @@ BAD_QUESTION = f'Ask a question of 1 to {MAX_QUESTION} characters.'
 BAD_FIELDS = {'note': BAD_NOTE, 'agent': BAD_AGENT, 'agent_wrong': reviews.BAD_WRONG, 'follow_up_on': reviews.BAD_DATE,
               'question': BAD_QUESTION}
 UNKNOWN = {'/api/queue/': NOT_QUEUED, '/api/referrals/': NO_REFERRAL}  # and for any other address, NO_RUN
-BODY_S = 10  # for a request's whole body to arrive. The largest is 10 kB.
+BODY_S = 5  # for a request's whole body to arrive. The largest is 10 kB.
 log = logging.getLogger('intake')
 
 

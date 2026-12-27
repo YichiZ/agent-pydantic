@@ -81,6 +81,21 @@
   color: var(--ink);
 }
 
+.left {
+  margin-top: 1rem;
+  padding: 1rem 0.75rem;
+  border-top: 1px solid var(--rule);
+}
+.left ul {
+  list-style: none;
+}
+.left a {
+  display: inline-block;
+  padding: 0.625rem 0;
+  color: var(--pen);
+  font-weight: 600;
+}
+
 /* Deciding */
 .review {
   display: grid;

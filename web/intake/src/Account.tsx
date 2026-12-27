@@ -252,6 +252,23 @@ export function Checking({ what, problem, onRetry }: CheckingProps) {
   )
 }
 
+type LinkQuestionProps = { email: string; onContinue: () => void; onCancel: () => void }
+
+/** Anyone can make a link to their own account, and what is done after it would then be done there. */
+export function LinkQuestion({ email, onContinue, onCancel }: LinkQuestionProps) {
+  return (
+    <Card title="Choose a new password">
+      <p>This link signs you in as {email}. Continue only if that is your address.</p>
+      <button type="button" className="primary" onClick={onContinue}>
+        Continue
+      </button>
+      <button type="button" className="plain" onClick={onCancel}>
+        Cancel
+      </button>
+    </Card>
+  )
+}
+
 /** For someone who is signed in already. */
 export function LinkBroken({ onContinue }: { onContinue: () => void }) {
   return (

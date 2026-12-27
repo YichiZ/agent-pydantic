@@ -1,5 +1,8 @@
 # Review queue: build plan
 
+**Changed since:** the routes are always there, and `release` and `reopen` also need `seen`; see
+[staff-app-plan.md](staff-app-plan.md).
+
 Builds [review-queue-design.md](review-queue-design.md). Two parts that touch different files: the server in `agents/intake/`, the page
 in `web/intake/`. The contract below is fixed; everything else is the builder's choice.
 

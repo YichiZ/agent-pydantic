@@ -263,6 +263,24 @@ export function ReviewPanel({ task, me, history, draft, onDraft, sending, waking
   )
 }
 
+/** A note that was never saved, on a referral that has left the queue. */
+export function LeftNote({ note, onDiscard }: { note: string; onDiscard: () => void }) {
+  return (
+    <div className="review">
+      <div className="field">
+        <label htmlFor="note">How was it settled, or what is missing?</label>
+        <textarea id="note" rows={4} value={note} readOnly aria-describedby="note-left" />
+        <p className="meta" id="note-left">
+          This note is not saved, because the referral has left the queue.
+        </p>
+        <ActionButton sending={false} onPress={onDiscard}>
+          Discard note
+        </ActionButton>
+      </div>
+    </div>
+  )
+}
+
 type ButtonProps = {
   sending: boolean
   onPress: () => unknown

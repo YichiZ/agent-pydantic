@@ -12,6 +12,7 @@ import httpx
 import psycopg
 from fastapi import HTTPException, Request
 from starlette.concurrency import run_in_threadpool
+from starlette.datastructures import Headers
 
 # An access token is three parts in base64url. Anything else never reaches Supabase.
 BEARER = re.compile(r'bearer ([\w-]+\.[\w-]+\.[\w-]+)', re.IGNORECASE | re.ASCII)
@@ -27,6 +28,13 @@ log = logging.getLogger('intake')
 
 def _unauthorized(message: str) -> HTTPException:
     return HTTPException(401, message, {'WWW-Authenticate': 'Bearer'})
+
+
+def bearer(headers: Headers) -> str | None:
+    """The token a request carries, if it has the form of one. Nobody has checked it yet."""
+    header = headers.get('authorization', '')
+    match = BEARER.fullmatch(header) if len(header) <= MAX_HEADER else None
+    return match[1] if match else None
 
 
 def _unreachable(why: object) -> HTTPException:
@@ -70,11 +78,10 @@ class Staff:
     async def __call__(self, request: Request) -> dict:
         if request.scope['path'] in OPEN:  # not request.url, which the caller's Host header can change
             return {}
-        header = request.headers.get('authorization', '')
-        match = BEARER.fullmatch(header) if len(header) <= MAX_HEADER else None
-        if match is None:
+        token = bearer(request.headers)
+        if token is None:
             raise _unauthorized(SIGN_IN)
-        person = await run_in_threadpool(self._find, await self._user_id(match[1]))
+        person = await run_in_threadpool(self._find, await self._user_id(token))
         if person is None:
             raise HTTPException(403, NO_ACCESS)
         return person

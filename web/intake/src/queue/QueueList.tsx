@@ -1,9 +1,8 @@
-import { useEffect, useRef, useState, type RefObject } from 'react'
+import { useEffect, useRef, type RefObject } from 'react'
 import type { Person } from '../api.ts'
 import { capitalized, nameOf, receivedAt, sourceOf, WAKING } from '../labels.ts'
 import type { Task, TaskList } from './api.ts'
 import { dayOf, decidedLine, heldFor, isDue, isMine, tabOf, TABS, type Tab } from './labels.ts'
-import type { Outcome } from './Queue.tsx'
 
 const EMPTY: Record<Tab, string> = {
   todo: 'Nothing to do. Every referral is decided, waiting or with you.',
@@ -24,16 +23,18 @@ type Props = {
   said: string
   tab: Tab
   onTab: (tab: Tab) => void
+  problem: { text: string } | null
+  /** Referrals that have left the queue, with a note that was never saved. */
+  leftNotes: { id: string; name: string }[]
   /** What was entered but not saved, as a tag. */
   unsaved: (task: Task) => string | null
   sending: boolean
-  onTake: (task: Task) => Promise<Outcome>
+  onTake: (task: Task) => Promise<void>
   onRefresh: () => void
 }
 
 export function QueueList(props: Props) {
-  const { heading, list, error, loading, waking, said, tab, onTab, unsaved, sending, onTake, onRefresh } = props
-  const [problem, setProblem] = useState<{ text: string } | null>(null)
+  const { heading, list, error, loading, waking, said, tab, onTab, problem, leftNotes, unsaved, sending, onTake, onRefresh } = props
   const alert = useRef<HTMLParagraphElement>(null)
   useEffect(() => {
     if (problem) alert.current?.focus() // the button that was pressed may be gone
@@ -47,12 +48,6 @@ export function QueueList(props: Props) {
     const link = nav.current?.querySelector<HTMLElement>(`a[href="#${CSS.escape(focused.current)}"]`)
     ;(link ?? heading.current)?.focus()
   }, [list, heading])
-
-  const take = async (task: Task) => {
-    setProblem(null)
-    const outcome = await onTake(task)
-    if (outcome?.error) setProblem({ text: outcome.error })
-  }
 
   const tasksIn = (each: Tab) => list?.tasks.filter((task) => tabOf(task, list.me) === each) ?? []
   const tasks = tasksIn(tab)
@@ -112,7 +107,7 @@ export function QueueList(props: Props) {
                     className="plain"
                     aria-label={`Take ${nameOf(task)}`}
                     aria-disabled={sending}
-                    onClick={(event) => event.detail < 2 && void take(task)}
+                    onClick={(event) => event.detail < 2 && void onTake(task)}
                   >
                     Take
                   </button>
@@ -120,6 +115,19 @@ export function QueueList(props: Props) {
               </li>
             ))}
           </ol>
+          {leftNotes.length > 0 && (
+            <section className="left" aria-labelledby="left">
+              <h2 id="left">Notes not saved</h2>
+              <p className="meta">These referrals have left the queue. Open one to copy or discard its note.</p>
+              <ul>
+                {leftNotes.map(({ id, name }) => (
+                  <li key={id}>
+                    <a href={`#${id}`}>{name}</a>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
         </>
       )}
     </nav>

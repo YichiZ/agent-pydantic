@@ -120,6 +120,8 @@ export function fakeSupabase(first: Session | null) {
       return { data: { subscription: { unsubscribe: () => listeners.delete(listener) } } }
     }),
     getSession: vi.fn(async (): Promise<unknown> => ({ data: { session: current }, error: null })),
+    getUser: vi.fn<(token: string) => Promise<unknown>>(async () => ({ data: { user: session().user }, error: null })),
+    refreshSession: vi.fn<() => Promise<unknown>>(async () => ({ data: { session: null }, error: { name: 'AuthApiError', status: 400 } })),
     signInWithPassword: vi.fn<(body: unknown) => Promise<unknown>>(async () => ({ error: null })),
     resetPasswordForEmail: vi.fn<(...args: unknown[]) => Promise<unknown>>(async () => ({ error: null })),
     updateUser: vi.fn<(body: unknown) => Promise<unknown>>(async () => ({ error: null })),

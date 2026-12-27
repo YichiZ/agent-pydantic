@@ -26,7 +26,9 @@ from pydantic import BaseModel, StringConstraints
 from pydantic_ai.messages import ModelMessage, ModelMessagesTypeAdapter
 from pydantic_ai.models import Model
 from starlette.concurrency import run_in_threadpool
+from starlette.datastructures import Headers
 from starlette.middleware.cors import CORSMiddleware
+from starlette.types import ASGIApp, Receive, Scope, Send
 from temporalio.client import Client
 
 from agents.intake import jobs
@@ -38,13 +40,13 @@ from agents.intake.hosted.errors import NO_REFERRAL, NO_RUN, NoStore, PlainError
 from agents.intake.hosted.queue_routes import add_queue_routes
 from agents.intake.hosted.run import work
 from agents.intake.hosted.settings import Settings, SettingsError, cleaned, load
-from agents.intake.hosted.staff import Staff
+from agents.intake.hosted.staff import SIGN_IN, Staff, bearer
 from agents.intake.hosted.tasks import SECRET_HEADER, enqueue
 from agents.intake.hosted.views import EVENTS, Sources, png, run_json
 from agents.intake.medplum import Medplum
 from agents.intake.pdf import sha256
 from agents.intake.ready import Ehr
-from agents.intake.server import detailed, listed
+from agents.intake.server import detailed, error, listed
 
 QUESTIONS_PER_CHAT = 20
 MAX_BODY = 10_000  # bytes. A question of 500 characters, each of them escaped, fits.
@@ -206,10 +208,34 @@ async def not_paused(request: Request) -> None:
         raise HTTPException(503, PAUSED)
 
 
+def has_secret(headers: Headers, secret: str) -> bool:
+    return hmac.compare_digest(headers.get(SECRET_HEADER, '').encode(), secret.encode())
+
+
 async def from_tasks(request: Request) -> None:
-    given = request.headers.get(SECRET_HEADER, '')
-    if not hmac.compare_digest(given.encode(), service_of(request).settings.work_secret.encode()):
+    if not has_secret(request.headers, service_of(request).settings.work_secret):
         raise HTTPException(403, 'Forbidden.')
+
+
+class Doorstep:
+    """Refuses a request that shows no token or secret before its body is read. The routes' own checks come after the
+    body, so without this a stranger could hold the server's 80 places by sending bodies slowly."""
+
+    def __init__(self, app: ASGIApp, secret: str):
+        self.app, self.secret = app, secret
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        refusal = None
+        if scope['type'] == 'http' and scope['path'] != '/health':
+            headers = Headers(scope=scope)
+            if scope['path'] == '/internal/work':
+                refusal = None if has_secret(headers, self.secret) else error(403, 'Forbidden.')
+            elif bearer(headers) is None:
+                refusal = error(401, SIGN_IN)
+                refusal.headers['WWW-Authenticate'] = 'Bearer'
+            if refusal:
+                refusal.headers['Connection'] = 'close'
+        await (refusal or self.app)(scope, receive, send)
 
 
 def add_referral_routes(app: FastAPI, staff: Staff, drawing: CapacityLimiter) -> None:
@@ -308,6 +334,7 @@ def create_app(settings: Settings, ehr: Ehr, model: Model | str | None = None,
     add_referral_routes(app, staff, drawing)
     add_queue_routes(app, staff, database, drawing)
     app.add_middleware(PlainErrors)
+    app.add_middleware(Doorstep, secret=settings.work_secret)
     # Last, so it is the outermost, and the page can read an error too.
     app.add_middleware(CORSMiddleware, allow_origins=[settings.allowed_origin], allow_methods=['GET', 'POST'],
                        allow_headers=['Authorization', 'Content-Type'])

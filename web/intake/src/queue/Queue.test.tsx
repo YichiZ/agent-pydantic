@@ -957,3 +957,59 @@ test('the list also marks a referral whose answers are not saved', async () => {
   await go('')
   expect(rows()[0]).toContain('Unsaved note')
 })
+
+test.each([
+  ['the list', '', 'nav'],
+  ['another referral', 'b', '.pane'],
+])('an action that fails after the user went to %s says so there, with the name', async (_where, hash, place) => {
+  serve(mine(), mine({ id: 'b', title: 'Knee MRI' }))
+  await show('job-a')
+  let answer = (_reply: Reply) => {}
+  replies['POST /api/queue/job-a/release'] = new Promise((resolve) => (answer = resolve))
+  await click('Release')
+  await go(hash)
+  answer({ status: 409, body: { error: 'Ben has already decided this.' } })
+  await pass()
+  const alert = screen.getByRole('alert')
+  expect(alert.textContent).toBe('Chest CT: Ben has already decided this.')
+  expect(alert.closest(place)).toBeTruthy()
+  await click(hash ? 'Refresh referral' : 'Refresh')
+  expect(screen.queryByRole('alert')).toBeNull()
+})
+
+test('a failure is not lost when the user left the referral and came back', async () => {
+  serve(mine())
+  await show('job-a')
+  let answer = (_reply: Reply) => {}
+  replies['POST /api/queue/job-a/release'] = new Promise((resolve) => (answer = resolve))
+  await click('Release')
+  await go('')
+  await go('job-a')
+  answer({ status: 503, body: { error: 'Try again soon.' } })
+  await pass()
+  expect(screen.getByRole('alert').textContent).toBe('Chest CT: Try again soon.')
+})
+
+test('a note on a referral that has left the queue can still be found, read and discarded', async () => {
+  serve(mine())
+  await show('job-a')
+  write('called the office')
+  await go('')
+  serve()
+  replies['/api/queue/job-a'] = { status: 404, body: { error: 'This referral is not in the queue.' } }
+  await pass(30_000)
+  const link = within(screen.getByRole('region', { name: 'Notes not saved' })).getByRole('link', { name: 'Chest CT' })
+  expect(link.getAttribute('href')).toBe('#job-a')
+  await go('job-a')
+  expect(screen.getByRole('alert').textContent).toMatch(/not in the queue/)
+  expect(note().value).toBe('called the office')
+  expect(note().readOnly).toBe(true)
+  const leaving = () => !window.dispatchEvent(new Event('beforeunload', { cancelable: true }))
+  expect(leaving()).toBe(true)
+  await click('Discard note')
+  expect(screen.queryByRole('textbox')).toBeNull()
+  expect(screen.getByRole('region', { name: 'Referral' })).toBe(document.activeElement)
+  expect(leaving()).toBe(false)
+  await go('')
+  expect(screen.queryByRole('region', { name: 'Notes not saved' })).toBeNull()
+})
