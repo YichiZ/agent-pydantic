@@ -513,7 +513,9 @@ export async function fakeSupabase(page: Page, opts: Options = {}) {
 // its turns. Learn chats live in the same chats/messages store as plain chats, with kind 'learn'.
 type LearnPhase = 'diagnostic' | 'learning' | 'final' | 'mastered'
 /** A session that exists before the test starts, on a lesson of PROJECT. */
-export type LearnPreset = { lesson: string; phase: LearnPhase; levels: number[]; gaps?: string[][]; goal?: 4 | 5; messages?: [Msg['role'], string][] }
+export type LearnPreset = { lesson: string; phase: LearnPhase; levels: number[]; gaps?: string[][]; goal?: 4 | 5; messages?: [Msg['role'], string][]
+  /** Grades of the answers so far; three opening ones when left out. */
+  results?: string[] }
 type LearnState = {
   chapter: string | null; goal_level: 4 | 5; phase: LearnPhase; turn: number
   subskills: { name: string; sections: string[]; level: number; placed: boolean; gaps: string[] }[]
@@ -585,7 +587,7 @@ function learnTurn(s: LearnState, body: { text?: string; button?: string }): str
     if (s.turn === 1) return { reply: LEARN_DIAGNOSTIC[0] }  // "Let's begin."
     const skill = s.subskills[diag]
     Object.assign(skill, { placed: true, level: b === 'idk' ? 0 : DIAGNOSTIC_LEVELS[diag] })
-    s.checks.push({ subskills: [skill.name], result: b === 'idk' ? 'fail' : 'pass', kind: 'diagnostic' })
+    s.checks.push({ subskills: [skill.name], result: b === 'idk' ? 'wrong' : 'correct', kind: 'diagnostic' })
     if (diag + 1 < LEARN_DIAGNOSTIC.length) return { reply: LEARN_DIAGNOSTIC[diag + 1] }
     s.phase = 'learning'
     s.subskills.forEach((x) => { x.placed = true })
@@ -595,7 +597,7 @@ function learnTurn(s: LearnState, body: { text?: string; button?: string }): str
   const low = s.subskills.find((x) => x.level < s.goal_level)
   if (low && b !== 'idk') {
     low.level++
-    s.checks.push({ subskills: [low.name], result: 'pass', kind: 'learn' })
+    s.checks.push({ subskills: [low.name], result: 'correct', kind: 'practice' })
   }
   if (s.subskills.every((x) => x.level >= s.goal_level)) {
     Object.assign(s, { phase: 'mastered', question_open: false, mastered_at: 'now', review: false })
@@ -629,7 +631,8 @@ function fakeLearn({ chats, messages, sources, now, store, presets }: LearnCtx) 
     chat.learn.subskills.forEach((x, j) => Object.assign(x, { level: p.levels[j] ?? 0, placed: true, gaps: p.gaps?.[j] ?? [] }))
     Object.assign(chat.learn, {
       phase: p.phase, question_open: p.phase !== 'mastered', mastered_at: p.phase === 'mastered' ? now() : null,
-      checks: LEARN_DIAGNOSTIC.map((_, j) => ({ subskills: [LEARN_SUBSKILLS[j]], result: 'pass', kind: 'diagnostic' })),
+      checks: (p.results ?? LEARN_DIAGNOSTIC.map(() => 'correct')).map((result, j) => ({
+        subskills: [LEARN_SUBSKILLS[j % LEARN_SUBSKILLS.length]], result, kind: j < 10 ? 'diagnostic' : 'practice' })),
     })
     p.messages?.forEach(([role, text], ord) => messages.push({ chat_id: chat.id, ord, role, text }))
   }

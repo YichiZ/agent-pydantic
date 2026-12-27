@@ -7,6 +7,7 @@ const box = (page: Page) => page.getByRole('textbox', { name: 'Message' })
 const chapters = (page: Page, group: string) => page.getByRole('region', { name: group })
 const row = (page: Page, name: string | RegExp) => page.getByRole('button', { name })
 const skillMap = (page: Page) => page.getByRole('region', { name: 'Skill map' }).first()
+const round = (page: Page) => page.getByRole('region', { name: 'Round' })
 const actions = (page: Page) => page.getByRole('group', { name: 'Learn actions' })
 
 const LEARNING: LearnPreset = {
@@ -49,7 +50,7 @@ test('start a chapter: goal, Start, a diagnostic question with buttons and a ski
   await expect(page).toHaveURL(/\/app\/learn\/learn-\d+$/)
   await expect(page.getByText(LEARN_DIAGNOSTIC[0])).toBeVisible()
   await expect(actions(page).getByRole('button')).toHaveText(["I don't know", 'Hint', 'Just tell me', ''])
-  await expect(skillMap(page)).toContainText('Question 1 of 10')
+  await expect(round(page)).toContainText('Question 1 of 10')
   await expect(skillMap(page).getByRole('listitem')).toHaveCount(4)
   await expect(skillMap(page).getByRole('img', { name: 'Sampling: not placed yet' })).toBeVisible()
   expect(store.bodies[0]).toEqual({ chat_id: expect.any(String), text: "Let's begin.", via: 'starter' })
@@ -57,13 +58,13 @@ test('start a chapter: goal, Start, a diagnostic question with buttons and a ski
   await box(page).fill('Roughly four characters; you pay per token.')
   await box(page).press('Enter')
   await expect(page.getByText(LEARN_DIAGNOSTIC[1])).toBeVisible()
-  await expect(skillMap(page)).toContainText('Question 2 of 10')
+  await expect(round(page)).toContainText('Question 2 of 10')
   await expect(skillMap(page).getByRole('img', { name: 'Tokens and context: level 2 of 5, can follow along' })).toBeVisible()
   await expect(row(page, /^Tool Use, \d+% to goal$/)).toBeVisible()
 
   await page.reload()
   await expect(page.getByText(LEARN_DIAGNOSTIC[1])).toBeVisible()
-  await expect(skillMap(page)).toContainText('Question 2 of 10')
+  await expect(round(page)).toContainText('Question 2 of 10')
   await expect(actions(page)).toBeVisible()
   await expect(row(page, 'Tool Use, 10% to goal')).toHaveAttribute('aria-current', 'true')  // 2 / (4 × 5)
 })
@@ -74,7 +75,7 @@ test('Hint once per question, I don\'t know, and Start over back to the Start st
   await openLearn(page)
   await row(page, /^LLM Fundamentals/).click()
   await expect(page.getByText(LEARN_QUESTION)).toBeVisible()
-  await expect(skillMap(page)).toContainText('Learning')
+  await expect(round(page)).toContainText('Round 1 · Closing your gaps')
   await expect(skillMap(page)).toContainText('38%')
 
   await actions(page).getByRole('button', { name: 'Hint' }).click()
@@ -93,7 +94,7 @@ test('Hint once per question, I don\'t know, and Start over back to the Start st
   await expect(page.getByText(LEARN_QUESTION)).toHaveCount(0)
   await page.getByRole('button', { name: 'Start', exact: true }).click()
   await expect(page.getByText(LEARN_DIAGNOSTIC[0])).toBeVisible()
-  await expect(skillMap(page)).toContainText('Question 1 of 10')
+  await expect(round(page)).toContainText('Question 1 of 10')
 })
 
 test('a mastered chapter: no input, and Review brings it back', async ({ page }) => {
@@ -130,8 +131,33 @@ for (const width of [375, 1200]) {
 
     await page.goto('/app/learn')
     await row(page, /^Introduction/).click()
-    await expect(skillMap(page)).toContainText('Question 4 of 10')
+    await expect(round(page)).toContainText('Question 4 of 10')
     await expect(skillMap(page).getByRole('list', { name: /^Gaps in/ })).toHaveCount(0)
+  })
+}
+
+for (const width of [375, 1200]) {
+  test(`a finished round is summed up until the next answer fills the bar again at ${width}px`, async ({ page }, info) => {
+    await page.setViewportSize({ width, height: 800 })
+    const results = [...Array<string>(7).fill('correct'), 'partial', 'wrong', 'wrong']
+    const gaps = [[], ['Expects the same answer every time at temperature 0'], [], ['Thinks the model remembers earlier chats']]
+    await fakeSupabase(page, { learnSessions: [{ ...LEARNING, results, gaps }] })
+    await logIn(page)
+    await page.goto('/app/learn')
+    await row(page, /^LLM Fundamentals/).click()
+    const bar = round(page).getByRole('progressbar', { name: 'Round 2' })
+    await expect(round(page)).toContainText('Question 1 of 10')
+    await expect(round(page).getByRole('status')).toHaveText('Round 1 done: 7 of 10 right, 2 open gaps.')
+    await expect(bar).toHaveAttribute('aria-valuenow', '0')
+    await page.screenshot({ path: info.outputPath(`round-end-${width}.png`) })
+
+    await box(page).fill('The window is full, so the oldest turns are cut.')
+    await box(page).press('Enter')
+    await expect(round(page)).toContainText('Question 2 of 10')
+    await expect(bar).toHaveAttribute('aria-valuenow', '1')
+    await expect(round(page).getByRole('status')).toHaveCount(0)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    await page.screenshot({ path: info.outputPath(`round-${width}.png`) })
   })
 }
 

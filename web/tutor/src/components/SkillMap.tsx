@@ -1,10 +1,10 @@
 import { useState } from 'react'
 import { Check, ChevronDown } from 'lucide-react'
-import { LEVELS, MAX_LEVEL, percent, phaseLabel, progress, type LearnView, type Subskill } from '@/lib/learn'
+import { LEVELS, MAX_LEVEL, percent, progress, type LearnView, type Subskill } from '@/lib/learn'
 import { cn } from '@/lib/utils'
 import { FOCUS } from '@/pages/landing/styles'
 
-/** The chapter's skill map (§3.7.1): phase, overall progress to the goal, and each subskill as a five-step ladder.
+/** The chapter's skill map (§3.7.1): overall progress to the goal, and each subskill as a five-step ladder.
  * `open`: starts expanded (desktop); on a phone it starts as one line above the input. */
 export function SkillMap({ view, open: initial = true, className }: { view: LearnView; open?: boolean; className?: string }) {
   const [open, setOpen] = useState(initial)
@@ -16,7 +16,6 @@ export function SkillMap({ view, open: initial = true, className }: { view: Lear
       <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}
         className={cn('mx-auto flex h-11 w-full max-w-3xl items-center gap-3 px-4 text-left', FOCUS)}>
         <span className="shrink-0 text-sm font-medium text-ink">Skill map</span>
-        <span className="min-w-0 truncate text-[13px] text-graphite">{phaseLabel(view)}</span>
         <span className="ml-auto flex shrink-0 items-center gap-2 text-[13px] text-graphite tabular-nums">
           <span aria-hidden="true" className="h-1.5 w-16 overflow-hidden rounded-full bg-ink/[0.08] sm:w-24">
             <span className="block h-full rounded-full bg-pine transition-[width] duration-500" style={{ width: percent(overall) }} />

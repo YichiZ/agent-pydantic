@@ -347,7 +347,10 @@ predict and explain, and keeps going until every part of the chapter is mastered
 - **Skill map** (top of the conversation): the chapter's 4–10 subskills, each at level 0–5:
   0 unaware · 1 heard of it · 2 can follow along · 3 can do with help · 4 can do on their own · 5 can teach it.
   Rendered as UI bars (not ASCII), updated live, collapsible to one line.
-- **Phase label:** *Question 4 of 10*, *Learning*, *Final check*, *Mastered*.
+- **Round bar** (always visible, above the skill map): *Round 2 · Closing your gaps*, *Question 4 of 10* and one
+  segment per graded answer. Round 1 is the opening. After the tenth answer it sums the round up (*Round 1 done: 7 of
+  10 right, 2 open gaps.*) until the next answer. Counted from the recorded checks; a chapter can finish mid-round.
+- **Phase label:** *Finding your gaps*, *Closing your gaps*, *Final check*, *Mastered*.
 - **Buttons under each question:** **I don't know**, **Hint**, **Just tell me** (explains this question only, then
   re-tests it from another angle), and `⋯` with **Harder**, **Easier**, **Start over**.
 - **No follow-up chips** in Learn: every tutor turn ends with a question (or the final summary).

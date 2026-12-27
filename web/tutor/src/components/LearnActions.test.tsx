@@ -8,7 +8,7 @@ import { SkillMap } from './SkillMap'
 afterEach(cleanup)
 
 const VIEW: LearnView = {
-  phase: 'diagnostic', goal_level: 4, diagnostic_checks: 2, question_open: true, hint_used: false, next_action: 'answer',
+  phase: 'diagnostic', goal_level: 4, diagnostic_checks: 2, question_open: true, hint_used: false, next_action: 'answer', results: [],
   subskills: [
     { name: 'Tokens', level: 4, placed: true, gaps: [] }, { name: 'Sampling', level: 2, placed: true, gaps: ['Thinks top-p is a count', 'Cannot say what temperature changes'] },
     { name: 'Prompting', level: 0, placed: false, gaps: [] },
@@ -19,7 +19,6 @@ describe('SkillMap', () => {
   it('shows the phase, overall progress to the goal and each subskill', () => {
     render(<SkillMap view={VIEW} />)
     const map = screen.getByRole('region', { name: 'Skill map' })
-    expect(map.textContent).toContain('Question 3 of 10')
     expect(map.textContent).toContain('50%')  // (4 + 2 + 0) / (3 × 4)
     expect(within(map).getByRole('img', { name: 'Tokens: level 4 of 5, can do on their own' }).textContent).toContain('4/5')
     expect(within(map).getByRole('img', { name: 'Prompting: not placed yet' }).textContent).toContain('not placed')

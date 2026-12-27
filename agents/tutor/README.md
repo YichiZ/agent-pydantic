@@ -19,7 +19,7 @@ In the web app:
 - **Chats.** Answers carry citation chips (the section, plus the page for a PDF) and end with up to 3 follow-up chips.
 - **Quiz mode.** While a quiz question is open, **I don't know**, **Hint** and **End quiz** replace the chips.
 - **Learn (Beta).** Socratic mastery of one chapter: 10 opening questions that find the specific ideas you're missing,
-  then one question at a time aimed at those gaps, a skill map with a level from 0 to 5 per subskill, and a final
+  then one question at a time aimed at those gaps, in rounds of 10 with a progress bar, a skill map with a level from 0 to 5 per subskill, and a final
   check with a teach-back (`learn.py`, `learn_agent.py`).
 - **Free-plan limits.** 100 messages a month (the free buttons don't count), 2 new projects a month, 25 MB of
   knowledge base and 25 MB of files per user, shown in Profile; a site-wide daily cap sits behind them.

@@ -3,6 +3,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { Check, ChevronLeft, GraduationCap } from 'lucide-react'
 import { ChatPane } from '@/components/ChatPane'
 import { LearnActions, Mastered } from '@/components/LearnActions'
+import { RoundBar } from '@/components/RoundBar'
 import { SkillMap } from '@/components/SkillMap'
 import { Button } from '@/components/ui/button'
 import type { Project } from '@/lib/chats'
@@ -107,6 +108,7 @@ export function Learn({ sb, project, userId, email, usage, chatId, onTurnDone }:
       busy={starting} error={startError} onStart={(g) => void start(g)} />
   } else {
     body = <>
+      <RoundBar view={view} />
       <SkillMap view={view} className="hidden md:block" />
       <ChatPane key={chatId} sb={sb} projectId={project.id} userId={userId} chatId={chatId} email={email}
         allowance={usage?.messages} placeholder="Type your answer…"
@@ -216,8 +218,8 @@ function Start({ title, source, goal, busy, error, onStart }: {
         {source && <p className="text-sm text-graphite">{source}</p>}
         <h3 className="font-serif text-[1.75rem] leading-tight font-medium text-ink sm:text-[2rem]">{title}</h3>
         <p className="mt-3 text-[15px] leading-relaxed text-graphite">
-          A few questions first, to see what you already know. Then one question at a time, until each part of the
-          chapter reaches your goal.</p>
+          Rounds of 10 questions, one at a time. The first round finds your gaps; the next ones close them, until each
+          part of the chapter reaches your goal.</p>
         {goal === null ? (
           <fieldset className="mt-8">
             <legend className="text-sm font-medium text-ink">Your goal</legend>

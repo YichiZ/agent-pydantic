@@ -11,6 +11,8 @@ export type NextAction = 'start' | 'answer' | 'review' | null
 export type LearnView = {
   phase: Phase; goal_level: Goal; subskills: Subskill[]; diagnostic_checks: number
   question_open: boolean; hint_used: boolean; next_action: NextAction
+  /** Every graded answer so far, oldest first ('correct', 'partial', 'wrong'); a /turn reply has none, the reload does. */
+  results: string[]
 }
 export type Chapter = {
   source_id: string; source: string; kind: 'pdf' | 'web'; collection: string | null; sort_order: number | null
@@ -21,8 +23,8 @@ export type Chapter = {
 /** 0–5, what each level means (§3.7.1). */
 export const LEVELS = ['unaware', 'heard of it', 'can follow along', 'can do with help', 'can do on their own', 'can teach it']
 export const MAX_LEVEL = 5
-/** How many questions open a chapter, before any teaching. */
-export const DIAGNOSTIC_QUESTIONS = 10
+/** Questions in a round. The first round is the opening, before any teaching (learn.py DIAGNOSTIC_QUESTIONS). */
+export const ROUND = 10
 export const START_TEXT = "Let's begin."
 
 const PHASES: readonly unknown[] = ['diagnostic', 'learning', 'final', 'mastered']
@@ -46,6 +48,7 @@ export function parseLearnView(raw: unknown): LearnView | null {
     phase: raw.phase as Phase, goal_level: raw.goal_level === 5 ? 5 : 4, subskills: subskills(raw.subskills),
     diagnostic_checks: Number(raw.diagnostic_checks) || 0, question_open: raw.question_open === true,
     hint_used: raw.hint_used === true, next_action: next,
+    results: Array.isArray(raw.results) ? raw.results.map(String) : [],
   }
 }
 
@@ -58,6 +61,7 @@ export function viewFromChat(learn: unknown, hasMessages: boolean): LearnView | 
     : phase === 'mastered' && learn.review !== true ? 'review' : learn.question_open === true ? 'answer' : null
   return parseLearnView({
     ...learn, diagnostic_checks: checks.filter((c) => c.kind === 'diagnostic').length, next_action: next,
+    results: checks.map((c) => c.result),
   })
 }
 
@@ -69,11 +73,16 @@ export function progress(skills: Pick<Subskill, 'level'>[], goal: Goal): number 
 
 export const percent = (p: number) => `${Math.round(p * 100)}%`
 
-export function phaseLabel(v: Pick<LearnView, 'phase' | 'diagnostic_checks'>): string {
-  if (v.phase === 'diagnostic') {
-    return `Question ${Math.min(v.diagnostic_checks + 1, DIAGNOSTIC_QUESTIONS)} of ${DIAGNOSTIC_QUESTIONS}`
-  }
-  return { learning: 'Learning', final: 'Final check', mastered: 'Mastered' }[v.phase]
+export const phaseLabel = (phase: Phase) =>
+  ({ diagnostic: 'Finding your gaps', learning: 'Closing your gaps', final: 'Final check', mastered: 'Mastered' })[phase]
+
+/** Where the learner is: rounds of ten graded answers. `last`: the round just finished, until its successor's first
+ * answer. */
+export function round(results: string[]): { number: number; done: number; last: { number: number; correct: number } | null } {
+  const finished = Math.floor(results.length / ROUND), done = results.length % ROUND
+  const last = finished > 0 && done === 0
+    ? { number: finished, correct: results.slice(-ROUND).filter((r) => r === 'correct').length } : null
+  return { number: finished + 1, done, last }
 }
 
 export const chapterTitle = (c: Chapter) => c.chapter ?? c.source

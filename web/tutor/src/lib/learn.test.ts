@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  groupChapters, nextChapter, parseLearnView, phaseLabel, progress, viewFromChat, type Chapter, type Phase,
+  groupChapters, nextChapter, parseLearnView, phaseLabel, progress, round, viewFromChat, type Chapter, type Phase,
 } from './learn'
 
 const skill = (level: number, placed = true) => ({ name: `s${level}`, level, placed, gaps: [] })
@@ -22,12 +22,21 @@ describe('progress', () => {
 
 describe('phaseLabel', () => {
   it('names each phase; the diagnostic says which question you are on, never past the last', () => {
-    expect(phaseLabel({ phase: 'diagnostic', diagnostic_checks: 0 })).toBe('Question 1 of 10')
-    expect(phaseLabel({ phase: 'diagnostic', diagnostic_checks: 3 })).toBe('Question 4 of 10')
-    expect(phaseLabel({ phase: 'diagnostic', diagnostic_checks: 10 })).toBe('Question 10 of 10')
-    expect(phaseLabel({ phase: 'learning', diagnostic_checks: 4 })).toBe('Learning')
-    expect(phaseLabel({ phase: 'final', diagnostic_checks: 4 })).toBe('Final check')
-    expect(phaseLabel({ phase: 'mastered', diagnostic_checks: 4 })).toBe('Mastered')
+    expect((['diagnostic', 'learning', 'final', 'mastered'] as const).map(phaseLabel))
+      .toEqual(['Finding your gaps', 'Closing your gaps', 'Final check', 'Mastered'])
+  })
+})
+
+describe('round', () => {
+  const n = (count: number, result = 'correct') => Array<string>(count).fill(result)
+  it('counts graded answers in rounds of ten', () => {
+    expect(round([])).toEqual({ number: 1, done: 0, last: null })
+    expect(round(n(9))).toEqual({ number: 1, done: 9, last: null })
+    expect(round(n(13))).toEqual({ number: 2, done: 3, last: null })
+  })
+  it('sums up a round only between it and the next answer, counting fully right answers', () => {
+    expect(round([...n(7), ...n(2, 'partial'), 'wrong'])).toEqual({ number: 2, done: 0, last: { number: 1, correct: 7 } })
+    expect(round([...n(10), ...n(4), ...n(6, 'wrong')]).last).toEqual({ number: 2, correct: 4 })
   })
 })
 
@@ -41,7 +50,7 @@ describe('viewFromChat', () => {
 
   it('derives the same view /turn returns', () => {
     expect(viewFromChat(learn, true)).toEqual({
-      phase: 'learning', goal_level: 5, diagnostic_checks: 2, question_open: true, hint_used: true, next_action: 'answer',
+      phase: 'learning', goal_level: 5, diagnostic_checks: 2, question_open: true, hint_used: true, next_action: 'answer', results: ['pass', 'fail', 'pass'],
       subskills: [{ name: 'Tokens', level: 3, placed: true, gaps: ['Mixes up tokens and words'] }, { name: 'Sampling', level: 0, placed: false, gaps: [] }],
     })
   })
@@ -65,7 +74,7 @@ describe('parseLearnView', () => {
     expect(parseLearnView({ phase: 'nope' })).toBeNull()
     expect(parseLearnView({ phase: 'final', goal_level: 7, subskills: [{ name: 'a', level: 9 }], next_action: 'x' })).toEqual({
       phase: 'final', goal_level: 4, subskills: [{ name: 'a', level: 5, placed: true, gaps: [] }], diagnostic_checks: 0,
-      question_open: false, hint_used: false, next_action: null,
+      question_open: false, hint_used: false, next_action: null, results: [],
     })
   })
 
