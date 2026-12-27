@@ -366,15 +366,6 @@ def test_the_final_check_waits_for_open_gaps():
     assert learn.set_phase(s, "final")[0]["phase"] == "final"
 
 
-def test_mastering_closes_what_was_left_open():
-    s, _ = learn.set_phase(at_goal(), "final")
-    s = ok(final_passed(s), [], kind="teach_back")
-    s = ok(ok(s, "Tokens", "partial"), [], kind="teach_back")
-    assert texts(s)
-    s, msg = learn.set_phase(s, "mastered")
-    assert s["phase"] == "mastered" and texts(s) == [] and s["subskills"][0]["gaps"] == [], msg
-
-
 def test_a_session_saved_before_gaps_still_works():
     s = diagnosed()
     old = {**s, "checks": [{k: v for k, v in c.items() if k not in ("gap", "tests_gap")} for c in s["checks"]]}
@@ -429,42 +420,106 @@ def test_final_needs_every_subskill_at_the_goal_and_the_refusal_names_the_ones_b
 
 
 def final_passed(s) -> dict:
+    return ok(asked_final(s), [], kind="teach_back")
+
+
+def in_final(goal=4) -> dict:
+    s, msg = learn.set_phase(at_goal(goal), "final")
+    assert msg.startswith("Phase: final"), msg
+    return s
+
+
+def asked_final(s=None) -> dict:
+    """Every subskill answered in the final check, the explanation still to come."""
+    s = s or in_final()
     for n in NAMES:
-        s = ok(s, n, kind="review")
-    return ok(s, [], kind="teach_back")
+        s = ok(s, n)
+    return s
 
 
-def test_mastered_needs_a_correct_check_per_subskill_after_final_and_a_teach_back_among_the_last_2():
-    s, _ = learn.set_phase(at_goal(), "final")
-    _, msg = learn.set_phase(s, "mastered")
-    assert not msg.startswith("Phase")
-    s2 = final_passed(s)
-    s3, msg = learn.set_phase(s2, "mastered")
-    assert s3["phase"] == "mastered" and s3["mastered_at"]
-    # a teach-back that isn't among the last 2 checks doesn't do
-    s4 = ok(ok(s2, "Tokens"), "Sampling")
-    _, msg = learn.set_phase(s4, "mastered")
-    assert "teach" in msg
-    # a partial answer in the final check isn't a pass
-    s5 = s
-    for n in NAMES:
-        s5 = ok(s5, n, "partial" if n == "Tokens" else "correct")
-    s5 = ok(s5, [], kind="teach_back")
-    assert "Tokens" in learn.set_phase(s5, "mastered")[1]
+def test_mastered_needs_a_correct_check_per_subskill_after_final_and_an_explanation():
+    s = in_final()
+    assert learn.set_phase(s, "mastered")[1].startswith("Refused")
+    assert "teach-back" in learn.set_phase(asked_final(s), "mastered")[1]
+    done, msg = learn.set_phase(final_passed(s), "mastered")
+    assert done["phase"] == "mastered" and done["mastered_at"], msg
+    part = ok(ok(s, NAMES[:2]), [], kind="teach_back")
+    assert "Attention" in learn.set_phase(part, "mastered")[1]
 
 
-def test_a_failed_review_in_the_final_check_goes_back_to_learning():
-    s, _ = learn.set_phase(at_goal(), "final")
-    s, msg = check(s, "Tokens", "wrong", kind="review")
-    assert s["phase"] == "learning" and "Tokens" in msg
+def test_an_idea_left_out_of_the_explanation_is_settled_on_the_spot():
+    s = ok(asked_final(), "Tokens", "partial", kind="teach_back", gap="leaves out why counts matter")
+    assert s["phase"] == "final" and "leaves out why counts matter" in learn.next_target(s)
+    assert "gaps still open" in learn.set_phase(s, "mastered")[1]
+    s, msg = check(s, "Tokens", kind="teach_back", tests=gap_id(s, "Tokens"))
+    assert "is closed" in msg and texts(s) == [] and s["phase"] == "final"
+    assert learn.set_phase(s, "mastered")[0]["phase"] == "mastered"
 
 
-def test_a_failed_teach_back_does_not_master():
-    s, _ = learn.set_phase(at_goal(), "final")
-    for n in NAMES:
-        s = ok(s, n, kind="review")
-    s = ok(s, [], "wrong", kind="teach_back")
-    assert not learn.set_phase(s, "mastered")[1].startswith("Phase")
+@pytest.mark.parametrize("kind", ["practice", "review"])
+def test_a_partial_final_answer_is_settled_on_the_spot_too(kind):
+    s = ok(in_final(), "Tokens", "partial", kind=kind)
+    assert s["phase"] == "final" and level(s, "Tokens") == 4 and "gap #" in learn.next_target(s)
+    s = ok(s, "Tokens", tests=gap_id(s, "Tokens"))
+    assert texts(s) == [] and "Sampling" in learn.next_target(s)
+
+
+@pytest.mark.parametrize("result", ["partial", "wrong"])
+def test_missing_the_same_idea_again_goes_back_to_practice(result):
+    s = ok(asked_final(), "Tokens", "partial", kind="teach_back")
+    g = gap_id(s, "Tokens")
+    s, msg = check(s, "Tokens", result, kind="teach_back", tests=g)
+    assert s["phase"] == "learning" and "Back to learning" in msg and [x["id"] for x in learn.open_gaps(s)] == [g]
+    s = ok(s, "Tokens", tests=g)
+    assert texts(s)  # in practice the spacing rule holds again
+    s = ok(ok(ok(s, "Caching"), "Sampling"), "Attention")
+    s = ok(s, "Tokens", tests=g)
+    s, _ = learn.set_phase(s, "final")
+    # neither the questions nor the explanation start over
+    assert "set_phase('mastered')" in learn.next_target(s) and learn.set_phase(s, "mastered")[0]["phase"] == "mastered"
+
+
+@pytest.mark.parametrize("kind", ["practice", "review", "teach_back"])
+def test_a_wrong_answer_in_the_final_check_goes_back_to_practice(kind):
+    s, msg = check(in_final(), "Tokens", "wrong", kind=kind)
+    assert s["phase"] == "learning" and "Back to learning" in msg and texts(s)
+
+
+def test_a_wrong_explanation_has_to_be_given_again():
+    s = ok(asked_final(), "Tokens", "wrong", kind="teach_back")
+    s = ok(ok(ok(s, "Caching"), "Sampling"), "Attention")
+    s, msg = learn.set_phase(ok(s, "Tokens", tests=gap_id(s, "Tokens")), "final")
+    assert s["phase"] == "final", msg
+    assert "teach-back" in learn.next_target(s) and learn.set_phase(s, "mastered")[1].startswith("Refused")
+
+
+def test_a_hint_does_not_settle_a_missed_idea():
+    s = ok(asked_final(), "Tokens", "partial", kind="teach_back")
+    s = ok(turn(s, "hint"), "Tokens", kind="teach_back", tests=gap_id(s, "Tokens"))
+    assert texts(s) and s["phase"] == "final" and "gap #" in learn.next_target(s)
+
+
+def test_a_missed_explanation_names_what_it_missed():
+    s = asked_final()
+    s2, msg = check(s, [], "partial", kind="teach_back")
+    assert s2 == turn(s) and msg.startswith("Refused") and "subskill" in msg
+
+
+def test_the_final_check_is_not_left_by_the_tutor():
+    s = in_final()
+    s2, msg = learn.set_phase(s, "learning")
+    assert s2 == s and msg.startswith("Refused")
+
+
+def test_the_final_check_asks_each_subskill_once_then_the_explanation_then_ends():
+    s, asked = in_final(), []
+    while "teach-back" not in (target := learn.next_target(s)):
+        names = [n for n in NAMES if n in target]
+        assert 1 <= len(names) <= 2
+        asked, s = asked + names, ok(s, names)
+    assert sorted(asked) == sorted(NAMES)
+    s = ok(s, [], kind="teach_back")
+    assert "set_phase('mastered')" in learn.next_target(s)
 
 
 # --- turns and buttons ---
@@ -555,17 +610,6 @@ def test_resume_note_after_a_day_names_the_subskills_at_4_or_more():
 def test_unknown_phase_moves_are_refused_with_a_reason(phase):
     _, msg = learn.set_phase(session(), phase)
     assert msg and not msg.startswith("Phase")
-
-
-def test_after_a_failed_teach_back_the_final_answers_already_given_still_count():
-    s, _ = learn.set_phase(at_goal(), "final")
-    for n in NAMES:
-        s = ok(s, n, kind="review")
-    s = ok(s, [], "partial", kind="teach_back")
-    s, _ = learn.set_phase(s, "learning")
-    s, msg = learn.set_phase(s, "final")
-    s = ok(s, [], kind="teach_back")
-    assert learn.set_phase(s, "mastered")[0]["phase"] == "mastered", msg
 
 
 def test_a_counted_answer_at_3_says_when_the_level_can_rise():
