@@ -11,12 +11,13 @@ import type { LearnView } from '@/lib/learn'
 import type { LearnButton } from '@/lib/send'
 import { cn } from '@/lib/utils'
 
+type ShownButton = Exclude<LearnButton, 'round_review'>
 /** What each button's turn shows while in flight (the server writes the stored message). */
-const LEARN_TEXT: Record<LearnButton, string> = {
+const LEARN_TEXT: Record<ShownButton, string> = {
   idk: "I don't know.", hint: HINT_TEXT, just_tell_me: 'Just tell me.', harder: 'Make it harder.',
   easier: 'Make it easier.', review: 'Review this chapter.', start_over: 'Start over.',
 }
-const out = (button: LearnButton): Outgoing => ({ text: LEARN_TEXT[button], via: 'button', button })
+const out = (button: ShownButton): Outgoing => ({ text: LEARN_TEXT[button], via: 'button', button })
 
 /** Under an open Learn question (§3.7.1): I don't know, Hint, Just tell me, and ⋯ with Harder, Easier, Start over. */
 export function LearnActions({ view, onSend }: { view: LearnView; onSend: (out: Outgoing) => void }) {
@@ -29,7 +30,7 @@ export function LearnActions({ view, onSend }: { view: LearnView; onSend: (out: 
       {/* aria-disabled, not disabled: it stays focusable and its title still explains why. */}
       <button type="button" aria-disabled={hintOff || undefined} title={hintOff ? 'Hint already used for this question' : undefined}
         onClick={() => { if (!hintOff) onSend(out('hint')) }}
-        className={cn(PILL, hintOff && 'cursor-not-allowed opacity-50 hover:border-border hover:bg-white')}>
+        className={cn(PILL, hintOff && 'cursor-not-allowed opacity-50 hover:border-border hover:bg-card')}>
         <Lightbulb aria-hidden="true" className="size-3.5 shrink-0 text-pine/70" />Hint
       </button>
       <button type="button" className={PILL} onClick={() => onSend(out('just_tell_me'))}>Just tell me</button>
@@ -71,7 +72,7 @@ export function Mastered({ onSend, next }: { onSend: (out: Outgoing) => void; ne
             <span className="text-graphite">Every part of this chapter is at your goal.</span></span>
         </p>
         <div className="flex flex-wrap gap-2">
-          <Button type="button" variant="outline" className="bg-white" onClick={() => onSend(out('review'))}>
+          <Button type="button" variant="outline" className="bg-card" onClick={() => onSend(out('review'))}>
             <RotateCcw />Review this chapter</Button>
           {next && <Button type="button" onClick={next}>Next chapter</Button>}
         </div>

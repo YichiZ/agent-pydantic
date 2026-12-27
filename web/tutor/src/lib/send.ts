@@ -5,8 +5,9 @@ import { limitMessage, parseLimit, type LimitHit } from './limits'
 
 export type Via = 'typed' | 'starter' | 'chip' | 'button'
 export type QuizButton = 'idk' | 'hint' | 'end_quiz'
-/** Learn buttons (§5.7): `review` and `just_tell_me`, `harder`, `easier` use a message; `start_over` makes no model call. */
-export type LearnButton = 'idk' | 'hint' | 'just_tell_me' | 'harder' | 'easier' | 'review' | 'start_over'
+/** Learn buttons (§5.7): `review` and `just_tell_me`, `harder`, `easier` use a message; `start_over` makes no model call;
+ * `round_review` writes a finished round's review and adds no message. */
+export type LearnButton = 'idk' | 'hint' | 'just_tell_me' | 'harder' | 'easier' | 'review' | 'start_over' | 'round_review'
 export type TurnButton = QuizButton | LearnButton
 /** Exactly one of `text` or `button`: a button sends its id and the server writes the message. */
 export type SendInput = { chatId: string | null; projectId: string; userId: string; via: Via }

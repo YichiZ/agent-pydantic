@@ -36,6 +36,7 @@ from agents.tutor import store as stores
 from agents.tutor.agent import Deps, split_suggestions, study_agent, without_suggestions
 from agents.tutor.learn_agent import BUTTON_TEXT as LEARN_BUTTON_TEXT
 from agents.tutor.learn_agent import LearnDeps, learn_agent, now_utc
+from agents.tutor.learn_review import write_review
 
 NO_SECRET = "TUTOR_SECRET is not set: the server needs the secret the Edge Function sends as X-Tutor-Secret"
 NO_DB = "the tutor can't reach its database; try again"  # fixed: connect errors name the host and user
@@ -49,7 +50,7 @@ HINT_USED = "hint already used for this question"
 # Buttons are ids: the server writes the user's text, so a typed message can never pass as a free button.
 BUTTON_TEXT = {"idk": "I don't know.", "hint": "Give me a hint.", "end_quiz": "End quiz."}
 QUIZ_ENDED = "Quiz ended. Ask anything, or start another quiz."
-FREE_BUTTONS = ("idk", "hint", "end_quiz", "start_over")  # don't use a monthly message (§4.5.1)
+FREE_BUTTONS = ("idk", "hint", "end_quiz", "start_over", learn.REVIEWED)  # don't use a monthly message (§4.5.1)
 LEARN_ONLY = "that button is only for Learn sessions"
 DAILY_LIMIT = int(os.environ.get("TUTOR_DAILY_LIMIT", "1000"))  # every turn bills the owner's model key
 TURN_TIMEOUT_S = 100  # plus ~4 data calls (10 s per httpx phase): under the Edge Function's ~150 s wall clock
@@ -96,7 +97,8 @@ class TurnIn(BaseModel):
     chat_id: UUID
     text: str | None = Field(None, max_length=4000, pattern=r"\S")  # not blank
     via: Literal["typed", "starter", "chip", "button"] | None = None
-    button: Literal["idk", "hint", "end_quiz", "just_tell_me", "harder", "easier", "review", "start_over"] | None = None
+    button: Literal["idk", "hint", "end_quiz", "just_tell_me", "harder", "easier", "review", "start_over",
+                    "round_review"] | None = None
 
     @model_validator(mode="after")
     def text_xor_button(self) -> "TurnIn":
@@ -207,8 +209,11 @@ async def _claimed_turn(store: stores.Store, body: TurnIn, background: Backgroun
             background.add_task(_settle, store, turn_id, "limit", {})
             return _error(429, LIMIT_REACHED)
         started = time.monotonic()
-        out, saved, meta = await (_learn_answer(store, body, claim.chat, session) if session
-                                  else _answer(store, body, claim.chat))
+        if body.button == learn.REVIEWED:
+            out, saved, meta = await _round_review(store, body, claim.chat, session)
+        else:
+            out, saved, meta = await (_learn_answer(store, body, claim.chat, session) if session
+                                      else _answer(store, body, claim.chat))
         meta = {**meta, "latency_ms": round((time.monotonic() - started) * 1000)}
         background.add_task(_settle, store, turn_id, "ok" if saved else "failed", meta)
         return out
@@ -324,6 +329,16 @@ async def _quietly(fn, *args) -> None:
         log.exception("%s failed", getattr(fn, "__name__", fn))
 
 
+def _turn_error(e: Exception) -> JSONResponse:
+    if isinstance(e, TimeoutError):
+        return _error(504, TOO_SLOW)
+    if isinstance(e, DATA_ERRORS):
+        return _error(502, NO_DB)
+    if isinstance(e, MODEL_ERRORS):
+        return _error(502, NO_MODEL)
+    return _error(502, TURN_FAILED)
+
+
 async def _answer(store: stores.Store, body: TurnIn,
                   chat: stores.Chat) -> tuple[dict | JSONResponse, bool, dict[str, Any]]:
     """(response, saved, activity meta: mode and tokens once the model answered)."""
@@ -345,13 +360,7 @@ async def _answer(store: stores.Store, body: TurnIn,
                                         state)
     except Exception as e:
         log.exception("turn failed for chat %s", body.chat_id)
-        if isinstance(e, TimeoutError):
-            return _error(504, TOO_SLOW), False, meta
-        if isinstance(e, DATA_ERRORS):
-            return _error(502, NO_DB), False, meta
-        if isinstance(e, MODEL_ERRORS):
-            return _error(502, NO_MODEL), False, meta
-        return _error(502, TURN_FAILED), False, meta
+        return _turn_error(e), False, meta
     if not saved:
         return _error(409, BUSY), False, meta
     return _response(split_suggestions(result.output)[0], chat, state), True, meta
@@ -392,13 +401,26 @@ async def _learn_answer(store: stores.Store, body: TurnIn, chat: stores.Chat,
                                         state)
     except Exception as e:
         log.exception("Learn turn failed for chat %s", body.chat_id)
-        if isinstance(e, TimeoutError):
-            return _error(504, TOO_SLOW), False, meta
-        if isinstance(e, DATA_ERRORS):
-            return _error(502, NO_DB), False, meta
-        if isinstance(e, MODEL_ERRORS):
-            return _error(502, NO_MODEL), False, meta
-        return _error(502, TURN_FAILED), False, meta
+        return _turn_error(e), False, meta
     if not saved:
         return _error(409, BUSY), False, meta
     return _learn_response(result.output, chat, state, True), True, meta
+
+
+async def _round_review(store: stores.Store, body: TurnIn, chat: stores.Chat,
+                        session: stores.LearnContext) -> tuple[dict | JSONResponse, bool, dict[str, Any]]:
+    """Writes the review of the round just finished into the session; the conversation is left as it is."""
+    meta: dict[str, Any] = {"mode": "learn"}
+    deps = LearnDeps(store, chat.project_id, body.user_id, chat.id, session, session.state)
+    try:
+        async with asyncio.timeout(TURN_TIMEOUT_S):
+            state, tokens = await write_review(deps, chat.history)
+        meta = {**meta, **tokens}
+        saved = await run_in_threadpool(store.save_learn_turn, chat.id, body.user_id, len(chat.history), [],
+                                        chat.turn_state, state)
+    except Exception as e:
+        log.exception("round review failed for chat %s", body.chat_id)
+        return _turn_error(e), False, meta
+    if not saved:
+        return _error(409, BUSY), False, meta
+    return _learn_response("", chat, state, True), True, meta

@@ -8,16 +8,12 @@ afterEach(cleanup)
 const hrefs = (name: string) => screen.getAllByRole('link', { name }).map((a) => a.getAttribute('href'))
 
 describe('Landing', () => {
-  it('sends Log in to /login and Sign up to /signup', () => {
+  it('sends Log in to /login and Join the waitlist to /signup', () => {
     render(<Landing />)
     expect(hrefs('Log in').length).toBeGreaterThan(0)
     expect(new Set(hrefs('Log in'))).toEqual(new Set(['/login']))
-    expect(new Set(hrefs('Sign up'))).toEqual(new Set(['/signup']))
-  })
-
-  it('sends the main call to action to /signup', () => {
-    render(<Landing />)
-    expect(new Set(hrefs('Create your account'))).toEqual(new Set(['/signup']))
+    expect(new Set(hrefs('Join the waitlist'))).toEqual(new Set(['/signup']))
+    expect(screen.queryByText(/sign up|create your account/i)).toBeNull()
   })
 
   it('swaps the how-it-works preview when a step is picked', () => {
@@ -38,6 +34,13 @@ describe('Landing', () => {
       expect(screen.getByText(limit)).toBeTruthy()
     }
     expect(screen.getByText(/45 days/)).toBeTruthy()
+  })
+
+  it("links each suggested post to its author's own site", () => {
+    render(<Landing />)
+    const posts = within(screen.getByRole('region', { name: /posts you bookmarked/ })).getAllByRole('link')
+    expect(posts.map((a) => new URL(a.getAttribute('href')!).host)).toEqual(
+      ['www.anthropic.com', 'hamel.dev', 'eugeneyan.com', 'lilianweng.github.io'])
   })
 
   it('the tour shows one app page at a time', () => {

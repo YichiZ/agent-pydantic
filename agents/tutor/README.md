@@ -3,12 +3,12 @@
 (Formerly `book_study`.)
 
 A study partner for the material you're preparing from: your own PDF books and web pages. It runs as a web app,
-live at https://main.d1bdtuu1pmh5v9.amplifyapp.com, and as a terminal CLI. Material is grouped into **projects** (one
+live at https://www.lifeopsapp.com, and as a terminal CLI. Material is grouped into **projects** (one
 per area of prep), each with its own **Knowledge Base** of **sources** (a PDF book, a web link, a captured web
-course). Every project belongs to one user; nothing is shared between users. In a project it answers questions only
-from that project's sources, citing `[Source › section path, p. N]` for a PDF and `[Source › section path](url)` for a
-web page, and quizzes you one question at a time, favouring the sections you know least across all the project's
-sources.
+course). Every project belongs to one user; nothing is shared between users. In a project it talks a topic through,
+citing what it takes from that project's sources (`[Source › section path, p. N]` for a PDF, `[Source › section
+path](url)` for a web page) and going beyond them when that helps, and quizzes you one question at a time, favouring
+the sections you know least across all the project's sources.
 
 In the web app:
 
@@ -18,8 +18,9 @@ In the web app:
   them in the background (`indexing.py`, `links.py`).
 - **Chats.** Answers carry citation chips (the section, plus the page for a PDF) and end with up to 3 follow-up chips.
 - **Quiz mode.** While a quiz question is open, **I don't know**, **Hint** and **End quiz** replace the chips.
-- **Learn (Beta).** Socratic mastery of one chapter: a short diagnostic, one question at a time, a skill map with a
-  level from 0 to 5 per subskill, and a final check with a teach-back (`learn.py`, `learn_agent.py`).
+- **Learn (Beta).** Socratic mastery of one chapter: 10 opening questions that find the specific ideas you're missing,
+  then one question at a time aimed at those gaps, each gap after a short worked example, in rounds of 10 with a progress bar and a saved review of each round (your score, the real answers), a skill map with a level from 0 to 5 per subskill, and a final
+  check with a teach-back (`learn.py`, `learn_agent.py`).
 - **Free-plan limits.** 100 messages a month (the free buttons don't count), 2 new projects a month, 25 MB of
   knowledge base and 25 MB of files per user, shown in Profile; a site-wide daily cap sits behind them.
 - **Clean-up.** A daily job (`tutor-cleanup`) deletes free accounts idle 45 days, a week after a warning email, and
@@ -134,7 +135,7 @@ gitignored `agents/tutor/data/`.
 
 ## Web app
 
-Live at https://main.d1bdtuu1pmh5v9.amplifyapp.com.
+Live at https://www.lifeopsapp.com.
 
 | Landing page | Chats: a cited answer with follow-up chips |
 |---|---|
@@ -159,6 +160,9 @@ The Edge Functions do only what the sandbox can't: check the user's JWT, wake th
 body with `user_id` set from the JWT; the server validates the body (400) and every other error is its own.
 The server gives the model 100 s per turn; with its data calls (a 10 s timeout per connect, read or write) it answers within the Edge
 Function's ~150 s wall clock, so the browser gets the tutor's own error rather than the platform's.
+The background indexing job's calls get 60 s instead, and their Postgres functions a 50 s `statement_timeout` (Supabase's
+API role allows 8 s): on the free instance the database can stall for over 10 s when a burst of links follows an idle
+spell. Changing either needs both `tutor migrate` and a new sandbox.
 
 The turn API: `POST /turn {user_id, chat_id, text?, via?, button?}` with exactly one of `text` and `button` (`idk`,
 `hint`, `end_quiz`; the server writes the message, e.g. "Give me a hint."); `via` is `typed`, `starter`, `chip` or
@@ -173,8 +177,8 @@ Pages (`web/tutor/src/lib/route.ts`):
 
 | Path | Page |
 |---|---|
-| `/` | Landing page, with Log in and Sign up at the top right |
-| `/login`, `/signup`, `/forgot-password` | Sign-in pages |
+| `/` | Landing page, with Log in and Join the waitlist at the top right |
+| `/login`, `/signup`, `/forgot-password` | Log in, join the waitlist, reset a password |
 | `/app`, `/app/chats`, `/app/chats/:chatId` | Chats (the default page): thread list and chat |
 | `/app/learn`, `/app/learn/:chatId` | Learn: chapter list and a Learn session |
 | `/app/kb` | Knowledge Base, with a docked chat |
@@ -223,8 +227,18 @@ e2e/screenshots.spec.ts` (skipped without `SHOTS_DIR`).
 5. The browser app: `cd web/tutor && npm install && npm run dev`, with `.env.local` holding `VITE_SUPABASE_URL` and
    `VITE_SUPABASE_ANON_KEY` (see `.env.example`).
 
-Sign-ups are open: anyone who reaches the app can create an account, confirm it by email and reset a forgotten
-password. The app asks Supabase to send those links back to its own origin, so every origin it runs on must be an
+Accounts are by invitation. `/signup` is a waitlist: a visitor leaves an email (`join_waitlist`, the one function a
+signed-out visitor may call; the browser can't read the list). To let people in:
+
+1. `python -m agents tutor waitlist` lists who is waiting, longest wait first.
+2. Supabase → Authentication → Users → **Invite user** emails them a link, which opens the app on "Choose a password".
+   If the link has expired, **Forgot your password?** on the log-in page sends them a new one.
+3. They leave the list when they first open the app; until then they show as `(invited)`.
+
+The waitlist only holds if Supabase refuses public sign-ups: Authentication → Sign In / Providers → turn off **Allow new
+users to sign up**. Otherwise anyone can still create an account through the Auth API. Invites work with it off.
+
+Users can reset a forgotten password. The app asks Supabase to send those links back to its own origin, so every origin it runs on must be an
 allowed redirect URL (see Deploy, step 4). Supabase's built-in email sender only sends a few emails an hour; connect
 your own SMTP provider for real use.
 
@@ -261,7 +275,7 @@ A CLI on an older checkout breaks the same way.
    after `start` (measured 2026-12-19). `status|start|stop|delete [ID]` manage it. New code needs a new `create`;
    then update the `DAYTONA_SANDBOX_ID` secret below and `delete` the old sandbox.
 2. **Edge Functions.** Put `DAYTONA_API_KEY`, `DAYTONA_SANDBOX_ID`, `TUTOR_SECRET` (the server's value) and
-   `ALLOWED_ORIGIN` (the Amplify origin, `https://main.<app id>.amplifyapp.com`, no trailing slash) in a file, then
+   `ALLOWED_ORIGIN` (the web app's address, `https://www.lifeopsapp.com`, no trailing slash; only one is accepted) in a file, then
    `supabase secrets set --project-ref <ref> --env-file <file>` and
    `supabase functions deploy tutor-turn tutor-wake tutor-index otel-relay --project-ref <ref>`. Passing a file keeps the values out of your
    shell history. `otel-relay` carries traces to Logfire and takes its own secret (see Tracing). Supabase provides `SUPABASE_URL` and `SUPABASE_ANON_KEY` to functions itself.
@@ -272,12 +286,12 @@ A CLI on an older checkout breaks the same way.
    and redirects add the single-page-app rule: source
    `</^[^.]+$|\.(?!(css|gif|ico|jpg|js|png|txt|svg|woff|woff2|ttf|map|json|webp)$)([^.]+$)/>`, target `/index.html`,
    type `200 (Rewrite)`. Without it, opening `/login`, `/signup` or `/app` directly (or from an email link) is a 404.
-   The live app is https://main.d1bdtuu1pmh5v9.amplifyapp.com (app id `d1bdtuu1pmh5v9`, region `us-east-1`).
+   The live app is https://www.lifeopsapp.com (app id `d1bdtuu1pmh5v9`, region `us-east-1`).
    Every push to `main` builds and deploys. To check a deploy (after `aws login`):
    `aws amplify list-jobs --region us-east-1 --app-id <app id> --branch-name main --max-items 3` shows each job's
    commit and status; `aws amplify list-apps --region us-east-1` finds the app id.
-4. **Supabase Auth.** In Authentication → URL Configuration, set the Site URL to the Amplify origin and add the redirect
-   URLs `https://main.<app id>.amplifyapp.com/**` and `http://localhost:5173/**` (local dev). Without them,
+4. **Supabase Auth.** In Authentication → URL Configuration, set the Site URL to the web app's address and add the redirect
+   URLs `https://www.lifeopsapp.com/**` and `http://localhost:5173/**` (local dev). Without them,
    confirmation and reset emails fall back to the default `http://localhost:3000`.
 
 5. **Clean-up job (`tutor-cleanup`, step 7).** Daily: warns free accounts idle 38+ days, deletes those warned 7+
@@ -294,7 +308,7 @@ A CLI on an older checkout breaks the same way.
    3. Secrets, from a file as above: `CLEANUP_SECRET` (`openssl rand -hex 32`), `OWNER_EMAIL` (alerts), and for
       sending, once the Resend domain is verified (SPF, DKIM, DMARC): `RESEND_API_KEY`, `CLEANUP_FROM`
       (`Tutor <support@lifeopsapp.com>`) and `CLEANUP_SENDING=on`. `APP_URL` overrides the link in the email (default
-      the Amplify origin). Without `CLEANUP_SENDING=on` and both Resend values, a live run sends nothing and deletes
+      the web app's address). Without `CLEANUP_SENDING=on` and both Resend values, a live run sends nothing and deletes
       no inactive account; it lists who it would warn and delete, and still acts on deletion requests and files.
    4. `supabase functions deploy tutor-cleanup --project-ref <ref>` (`verify_jwt = false` in `supabase/config.toml`:
       the function checks the `x-cleanup-secret` header itself). Supabase provides `SUPABASE_SERVICE_ROLE_KEY`.
@@ -328,9 +342,9 @@ A CLI on an older checkout breaks the same way.
 
 **Checking a deploy.**
 
-- CORS: a preflight must echo only the Amplify origin.
-  `curl -si -X OPTIONS https://<ref>.supabase.co/functions/v1/tutor-turn -H 'Origin: https://main.<app id>.amplifyapp.com' -H 'Access-Control-Request-Method: POST'`
-  shows `access-control-allow-origin: https://main.<app id>.amplifyapp.com`; any other `Origin` gets the same value
+- CORS: a preflight must echo only the web app's address.
+  `curl -si -X OPTIONS https://<ref>.supabase.co/functions/v1/tutor-turn -H 'Origin: https://www.lifeopsapp.com' -H 'Access-Control-Request-Method: POST'`
+  shows `access-control-allow-origin: https://www.lifeopsapp.com`; any other `Origin` gets the same value
   back, so other sites' browsers refuse the reply.
 - Sleep and wake: run the deploy script's `stop`, then send a message on the site. While stopped, Daytona's proxy answers
   `400 SANDBOX_NOT_RUNNING`; `tutor-turn` reports that as asleep, the browser calls `tutor-wake` and resends once.
@@ -343,7 +357,7 @@ A CLI on an older checkout breaks the same way.
   `404 no such chat` means the server looked the chat up through the REST API, with no model call and nothing
   counted; `502 the tutor can't reach its database` means `SUPABASE_URL`, the anon key or the token
   is wrong (or `tutor migrate` hasn't run).
-- The site: open the Amplify origin, sign in, ask a question, and check the reply cites its source.
+- The site: open the web app, sign in, ask a question, and check the reply cites its source.
 
 ### Tracing
 
@@ -369,16 +383,17 @@ Talk to it in plain English; it decides when to search the project's sources and
 project and sees all of that project's sources, never another project's. Run `progress` to see the source, chapter
 and section names it knows (for a web source, each page is one lesson).
 
-**Questions about your sources.** Every claim comes with a citation naming its source, so you can go back and read
-it: `[Source › section path, p. N]` for a PDF, `[Source › page › heading](url)` for a web page. When an answer draws
-on several sources it says which claim came from which, and points out where they disagree. If the sources don't
-cover something, it says so first and labels anything it adds from outside them.
+**Questions about your sources, and beyond them.** What comes from a source has a citation naming it, so you can go
+back and read it: `[Source › section path, p. N]` for a PDF, `[Source › page › heading](url)` for a web page. When an
+answer draws on several sources it says which claim came from which, and points out where they disagree. It also uses
+what it knows (examples, opinions, topics the sources leave out) and makes plain when it goes beyond them.
 
 - Concepts: "What is RAG?", "Explain how sampling temperature works."
 - Comparisons: "When should I finetune instead of using RAG?", "How do the evaluation approaches differ?"
 - Reasons: "Why would you try prompt engineering before finetuning?"
 - Within one source, chapter or lesson: "What does the Hello Interview RAG lesson say about chunking?", "In chapter
   3, what metrics are discussed?" (chapter numbers or names both work)
+- How to study: "How should I learn this?", "I have an interview on Friday and an hour a day. What should I read?"
 - Follow-ups: "Give me an example of that.", "Which page was that on?"
 
 **Quizzes.** One question at a time, testing understanding (explain, why, compare, when), not trivia.
@@ -434,7 +449,7 @@ detail to `agents/tutor/data/eval-runs/<timestamp>.json`.
   sections). Time is embed + SQL per query; cost is query embedding tokens at $0.02/1M.
 - **Answer** (6 cases): one fresh `study_agent()` conversation per case on the real models. `cite`: the answer cites
   the expected section (`[Source › path, p. N]` or `[Source › path](url)`; the source name is dropped before
-  matching). `not_covered`: says "doesn't cover" before any citation. `quiz`: "quiz me
+  matching). `not_covered`: says, in any wording, that the source doesn't have it. `quiz`: "quiz me
   on chapter 6" makes `start_quiz` find a section, ends with a question and writes no attempt (any attempts a run
   creates are deleted). Chat runs on the Codex subscription ($0; tokens reported); cost is query embeddings.
 
@@ -497,6 +512,12 @@ swapped answers → wrong 34/35 (b08's swap was half on-topic; the judge said pa
 | | fact | 5 | 0.90 (4/1/0) | 5/5 | 1.00 / 0.76 | 6.5 s / 7.7 s | 2.2 s / 2.8 s | | |
 | | not_covered | 2 | 1.00 (2/0/0) | n/a | n/a | 6.2 s / 6.4 s | 2.1 s / 2.2 s | | |
 | | paraphrase | 7 | 0.71 (3/4/0) | 5/7 | 0.71 / 0.60 | 8.6 s / 10.2 s | 2.4 s / 3.4 s | | |
+| 2026-12-26 (open prompt; local Postgres, 5 runs at once beside another eval, so times aren't comparable) | all | 35 | 0.84 (25/9/1) | 28/33 | same retrieval | 21.8 s / 45.0 s | not compared | $0.00003 embeddings; tutor 152k in / 9.9k out, judge 22k / 2.4k tokens, Codex $0 | a12 (wrong), b04, a06, c11, b13, b08, c01, a05, a03, d01 |
+| 2026-12-27 (conversational wording: short prose, no bold, light citations; local Postgres, 5 at once) | all | 35 | 0.84 (25/9/1) | 29/33 | same retrieval | 5.5 s / 7.1 s | not compared | embeddings only; tutor 172k in / 8.9k out, judge 21k / 2.2k tokens, Codex $0 | a12 (wrong), b04, a06, c11, a08, b08, c01, a05, a03, d01 |
+
+The open prompt answers more freely, so it leaves out a few more of the course's own details; a12 is "wrong" because it
+says the course overstates a claim, which the judge counts as contradicting the reference. It still said so in all 4
+cases the sources don't cover (2 here, 2 from the book).
 
 Misses track retrieval: the three partials whose expected section was missing or at rank 6 (b08, b04, c11) are the
 three wrong citations. a15 found one of its two sections only at rank 6 and said the lesson didn't cover the second.
@@ -542,6 +563,7 @@ the Novice sessions that leaked twice are left out. "Grading" is agreement with 
 | 1 | llm, aie5 | 9 | 0.98 / 0.95 | 0 | 4.4 s (46 session-min) | $0.00003 embeddings; Codex $0 | 8 of 18 |
 | 2 | llm, aie5 | 9 (1 left out) | 0.97 / 0.86 | 0 | 4.3 s (44 session-min) | $0.00002 embeddings; Codex $0 | 8 of 18 |
 | 3 | llm, aie5, rag, aie6 | 17 (3 left out) | 0.95 / 0.73 | 0 | 5.4 s (122 session-min) | $0.00008 embeddings; Codex $0 | 8 of 18 |
+| 4 (2026-12-26, 10 opening questions and gaps) | llm, aie5 | 8 (1 never started, 3 cut off by model timeouts or a dropped connection) | 0.95 / 0.82 | 0 | 14.8 s, see below (130 session-min) | Codex $0 | 9 of 20 |
 
 Round 3: met 0 invented subskills, answerable, 0 wrong graded correct, misconceptions found (4/4), no loops, no
 flattery, teach-back strictness, spaced review. Missed by a little: coverage (one session at 0.70), grounding (one at
@@ -550,6 +572,16 @@ contradictions in one session, diagnostic gap (the Bluffer at 1.71). Missed by a
 22-36 against 15, because levels 4-5 need two spaced checks per subskill; no Novice session both stayed in its ledger
 and finished within the 80-message cap), and false mastery (2 Bluffer sessions reached level 4 on one subskill; no
 Bluffer reached mastered).
+
+Round 4: every session that started asked exactly 10 opening questions, reached every subskill in them, and kept all
+its new questions on the app's target; no false mastery and no contradictions. Gaps opened / left at the end: Novice
+11/1 and 10/1, Misconceptions 4/0 and 2/0, Expert 0/0 and 1/0, Bluffer 6/2. Messages to mastery: Expert 29 (22 in
+round 3), Misconceptions 57 and 47 (58 and 34); the other sessions hit the cap or were cut off. Missed by a little:
+grounding (one session at 0.86), leaks (0.91), grading (the Bluffer at 0.82). An earlier run the same day is left out:
+other evals ran beside it and 7 of its 8 sessions timed out.
+Time per turn isn't comparable with rounds 1-3: Codex was slow that evening. Timed side by side, the old Learn's first
+turn took 63-98 s and the new one's 80 s or timed out at 100 s; on a quiet connection new turns took 4-6 s (17 s for the first). Input
+per turn is up from about 19k to 25k tokens on these chapters.
 
 ### Edge evals (`edge_evals/`)
 

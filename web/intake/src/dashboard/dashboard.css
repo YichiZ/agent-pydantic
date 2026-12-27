@@ -1,0 +1,80 @@
+main.dashboard {
+  gap: 2rem;
+  width: 100%;
+  max-width: 60rem;
+  margin: 0 auto;
+  padding: 1.5rem 1.5rem 3rem;
+  background: none;
+}
+.dashboard > .alert {
+  margin: 0;
+}
+.dashboard > .plain {
+  align-self: flex-start;
+}
+.dashboard section {
+  display: grid;
+  gap: 0.75rem;
+  justify-items: start;
+}
+.dashboard section + section {
+  padding-top: 1.5rem;
+  border-top: 1px solid var(--rule);
+}
+.counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  list-style: none;
+}
+.counts:empty {
+  display: none;
+}
+/* A number that leads somewhere looks like the app's other links; one that doesn't is a tag. */
+.counts a,
+.counts li:not(:has(a)) {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-height: 2.75rem;
+  padding: 0 0.75rem;
+}
+.counts a {
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  color: var(--pen);
+  text-decoration: none;
+}
+.counts a:hover {
+  background: var(--wash);
+}
+.counts b {
+  font-size: 1.25rem;
+  font-variant-numeric: tabular-nums;
+}
+.dashboard a.primary {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  text-decoration: none;
+}
+.dashboard .plain {
+  min-height: 2.75rem;
+}
+.dashboard table {
+  border-collapse: collapse;
+}
+.dashboard th,
+.dashboard td {
+  padding: 0.5rem 1.5rem 0.5rem 0;
+  border-bottom: 1px solid var(--rule);
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+}
+.dashboard th {
+  overflow-wrap: anywhere;
+}
+.dashboard thead th {
+  color: var(--quiet);
+  font-weight: 400;
+}

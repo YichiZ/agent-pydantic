@@ -4,7 +4,7 @@ import { AuthShell } from '@/components/auth-shell'
 import { UpdatePasswordForm } from '@/components/update-password-form'
 import { Shell } from '@/components/shell/Shell'
 import { isKnownPath, matchApp, navigate, PATHS, usePath } from '@/lib/route'
-import { supabase } from '@/lib/supabase'
+import { invited, supabase } from '@/lib/supabase'
 import { Auth } from '@/pages/Auth'
 import { Landing } from '@/pages/Landing'
 
@@ -32,11 +32,12 @@ export default function App() {
 
 function Authed({ sb }: { sb: SupabaseClient }) {
   const [session, setSession] = useState<Session | null | undefined>(undefined)
-  // Set when the user lands from a reset email: they choose a new password before the app.
-  const [recovering, setRecovering] = useState(savedRecovering)
+  // Set when the user lands from a reset or invite email: they choose a password before the app.
+  const [recovering, setRecovering] = useState(() => invited || savedRecovering())
   const markRecovering = (on: boolean) => { saveRecovering(on); setRecovering(on) }
 
   useEffect(() => {
+    if (invited) saveRecovering(true)  // a reload no longer has the hash
     sb.auth.getSession().then(({ data }) => setSession(data.session))
     const { data } = sb.auth.onAuthStateChange((event, s) => {
       if (event === 'PASSWORD_RECOVERY') markRecovering(true)

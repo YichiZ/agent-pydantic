@@ -209,7 +209,8 @@ proposal; the live run of iteration 1 may change it.
    isn't. Vite and React in `web/intake/`, served by `python -m agents.intake serve`; local only, no login. `run`
    writes one row per event to `healthcare_intake.jobs` in Supabase (`jobs.py`): the event with each OCR word's box,
    `pdf_path`, `status`, `decision`, `output_md`, `error`, time and cost. No Temporal yet.
-3. **Temporal.** `submit` validates the event, inserts the `jobs` row (`pending`) and starts a workflow whose id is the
+3. **Temporal.** Designed with step 4 and public hosting in [temporal-chat-design.md](temporal-chat-design.md), which
+   replaces the details below. `submit` validates the event, inserts the `jobs` row (`pending`) and starts a workflow whose id is the
    job id; the agent runs as an activity that loads the event by job id, so Temporal only sees ids. Fills `job_steps`,
    which the viewer then shows as a timeline. `completed` is written together with `output_md`; the workflow's
    try/except records `failed` (with the error) or `cancelled`. Statuses decided with the user, 2026-12-20. Adds
@@ -236,10 +237,12 @@ proposal; the live run of iteration 1 may change it.
 7. **Never the wrong patient.** Scored record linkage (Fellegi-Sunter, consider Splink); look-alike patients loaded
    into Medplum; transposed and swapped DOBs never auto-match; never match on member ID alone (dependents share it);
    clean new patients become "register new patient", near misses go to review; versioned thresholds.
-8. **Real payer rules.** Line of business and benefit manager (eviCore, Carelon) in the rules; rules versioned by
-   date with a January change; who owns the prior auth (on file, office getting it, we submit) as a `next_action`;
-   red flags go to review; secondary insurance, workers' comp, auto and self-pay held; more than one referral in an
-   event held; deceased patients held.
+8. **Real payer rules (first piece built, 2026-12-22).** Code checks Aetna's published criteria for a lumbar spine and a
+   knee MRI, and refuses READY unless they are met: [criteria-design.md](criteria-design.md). Every other insurer and
+   exam still has only the sample rule. Still to do: line of business and benefit manager (eviCore, Carelon) in the
+   rules; rules versioned by date with a January change; who owns the prior auth (on file, office getting it, we submit)
+   as a `next_action`; red flags go to review; secondary insurance, workers' comp, auto and self-pay held; more than one
+   referral in an event held; deceased patients held.
 9. **Durable under failure.** Same event twice returns the same job (event hash for changed duplicates); safe start
    policies; steps that already succeeded aren't re-run or re-paid; guarded status transitions; reconciler on a
    Temporal Schedule; connection pool; no PHI in Temporal history or Logfire, with a test; crash drills (`kill -9`

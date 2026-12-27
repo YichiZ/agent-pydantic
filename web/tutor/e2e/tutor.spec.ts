@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import {
-  END_QUIZ_REPLY, fakeSupabase, GRADED_REPLY, HINT_REPLY, logIn, PDF_CITE, PROJECT, QUIZ_QUESTION, QUIZ_SECTION,
+  END_QUIZ_REPLY, EXP, fakeSupabase, GRADED_REPLY, HINT_REPLY, JWT, logIn, PDF_CITE, PROJECT, QUIZ_QUESTION, QUIZ_SECTION,
   STARTER_PROJECT, SUGGESTIONS, WEB_CITE,
 } from './fake-supabase'
 
@@ -12,18 +12,44 @@ async function ask(page: Page, question: string) {
   await box(page).press('Enter')
 }
 
-test('landing: Log in and Sign up sit top right; Sign up opens /signup', async ({ page }) => {
+test('landing: Log in and Join the waitlist sit top right; joining from there works', async ({ page }) => {
   await fakeSupabase(page)
   await page.goto('/')
   const header = page.getByRole('banner')
   await expect(header.getByRole('link', { name: 'Log in' })).toBeVisible()
-  const signUp = header.getByRole('link', { name: 'Sign up' })
+  const signUp = header.getByRole('link', { name: 'Join the waitlist' })
   await expect(signUp).toBeVisible()
   const rect = await signUp.boundingBox()
   expect(rect!.x).toBeGreaterThan(page.viewportSize()!.width / 2)
   await signUp.click()
   await expect(page).toHaveURL('/signup')
-  await expect(page.getByRole('heading', { name: 'Create your account' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Join the waitlist' })).toBeVisible()
+  await page.getByLabel('Email').fill('new@example.com')
+  await page.getByRole('button', { name: 'Join the waitlist' }).click()
+  await expect(page.getByRole('status')).toContainText('You’re on the list')
+})
+
+for (const [colorScheme, src] of [['light', '/tour/chat.webp'], ['dark', '/tour/chat-dark.webp']] as const) {
+  test(`landing: the tour shows the app in ${colorScheme} mode`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme })
+    await page.goto('/')
+    const shot = page.getByRole('img', { name: /^The Chats page/ })
+    await shot.scrollIntoViewIfNeeded()
+    await expect(shot).toHaveAttribute('src', src)
+    await expect.poll(() => shot.evaluate((i: HTMLImageElement) => i.naturalWidth)).toBe(1280)
+  })
+}
+
+test('an invite link asks for a password, also after a reload, then opens the app', async ({ page }) => {
+  await fakeSupabase(page)
+  await page.goto(`/#access_token=${JWT}&expires_at=${EXP}&expires_in=3600&refresh_token=refresh&token_type=bearer&type=invite`)
+  await expect(page.getByRole('heading', { name: 'Choose a password' })).toBeVisible()
+  await expect(page).not.toHaveURL(/access_token/)
+  await page.reload()
+  await page.getByLabel('New password').fill('my-password')
+  await page.getByRole('button', { name: 'Save new password' }).click()
+  await expect(page).toHaveURL(/\/app/)
+  await expect(box(page)).toBeVisible()
 })
 
 test('landing: the header anchors reach Learn and the free plan', async ({ page }) => {

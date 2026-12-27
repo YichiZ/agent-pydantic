@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import {
-  groupChapters, nextChapter, parseLearnView, phaseLabel, progress, viewFromChat, type Chapter, type Phase,
+import { answerHistory,
+  groupChapters, nextChapter, parseLearnView, phaseLabel, progress, round, viewFromChat, type Chapter, type Phase,
 } from './learn'
 
-const skill = (level: number, placed = true) => ({ name: `s${level}`, level, placed })
+const skill = (level: number, placed = true) => ({ name: `s${level}`, level, placed, gaps: [] })
 
 function chapter(name: string, collection: string | null, phase?: Phase): Chapter {
   return {
@@ -21,26 +21,39 @@ describe('progress', () => {
 })
 
 describe('phaseLabel', () => {
-  it('names each phase; the diagnostic says how many were answered', () => {
-    expect(phaseLabel({ phase: 'diagnostic', diagnostic_checks: 2 })).toBe('Diagnostic · 2 answered')
-    expect(phaseLabel({ phase: 'learning', diagnostic_checks: 4 })).toBe('Learning')
-    expect(phaseLabel({ phase: 'final', diagnostic_checks: 4 })).toBe('Final check')
-    expect(phaseLabel({ phase: 'mastered', diagnostic_checks: 4 })).toBe('Mastered')
+  it('names each phase; the diagnostic says which question you are on, never past the last', () => {
+    expect((['diagnostic', 'learning', 'final', 'mastered'] as const).map(phaseLabel))
+      .toEqual(['Finding your gaps', 'Closing your gaps', 'Final check', 'Mastered'])
+  })
+})
+
+describe('round', () => {
+  const n = (count: number) => Array<string>(count).fill('correct')
+  it('counts graded answers in rounds of ten', () => {
+    expect(round([])).toEqual({ number: 1, done: 0, justFinished: false })
+    expect(round(n(9))).toEqual({ number: 1, done: 9, justFinished: false })
+    expect(round(n(10))).toEqual({ number: 2, done: 0, justFinished: true })
+    expect(round(n(13))).toEqual({ number: 2, done: 3, justFinished: false })
+  })
+  it('reads saved reviews field by field', () => {
+    const view = viewFromChat({ phase: 'learning', checks: [], reviews: [{ round: 1, items: [{ question: 'Q?', result: 'odd' }] }] }, true)
+    expect(view?.reviews).toEqual([{ round: 1, items: [
+      { question: 'Q?', reply: '', result: 'wrong', answer: '', missing: '', raised: false }] }])
   })
 })
 
 describe('viewFromChat', () => {
   const learn = {
     chapter: null, goal_level: 5, phase: 'learning', turn: 6, review: false, mastered_at: null,
-    subskills: [{ name: 'Tokens', sections: ['a'], level: 3, placed: true }, { name: 'Sampling', sections: [], level: 0, placed: false }],
+    subskills: [{ name: 'Tokens', sections: ['a'], level: 3, placed: true, gaps: ['Mixes up tokens and words'] }, { name: 'Sampling', sections: [], level: 0, placed: false }],
     checks: [{ kind: 'diagnostic', result: 'pass' }, { kind: 'diagnostic', result: 'fail' }, { kind: 'learn', result: 'pass' }],
     events: [], question_open: true, hint_used: true,
   }
 
   it('derives the same view /turn returns', () => {
     expect(viewFromChat(learn, true)).toEqual({
-      phase: 'learning', goal_level: 5, diagnostic_checks: 2, question_open: true, hint_used: true, next_action: 'answer',
-      subskills: [{ name: 'Tokens', level: 3, placed: true }, { name: 'Sampling', level: 0, placed: false }],
+      phase: 'learning', goal_level: 5, diagnostic_checks: 2, question_open: true, hint_used: true, next_action: 'answer', results: ['pass', 'fail', 'pass'], reviews: [],
+      subskills: [{ name: 'Tokens', level: 3, placed: true, gaps: ['Mixes up tokens and words'] }, { name: 'Sampling', level: 0, placed: false, gaps: [] }],
     })
   })
 
@@ -62,9 +75,16 @@ describe('parseLearnView', () => {
     expect(parseLearnView(null)).toBeNull()
     expect(parseLearnView({ phase: 'nope' })).toBeNull()
     expect(parseLearnView({ phase: 'final', goal_level: 7, subskills: [{ name: 'a', level: 9 }], next_action: 'x' })).toEqual({
-      phase: 'final', goal_level: 4, subskills: [{ name: 'a', level: 5, placed: true }], diagnostic_checks: 0,
-      question_open: false, hint_used: false, next_action: null,
+      phase: 'final', goal_level: 4, subskills: [{ name: 'a', level: 5, placed: true, gaps: [] }], diagnostic_checks: 0,
+      question_open: false, hint_used: false, next_action: null, results: [], reviews: [],
     })
+  })
+
+  it('keeps only non-empty strings as gaps', () => {
+    const gaps = (raw: unknown) => parseLearnView({ phase: 'learning', subskills: [{ name: 'a', gaps: raw }] })?.subskills[0].gaps
+    expect(gaps(['one', '', '  ', 3, null, { a: 1 }, 'two'])).toEqual(['one', 'two'])
+    expect(gaps('one')).toEqual([])
+    expect(gaps(null)).toEqual([])
   })
 })
 
@@ -84,4 +104,24 @@ describe('nextChapter', () => {
     expect(nextChapter(rows, rows[3])?.source).toBe('A')
     expect(nextChapter([rows[1], rows[3]], rows[1])).toBeNull()
   })
+})
+
+describe('answerHistory', () => {
+  const said = (...texts: string[]) => texts.map((text, ord) => ({ ord, role: ord % 2 ? 'assistant' as const : 'user' as const, text }))
+  const rows = said("Let's begin.", 'Ten questions.\n\nWhat is a token?', 'A word.', 'Noted.\n\nWhy sample?',
+    'Give me a hint.', 'Think of dice.', 'For variety.', 'Right.\n\n```example\nCase: C\n\n1. App: a\n```\nWhat happens here?', 'It stops.', 'Yes.')
+  const checks = [{ turn: 2, result: 'partial', kind: 'diagnostic' }, { turn: 4, result: 'correct', kind: 'diagnostic' },
+    { turn: 5, result: 'wrong', kind: 'practice' }]
+
+  it('pairs each graded answer with its question, past hints and worked examples', () => {
+    expect(answerHistory({ checks }, rows).map((a) => [a.question, a.reply, a.result])).toEqual([
+      ['What is a token?', 'A word.', null], ['Why sample?', 'For variety.', null], ['What happens here?', 'It stops.', 'wrong']])
+  })
+  it('takes a reviewed round from its review and shows an unreviewed finished round with its grades', () => {
+    const ten = Array.from({ length: 11 }, () => checks[0])
+    const item = { question: 'Q', reply: 'R', result: 'correct', answer: 'Real', missing: '', raised: true }
+    expect(answerHistory({ checks: ten, reviews: [{ round: 1, items: Array(10).fill(item) }] }, rows)[9]).toEqual(item)
+    expect(answerHistory({ checks: ten }, rows)[9].result).toBe('partial')
+  })
+  it('is empty for a plain chat', () => expect(answerHistory(null, rows)).toEqual([]))
 })

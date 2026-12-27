@@ -1,7 +1,7 @@
 import httpx
 import pytest
 
-from agents.intake.medplum import Medplum, MedplumError, dotenv_settings
+from agents.intake.medplum import ENV_VARS, GoogleFhir, Medplum, MedplumError, dotenv_settings, metadata_token
 
 BASE = 'http://medplum.test/'
 
@@ -179,3 +179,94 @@ def test_dotenv_settings_takes_only_what_intake_needs(tmp_path, monkeypatch):
 
     assert dotenv_settings() == {
         'MEDPLUM_BASE_URL': 'http://ehr', 'LOGFIRE_TOKEN': 't', 'DATABASE_URL': 'postgresql://db'}
+
+
+STORE = 'https://healthcare.test/v1/fhirStores/s/fhir'
+
+
+def google(*responses, tokens=('g1', 'g2')):
+    server, supply = Server(*responses), iter(tokens)
+    return server, GoogleFhir(STORE, lambda: next(supply), transport=httpx.MockTransport(server))
+
+
+def found_by(name, *patients):
+    _, client = google(httpx.Response(200, json=bundle(*patients)))
+    with client:
+        return [p['id'] for p in client.search_patients(name, '1980-04-02')]
+
+
+def test_google_searches_by_birthdate_and_sorts():
+    server, client = google(httpx.Response(200, json=bundle(patient(1, given=('Zoe',)), patient(2, given=('Ann',)))))
+    with client:
+        results = client.search_patients('Garcia', '1980-04-02')
+    assert [p['name'] for p in results] == ['Ann Garcia', 'Zoe Garcia']
+    [request] = server.requests
+    assert str(request.url) == f'{STORE}/Patient?birthdate=1980-04-02&_count=100'
+    assert request.headers['authorization'] == 'Bearer g1'
+
+
+@pytest.mark.parametrize('name, found', [
+    ("Deandre O'Connell", True), ('CONNELL', True), ('Conn', True), ('Deandre,', True), ('Mr.', True),
+    ('OConnell', False), ('onnell', False), ('O-Connell', False), ('Jr.', False), ("O'Connéll", False), ('-', False),
+])
+def test_google_matches_names_as_medplum_does(name, found):
+    oconnell = patient(1, given=('Deandre',), family="O'Connell")
+    oconnell = {**oconnell, 'name': [{**oconnell['name'][0], 'prefix': ['Mr.']}]}
+    assert found_by(name, oconnell) == (['p1'] if found else [])
+
+
+def test_google_matches_the_maiden_name_but_not_both_names_joined():
+    friesen = patient(1, name=[{'given': ['Alexandra'], 'family': 'Friesen'}, {'given': ['Alexandra'], 'family': 'Sipes'}])
+    assert found_by('Alexandra Sipes', friesen) == ['p1']
+    assert found_by('Alexandra Sipes-Friesen', friesen) == []
+
+
+@pytest.mark.parametrize('birthdate, message', [
+    ('1985', '400 Invalid date value: 1985'),
+    ('1985-05', '400 Invalid date value: 1985-05'),
+    ('05/28/1985', '400 Invalid format for date search parameter: 05/28/1985'),
+    ('1985-02-30', '400 Invalid format for date search parameter: 1985-02-30'),
+    ('19850528', '400 Invalid format for date search parameter: 19850528'),
+])
+def test_google_refuses_the_birthdates_medplum_refuses(birthdate, message):
+    _, client = google()
+    with client, pytest.raises(MedplumError) as err:
+        client.search_patients('Rogahn', birthdate)
+    assert str(err.value) == message
+
+
+def test_google_coverage_is_oldest_first():
+    coverages = [{'resourceType': 'Coverage', 'id': i, 'period': {'start': start}}
+                 for i, start in (('new', '2020-01-01'), ('old', '1999-01-01'))]
+    server, client = google(httpx.Response(200, json=bundle(*coverages)))
+    with client:
+        assert [c['id'] for c in client.get_coverage('p1')] == ['old', 'new']
+    assert server.requests[0].url.path.endswith('/fhir/Coverage')
+
+
+def test_google_refreshes_its_token_and_reports_errors():
+    outcome = {'resourceType': 'OperationOutcome', 'issue': [{'diagnostics': 'store not found'}]}
+    server, client = google(httpx.Response(401, json={}), httpx.Response(404, json=outcome))
+    with client, pytest.raises(MedplumError, match='^404 store not found$'):
+        client.get_coverage('p1')
+    assert [r.headers['authorization'] for r in server.requests] == ['Bearer g1', 'Bearer g2']
+
+
+def test_from_env_picks_google_without_medplum_settings(monkeypatch):
+    for name in ENV_VARS:
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv('GOOGLE_FHIR_STORE', STORE)
+    with Medplum.from_env() as client:
+        assert isinstance(client, GoogleFhir)
+
+
+def test_metadata_token_asks_the_metadata_server(monkeypatch):
+    def get(url, headers, timeout):
+        assert url.startswith('http://metadata.google.internal/') and headers == {'Metadata-Flavor': 'Google'}
+        return httpx.Response(200, json={'access_token': 'sa'})
+
+    monkeypatch.setattr('agents.intake.medplum.httpx.get', get)
+    assert metadata_token() == 'sa'
+    monkeypatch.setattr('agents.intake.medplum.httpx.get', lambda *a, **k: httpx.Response(404, text='no account'))
+    with pytest.raises(MedplumError, match='404 no account'):
+        metadata_token()

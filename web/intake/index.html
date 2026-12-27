@@ -5,10 +5,135 @@
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="color-scheme" content="light dark" />
-    <title>Referral intake</title>
+    <meta
+      name="description"
+      content="Reads faxed imaging referrals, checks them against the insurer's rules for prior authorization, and hands anything unclear or missing to your staff."
+    />
+    <title>%SITE_NAME%: check a referral before you ask the insurer</title>
+    <link rel="stylesheet" href="/src/index.css" />
+    <link rel="stylesheet" href="/src/landing/landing.css" />
+    <script type="module" src="/src/landing/main.ts"></script>
   </head>
-  <body>
-    <div id="root"></div>
-    <script type="module" src="/src/main.tsx"></script>
+  <!-- No links to a #hash here: src/landing/nextPage.ts takes them for old links to a referral. -->
+  <body class="landing">
+    <header class="top">
+      <span class="wordmark">%SITE_NAME%</span>
+      <a class="primary" href="/dashboard/">Sign in</a>
+    </header>
+    <main>
+      <div class="opening">
+        <h1>Find what would get a scan refused, before you ask the insurer</h1>
+        <p>
+          Many scans need prior authorization: the insurer has to agree to pay before the visit. %SITE_NAME% reads the referral a
+          doctor faxed you, checks it against the insurer's rules, and shows your staff what is missing.
+        </p>
+      </div>
+
+      <section class="desk" aria-labelledby="example">
+        <h2 id="example">An invented example</h2>
+        <p>The patient, the doctor and the fax are made up. Choose a finding to see where the fax says it.</p>
+        <div class="sheets">
+          <div class="fax-sheet" role="group" aria-label="The fax">
+            <p class="sent"><span>12/21/2026 08:12</span> <span>Page 2 of 4</span></p>
+            <p class="form-name">Order for imaging</p>
+            <dl>
+              <div>
+                <dt>Patient</dt>
+                <dd><span class="ink patient">Marta Lindholm, born 04/18/1971</span></dd>
+              </div>
+              <div>
+                <dt>Exam</dt>
+                <dd><span class="ink exam">MRI lower back, without contrast</span></dd>
+              </div>
+              <div>
+                <dt>Reason</dt>
+                <dd>Low back pain into the left leg. Weaker left ankle reflex.</dd>
+              </div>
+              <div>
+                <dt>Treatment so far</dt>
+                <dd><span class="ink therapy">Physical therapy since 12/07/2026, 2 weeks, 4 visits</span></dd>
+              </div>
+              <div>
+                <dt>Ordered by</dt>
+                <dd>P. Hale, MD</dd>
+              </div>
+            </dl>
+          </div>
+          <fieldset class="slip">
+            <legend>Needs review</legend>
+            <p class="because">The fax shows 2 weeks of therapy. The insurer asks for 6.</p>
+            <label>
+              <input type="radio" name="finding" value="patient" />
+              <span><b>Patient found</b> Name and birth date match the clinic's records.</span>
+            </label>
+            <label>
+              <input type="radio" name="finding" value="exam" />
+              <span><b>Approval needed</b> This insurer wants to approve a lower back MRI first.</span>
+            </label>
+            <label>
+              <input type="radio" name="finding" value="therapy" checked />
+              <span><b>Too little therapy</b> “2 weeks, 4 visits” on page 2. Four weeks short.</span>
+            </label>
+            <p class="next"><b>Next:</b> ask Dr. Hale's office whether there was earlier treatment.</p>
+          </fieldset>
+        </div>
+      </section>
+
+      <section class="reading" aria-labelledby="how">
+        <h2 id="how">What happens to a referral</h2>
+        <ol>
+          <li>
+            <h3>It reads the fax</h3>
+            <p>Every page, scans too. The summary quotes the fax, and a click on a quote shows its place on the page.</p>
+          </li>
+          <li>
+            <h3>It finds the patient</h3>
+            <p>By name and birth date in the clinic's records, with the insurance that was active the day the fax came.</p>
+          </li>
+          <li>
+            <h3>It looks up the insurer's rule</h3>
+            <p>
+              Does this exam need approval, and with which documents? For Aetna's lower back and knee MRIs, the notes are also
+              checked against what Aetna asks for.
+            </p>
+          </li>
+          <li>
+            <h3>It sorts the referral</h3>
+            <p>Ready to request, missing documents, or needs review. Anything unclear goes to a person, with the reason.</p>
+          </li>
+        </ol>
+      </section>
+
+      <section class="reading" aria-labelledby="staff">
+        <h2 id="staff">What your staff still do</h2>
+        <ul>
+          <li>
+            <h3>Decide</h3>
+            <p>One person takes each unclear referral, settles it, and notes how. They also say whether the software was right.</p>
+          </li>
+          <li>
+            <h3>Send the request</h3>
+            <p>
+              It doesn't contact the insurer. Your staff send the request and follow up, and the insurer can still say no.
+            </p>
+          </li>
+          <li>
+            <h3>Call the doctor's office</h3>
+            <p>It says what to ask for. The call or the fax is yours.</p>
+          </li>
+        </ul>
+      </section>
+
+      <section class="reading closing" aria-labelledby="today">
+        <h2 id="today">Where it is today</h2>
+        <div>
+          <p>
+            So far it works with made-up patients only. It can be wrong, so check a summary against the fax before you act on it.
+          </p>
+          <p>Staff with an account can sign in.</p>
+          <a class="primary" href="/dashboard/">Sign in</a>
+        </div>
+      </section>
+    </main>
   </body>
 </html>

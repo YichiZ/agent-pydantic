@@ -40,7 +40,7 @@ export function LoginForm({ sb }: { sb: SupabaseClient }) {
       <div className="flex flex-col gap-4">
         <div className="flex flex-col gap-2">
           <Label htmlFor="email">Email</Label>
-          <Input id="email" type="email" autoComplete="email" required value={email} className="h-11 bg-white"
+          <Input id="email" type="email" autoComplete="email" required value={email} className="h-11 bg-card"
             onChange={(e) => setEmail(e.target.value)} />
         </div>
         <div className="flex flex-col gap-2">
@@ -49,14 +49,14 @@ export function LoginForm({ sb }: { sb: SupabaseClient }) {
             <Link to={PATHS.forgot} className={cn(authLinkClass, 'ml-auto text-sm')}>Forgot your password?</Link>
           </div>
           <Input id="password" type="password" autoComplete="current-password" required value={password}
-            className="h-11 bg-white" onChange={(e) => setPassword(e.target.value)} />
+            className="h-11 bg-card" onChange={(e) => setPassword(e.target.value)} />
         </div>
       </div>
       {captcha.widget}
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
       <Button type="submit" disabled={busy || !captcha.ready} className="h-11 w-full">{busy ? 'Logging in…' : 'Log in'}</Button>
       <p className="text-center text-sm text-graphite">
-        Don&apos;t have an account? <Link to={PATHS.signup} className={authLinkClass}>Sign up</Link>
+        Don&apos;t have an account? <Link to={PATHS.signup} className={authLinkClass}>Join the waitlist</Link>
       </p>
     </form>
   )

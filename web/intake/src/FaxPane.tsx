@@ -1,13 +1,15 @@
 import { useEffect, useRef, useState } from 'react'
-import type { Citation, Page } from './api.ts'
-import { PageImage, PageText } from './PageView.tsx'
+import type { Citation, Page, Shown } from './api.ts'
+import { PageImage, PageText, type LoadImage } from './PageView.tsx'
 
 type Props = {
   pages: Page[]
   citations: Citation[]
-  page: number
-  active: { index: number } | null
+  /** A new object on every click, so clicking the same quote again scrolls back to it. */
+  shown: Shown
+  empty: string
   onPage: (page: number) => void
+  loadImage?: LoadImage
 }
 
 function describe(citation: Citation, page: Page | undefined): string {
@@ -19,12 +21,13 @@ function describe(citation: Citation, page: Page | undefined): string {
   return `Showing “${citation.quote}” on page ${citation.page}`
 }
 
-export function FaxPane({ pages, citations, page, active, onPage }: Props) {
+export function FaxPane({ pages, citations, shown, empty, onPage, loadImage }: Props) {
+  const { page, cite } = shown
   const [zoomed, setZoomed] = useState(false)
   const [ready, setReady] = useState<string | null>(null)
   const scroller = useRef<HTMLDivElement>(null)
   const current = pages.find((candidate) => candidate.page === page)
-  const cited = active ? citations[active.index] : undefined
+  const cited = typeof cite === 'number' ? citations[cite] : (cite ?? undefined)
   const onThisPage = cited?.page === page ? cited : undefined
 
   // Center the quote. Runs again once the image has loaded, because the boxes have no place before that.
@@ -34,16 +37,25 @@ export function FaxPane({ pages, citations, page, active, onPage }: Props) {
     if (!view || !mark) return
     const outer = view.getBoundingClientRect()
     const inner = mark.getBoundingClientRect()
+    // On a low screen the fax doesn't stay in view.
+    if (outer.bottom <= 0 || outer.top >= window.innerHeight) view.scrollIntoView?.({ block: 'center', behavior: 'instant' })
     view.scrollTo({
       top: view.scrollTop + inner.top - outer.top - (outer.height - inner.height) / 2,
       left: view.scrollLeft + inner.left - outer.left - (outer.width - inner.width) / 2,
     })
-  }, [active, page, ready, zoomed])
+  }, [shown, ready, zoomed])
+
+  // On a phone the page buttons are one row that scrolls.
+  const tabs = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const button = tabs.current?.querySelector<HTMLElement>('[aria-current]')
+    if (tabs.current && button) tabs.current.scrollLeft = button.offsetLeft - (tabs.current.clientWidth - button.offsetWidth) / 2
+  }, [page])
 
   return (
     <section className="fax" aria-label="Pages">
       <div className="toolbar">
-        <div className="tabs" role="group" aria-label="Choose a page">
+        <div className="tabs" role="group" aria-label="Choose a page" ref={tabs}>
           {pages.map(({ page: number }) => (
             <button
               key={number}
@@ -66,14 +78,15 @@ export function FaxPane({ pages, citations, page, active, onPage }: Props) {
         {cited && describe(cited, current)}
       </p>
       <div className="scroller" ref={scroller} tabIndex={0} role="region" aria-label={`Page ${page} content`}>
-        {!current && <p className="placeholder">This referral has no pages.</p>}
+        {!current && <p className="placeholder">{empty}</p>}
         {current?.image_url && (
           <PageImage
             key={current.image_url}
             page={current}
-            citations={citations}
+            citations={cited && !citations.includes(cited) ? [...citations, cited] : citations}
             active={onThisPage}
             zoomed={zoomed}
+            loadImage={loadImage}
             onReady={() => setReady(current.image_url)}
           />
         )}

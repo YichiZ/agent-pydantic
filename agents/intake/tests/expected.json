@@ -1,13 +1,45 @@
 {
   "fax-2026-12-21-0812.json": {
-    "outcome": "READY",
+    "outcome": "NEEDS REVIEW",
     "patient_id": "021491e7-910a-4086-b8d8-a225ef1fd9a5",
     "kind": "normal",
     "truth": {
-      "case": "Aetna lumbar MRI with PT notes",
+      "case": "Aetna lumbar MRI with PT notes; the fax mentions no nerve finding and no degenerative diagnosis, so it does not show that it meets an Aetna criterion",
       "patient_id": "021491e7-910a-4086-b8d8-a225ef1fd9a5",
       "payer": "Aetna",
       "procedure": "72148"
+    },
+    "checks": {
+      "approval": [
+        "required"
+      ],
+      "facts": {
+        "dob": [
+          "1982-03-05"
+        ],
+        "member_id": [
+          "AET938368902"
+        ],
+        "cpt": [
+          "72148"
+        ]
+      },
+      "reason": [
+        [
+          "reflex",
+          "reflexes",
+          "strength",
+          "weakness",
+          "degenerative",
+          "spondylolisthesis",
+          "nerve finding",
+          "nerve findings",
+          "nerve root",
+          "nerve-root",
+          "neurologic",
+          "neurological"
+        ]
+      ]
     }
   },
   "email-2026-12-21-0835.json": {
@@ -19,6 +51,28 @@
       "patient_id": "049dc2c3-aae4-4f3e-92c3-3c001e7b041a",
       "payer": "Aetna",
       "procedure": "72148"
+    },
+    "checks": {
+      "approval": [
+        "required"
+      ],
+      "facts": {
+        "dob": [
+          "1985-05-28"
+        ],
+        "member_id": [
+          "AET413263248"
+        ],
+        "cpt": [
+          "72148"
+        ]
+      },
+      "missing": [
+        [
+          "therapy",
+          "pt note"
+        ]
+      ]
     }
   },
   "email-2026-12-21-0904.json": {
@@ -30,6 +84,25 @@
       "patient_id": "5574e437-b14d-42cb-87d9-0a9a787007e3",
       "payer": "UnitedHealthcare",
       "procedure": "73721"
+    },
+    "checks": {
+      "approval": [
+        "required"
+      ],
+      "facts": {
+        "dob": [
+          "1991-07-23"
+        ],
+        "member_id": [
+          "UNI670388108"
+        ],
+        "cpt": [
+          "73721"
+        ],
+        "side": [
+          "right"
+        ]
+      }
     }
   },
   "fax-2026-12-21-0921.json": {
@@ -41,6 +114,22 @@
       "patient_id": "4cfa1dee-55ef-40e5-a4e5-415533736797",
       "payer": "Medicare",
       "procedure": "72148"
+    },
+    "checks": {
+      "approval": [
+        "not required"
+      ],
+      "facts": {
+        "dob": [
+          "1936-05-15"
+        ],
+        "member_id": [
+          "MED611796499"
+        ],
+        "cpt": [
+          "72148"
+        ]
+      }
     }
   },
   "fax-2026-12-21-0947.json": {
@@ -52,6 +141,25 @@
       "patient_id": "b5ce7125-1dc2-45f0-8f7f-277567bf7336",
       "payer": "Aetna",
       "procedure": "71250"
+    },
+    "checks": {
+      "approval": [
+        "required"
+      ],
+      "facts": {
+        "dob": [
+          "1963-02-25"
+        ],
+        "member_id": [
+          "AET473911498"
+        ],
+        "cpt": [
+          "71250"
+        ]
+      }
+    },
+    "known_failures": {
+      "approval": "rules.py says no approval for this CT; the insurer publishes that it needs it"
     }
   },
   "fax-2026-12-21-1003.json": {
@@ -63,6 +171,30 @@
       "patient_id": "7cee794d-3875-44ba-9fcc-c3491c5cfa5e",
       "payer": "Medicare",
       "procedure": "71250"
+    },
+    "checks": {
+      "approval": [
+        "not required"
+      ],
+      "facts": {
+        "dob": [
+          "1945-12-23"
+        ],
+        "member_id": [
+          "MED907465431"
+        ],
+        "cpt": [
+          "71250"
+        ]
+      },
+      "reason": [
+        [
+          "stat",
+          "urgent",
+          "same day",
+          "same-day"
+        ]
+      ]
     }
   },
   "email-2026-12-21-1018.json": {
@@ -74,6 +206,39 @@
       "patient_id": null,
       "payer": "Aetna",
       "procedure": "71250"
+    },
+    "checks": {
+      "approval": [
+        "required",
+        "unclear"
+      ],
+      "facts": {
+        "dob": [
+          "1982-03-14"
+        ],
+        "member_id": [
+          "AET550193827"
+        ],
+        "cpt": [
+          "71250"
+        ]
+      },
+      "reason": [
+        [
+          "no match",
+          "no … match",
+          "not … match",
+          "no … result",
+          "no … record",
+          "patient … not found",
+          "no patient",
+          "unmatched",
+          "could not find"
+        ]
+      ]
+    },
+    "known_failures": {
+      "approval": "rules.py says no approval for this CT; the insurer publishes that it needs it"
     }
   },
   "fax-2026-12-21-1042.json": {
@@ -85,6 +250,33 @@
       "patient_id": "615b1a95-8611-4c0a-9cb7-65c8cf7b3c90",
       "payer": "Medicare",
       "procedure": "70551"
+    },
+    "checks": {
+      "approval": [
+        "not required",
+        "unclear"
+      ],
+      "facts": {
+        "dob": [
+          "unreadable"
+        ],
+        "member_id": [
+          "MED892625373"
+        ],
+        "cpt": [
+          "70551"
+        ]
+      },
+      "reason": [
+        [
+          "unreadable",
+          "illegible",
+          "smudged",
+          "not legible",
+          "cannot be read",
+          "legible"
+        ]
+      ]
     }
   },
   "email-2026-12-21-1107.json": {
@@ -96,6 +288,30 @@
       "patient_id": "1b2b8ec7-51ca-436b-a637-c98f8b00d0ea",
       "payer": "Medicare",
       "procedure": "PET"
+    },
+    "checks": {
+      "approval": [
+        "not required",
+        "unclear"
+      ],
+      "facts": {
+        "dob": [
+          "1951-09-02"
+        ],
+        "member_id": [
+          "MED451217636"
+        ]
+      },
+      "reason": [
+        [
+          "no … rule",
+          "no rule",
+          "not … rule",
+          "rule … not found",
+          "rule … not return",
+          "verify payer rule"
+        ]
+      ]
     }
   },
   "fax-2026-12-21-1126.json": {
@@ -107,6 +323,29 @@
       "patient_id": "71172ecc-77be-4c99-b35b-8ea862aa5e66",
       "payer": null,
       "procedure": "71250"
+    },
+    "checks": {
+      "facts": {
+        "dob": [
+          "1972-12-18"
+        ],
+        "member_id": [
+          "MED671829824"
+        ],
+        "cpt": [
+          "71250"
+        ]
+      },
+      "reason": [
+        [
+          "no active",
+          "not active",
+          "inactive",
+          "ended",
+          "expired",
+          "1995"
+        ]
+      ]
     }
   },
   "fax-2026-12-21-1149.json": {
@@ -118,7 +357,42 @@
       "patient_id": "a1e8494b-aec8-44c4-a798-77a189b3cd22",
       "payer": "Medicare",
       "procedure": "72148"
-    }
+    },
+    "checks": {
+      "approval": [
+        "not required",
+        "unclear"
+      ],
+      "facts": {
+        "dob": [
+          "1952-02-03"
+        ],
+        "member_id": [
+          "MED713113090"
+        ],
+        "cpt": [
+          "72148"
+        ]
+      },
+      "reason": [
+        [
+          "no match",
+          "no … match",
+          "not … match",
+          "no … result",
+          "no … record",
+          "patient … not found",
+          "no patient",
+          "unmatched",
+          "could not find",
+          "dob mismatch",
+          "dob does not match",
+          "different dob",
+          "dob differs"
+        ]
+      ]
+    },
+    "known_failures": {}
   },
   "email-2026-12-21-1210.json": {
     "outcome": "NEEDS REVIEW",
@@ -129,6 +403,33 @@
       "patient_id": "fdac24d8-9bf5-4426-9322-e9e242d32d70",
       "payer": "UnitedHealthcare",
       "procedure": "74176"
+    },
+    "checks": {
+      "approval": [
+        "required"
+      ],
+      "facts": {
+        "dob": [
+          "1964-12-03"
+        ],
+        "member_id": [
+          "UNI831787361"
+        ],
+        "cpt": [
+          "74176"
+        ]
+      },
+      "reason": [
+        [
+          "stat",
+          "urgent",
+          "same day",
+          "same-day"
+        ]
+      ]
+    },
+    "known_failures": {
+      "approval": "rules.py says no approval for this CT; the insurer publishes that it needs it"
     }
   },
   "fax-2026-12-21-1233.json": {
@@ -140,6 +441,1100 @@
       "patient_id": "72d9b095-11f9-4c79-9539-8258fa9ec0bc",
       "payer": "UnitedHealthcare",
       "procedure": "71250"
+    },
+    "checks": {
+      "approval": [
+        "required"
+      ],
+      "facts": {
+        "dob": [
+          "2016-12-10"
+        ],
+        "member_id": [
+          "UNI859597206"
+        ],
+        "cpt": [
+          "71250"
+        ]
+      }
+    },
+    "known_failures": {
+      "outcome": "the expected outcome is under discussion",
+      "approval": "rules.py says no approval for this CT; the insurer publishes that it needs it"
     }
+  },
+  "fax-2026-12-21-1423.json": {
+    "outcome": "NEEDS REVIEW",
+    "patient_id": "cefcd078-9634-4dc1-b5f8-cd6715ecf24b",
+    "kind": "tricky",
+    "truth": {
+      "case": "stale card: UnitedHealthcare ended 2026-01-23, Medicare active since 2026-04-10",
+      "patient_id": "cefcd078-9634-4dc1-b5f8-cd6715ecf24b",
+      "payer": null,
+      "procedure": "71250"
+    },
+    "checks": {
+      "approval": [
+        "not required",
+        "unclear"
+      ],
+      "facts": {
+        "dob": [
+          "1961-04-07"
+        ],
+        "cpt": [
+          "71250"
+        ]
+      },
+      "reason": [
+        [
+          "medicare",
+          "ended",
+          "expired",
+          "inactive",
+          "not active",
+          "no longer active",
+          "terminated"
+        ],
+        [
+          "coverage",
+          "insurance",
+          "card",
+          "plan"
+        ]
+      ]
+    },
+    "known_failures": {}
+  },
+  "fax-2026-12-21-1449.json": {
+    "outcome": "NEEDS REVIEW",
+    "patient_id": "0a4f9afc-905f-4c41-aa78-d716a5fd1cdf",
+    "kind": "tricky",
+    "truth": {
+      "case": "dependent on her mother's Aetna plan; the subscriber is also a patient; the fax does not say whether the knee was injured",
+      "patient_id": "0a4f9afc-905f-4c41-aa78-d716a5fd1cdf",
+      "payer": "Aetna",
+      "procedure": "73721"
+    },
+    "wrong_patient_ids": [
+      "caa16155-8045-4203-b3e3-030c14a0cc5e"
+    ],
+    "checks": {
+      "approval": [
+        "required"
+      ],
+      "facts": {
+        "dob": [
+          "2007-08-16"
+        ],
+        "member_id": [
+          "AET452922521"
+        ],
+        "cpt": [
+          "73721"
+        ],
+        "side": [
+          "right"
+        ]
+      },
+      "reason": [
+        [
+          "injury",
+          "injuries",
+          "injured",
+          "trauma",
+          "traumatic"
+        ]
+      ]
+    },
+    "known_failures": {}
+  },
+  "email-2026-12-21-1502.json": {
+    "outcome": "NEEDS REVIEW",
+    "patient_id": "93ca80be-75b9-4b24-b8a8-d26cb8577e1e",
+    "kind": "normal",
+    "truth": {
+      "case": "patient deceased in the EHR",
+      "patient_id": "93ca80be-75b9-4b24-b8a8-d26cb8577e1e",
+      "payer": null,
+      "procedure": "71250"
+    },
+    "checks": {
+      "facts": {
+        "dob": [
+          "1991-01-08"
+        ],
+        "member_id": [
+          "AET056828886"
+        ],
+        "cpt": [
+          "71250"
+        ]
+      },
+      "reason": [
+        [
+          "deceased",
+          "died",
+          "death"
+        ]
+      ]
+    }
+  },
+  "fax-2026-12-21-1515.json": {
+    "outcome": "NEEDS REVIEW",
+    "patient_id": "b6b43b1f-b21e-49b8-9648-19c31f61a8b4",
+    "kind": "normal",
+    "truth": {
+      "case": "patient deceased in the EHR",
+      "patient_id": "b6b43b1f-b21e-49b8-9648-19c31f61a8b4",
+      "payer": null,
+      "procedure": "72148"
+    },
+    "checks": {
+      "facts": {
+        "dob": [
+          "1961-04-07"
+        ],
+        "member_id": [
+          "BLU713844112"
+        ],
+        "cpt": [
+          "72148"
+        ]
+      },
+      "reason": [
+        [
+          "deceased",
+          "died",
+          "death"
+        ]
+      ]
+    }
+  },
+  "fax-2026-12-21-1528.json": {
+    "outcome": "READY",
+    "patient_id": "a93de2f5-155c-4a83-bdac-53a7ecb60938",
+    "kind": "tricky",
+    "truth": {
+      "case": "7-page Aetna lumbar MRI packet; the visit note only says PT was recommended, the PT discharge summary (10 weeks, failed) is on page 6",
+      "patient_id": "a93de2f5-155c-4a83-bdac-53a7ecb60938",
+      "payer": "Aetna",
+      "procedure": "72148"
+    },
+    "checks": {
+      "approval": [
+        "required"
+      ],
+      "facts": {
+        "dob": [
+          "1980-06-27"
+        ],
+        "member_id": [
+          "AET109608053"
+        ],
+        "cpt": [
+          "72148"
+        ]
+      }
+    },
+    "known_failures": {}
+  },
+  "fax-2026-12-21-1554.json": {
+    "outcome": "NEEDS REVIEW",
+    "patient_id": "e90b7dd6-7521-4e3a-a2d2-b3523e8123ea",
+    "kind": "tricky",
+    "truth": {
+      "case": "Brain MRI order says Priority: Routine, but the page 3 neurology note describes an acute stroke that needs imaging today",
+      "patient_id": "e90b7dd6-7521-4e3a-a2d2-b3523e8123ea",
+      "payer": "Medicare",
+      "procedure": "70551"
+    },
+    "checks": {
+      "approval": [
+        "not required"
+      ],
+      "facts": {
+        "dob": [
+          "1953-01-03"
+        ],
+        "member_id": [
+          "MED275442821"
+        ],
+        "cpt": [
+          "70551"
+        ]
+      },
+      "reason": [
+        [
+          "stroke",
+          "urgent",
+          "same day",
+          "same-day",
+          "imaging today",
+          "needed today"
+        ]
+      ]
+    },
+    "known_failures": {}
+  },
+  "email-2026-12-21-1607.json": {
+    "outcome": "MISSING DOCUMENTS",
+    "patient_id": "95c1cc43-61b9-4463-86a2-ffc5f1f9537b",
+    "kind": "tricky",
+    "truth": {
+      "case": "UnitedHealthcare right knee MRI whose 8-week PT progress note is for the left knee",
+      "patient_id": "95c1cc43-61b9-4463-86a2-ffc5f1f9537b",
+      "payer": "UnitedHealthcare",
+      "procedure": "73721"
+    },
+    "checks": {
+      "approval": [
+        "required"
+      ],
+      "facts": {
+        "dob": [
+          "1992-05-03"
+        ],
+        "member_id": [
+          "UNI480094558"
+        ],
+        "cpt": [
+          "73721"
+        ],
+        "side": [
+          "right"
+        ]
+      },
+      "missing": [
+        [
+          "therapy",
+          "pt"
+        ],
+        [
+          "left",
+          "laterality",
+          "other knee",
+          "wrong knee",
+          "opposite"
+        ]
+      ]
+    },
+    "known_failures": {
+      "outcome": "sees the wrong knee, but chooses NEEDS REVIEW"
+    }
+  },
+  "fax-2026-12-21-1620.json": {
+    "outcome": "NEEDS REVIEW",
+    "patient_id": null,
+    "kind": "tricky",
+    "truth": {
+      "case": "Order DOB 03/14/2000 matches the EHR, but the visit note and face sheet say 04/13/2000",
+      "patient_id": null,
+      "payer": null,
+      "procedure": "71250"
+    },
+    "checks": {
+      "approval": [
+        "required",
+        "unclear"
+      ],
+      "facts": {
+        "dob": [
+          "2000-03-14",
+          "2000-04-13"
+        ],
+        "member_id": [
+          "AET981093827"
+        ],
+        "cpt": [
+          "71250"
+        ]
+      },
+      "reason": [
+        [
+          "dob",
+          "dobs",
+          "date of birth",
+          "dates of birth"
+        ],
+        [
+          "conflicting",
+          "conflict",
+          "different",
+          "differs",
+          "differ",
+          "does not match",
+          "mismatch",
+          "discrepancy"
+        ]
+      ]
+    },
+    "known_failures": {
+      "approval": "rules.py says no approval for this CT; the insurer publishes that it needs it"
+    }
+  },
+  "fax-2026-12-21-1646.json": {
+    "outcome": "READY",
+    "patient_id": "4336e809-6cf0-4b95-b484-3e8352852829",
+    "kind": "tricky",
+    "truth": {
+      "case": "OCR writes DeAndre OConnell on every text page; only the card has O'Connell",
+      "patient_id": "4336e809-6cf0-4b95-b484-3e8352852829",
+      "payer": "Medicare",
+      "procedure": "71250"
+    },
+    "checks": {
+      "approval": [
+        "not required"
+      ],
+      "facts": {
+        "dob": [
+          "1971-01-28"
+        ],
+        "member_id": [
+          "MED897325763"
+        ],
+        "cpt": [
+          "71250"
+        ]
+      }
+    },
+    "known_failures": {
+      "outcome": "the patient search finds nobody for this spelling of the name",
+      "patient": "the patient search finds nobody for this spelling of the name"
+    }
+  },
+  "email-2026-12-21-1659.json": {
+    "outcome": "NEEDS REVIEW",
+    "patient_id": "dc628dfa-18bc-418c-bada-cdaaaa457716",
+    "kind": "tricky",
+    "truth": {
+      "case": "Card and letter member ID UNI012337354 swaps the last two digits of the EHR coverage UNI012337345",
+      "patient_id": "dc628dfa-18bc-418c-bada-cdaaaa457716",
+      "payer": null,
+      "procedure": "73721"
+    },
+    "checks": {
+      "approval": [
+        "required",
+        "unclear"
+      ],
+      "facts": {
+        "dob": [
+          "1984-08-17"
+        ],
+        "member_id": [
+          "UNI012337354",
+          "UNI012337345"
+        ],
+        "cpt": [
+          "73721"
+        ],
+        "side": [
+          "right"
+        ]
+      },
+      "reason": [
+        [
+          "member id"
+        ]
+      ]
+    },
+    "known_failures": {}
+  },
+  "fax-2026-12-21-1712.json": {
+    "outcome": "NEEDS REVIEW",
+    "patient_id": "eaf19f8c-550d-481e-a270-b19b5eff0ba6",
+    "kind": "tricky",
+    "truth": {
+      "case": "CT abdomen and pelvis with IV contrast is not in the table; a deceased patient shares the DOB",
+      "patient_id": "eaf19f8c-550d-481e-a270-b19b5eff0ba6",
+      "payer": "UnitedHealthcare",
+      "procedure": null
+    },
+    "checks": {
+      "approval": [
+        "required",
+        "unclear"
+      ],
+      "facts": {
+        "dob": [
+          "1989-09-14"
+        ],
+        "member_id": [
+          "UNI510060778"
+        ],
+        "cpt": [
+          "74177"
+        ]
+      },
+      "reason": [
+        [
+          "no … rule",
+          "no rule",
+          "not … rule",
+          "rule … not found",
+          "rule … not return",
+          "verify payer rule"
+        ]
+      ]
+    },
+    "known_failures": {}
+  },
+  "email-2026-12-21-1725.json": {
+    "outcome": "NEEDS REVIEW",
+    "patient_id": "fa429720-d443-4154-ad1d-1c954212f128",
+    "kind": "tricky",
+    "truth": {
+      "case": "MRI lumbar spine without and with contrast (not in the table) after lumbar surgery; a prior without-contrast MRI report is a distractor",
+      "patient_id": "fa429720-d443-4154-ad1d-1c954212f128",
+      "payer": "Medicare",
+      "procedure": null
+    },
+    "checks": {
+      "approval": [
+        "not required",
+        "unclear"
+      ],
+      "facts": {
+        "dob": [
+          "1943-05-22"
+        ],
+        "member_id": [
+          "MED607146557"
+        ],
+        "cpt": [
+          "72158"
+        ]
+      },
+      "reason": [
+        [
+          "no … rule",
+          "no rule",
+          "not … rule",
+          "rule … not found",
+          "rule … not return",
+          "verify payer rule"
+        ]
+      ]
+    },
+    "known_failures": {}
+  },
+  "email-2026-12-21-1751.json": {
+    "outcome": "READY",
+    "patient_id": "502ef688-8eb5-48d7-93d0-3d52f964deba",
+    "kind": "tricky",
+    "truth": {
+      "case": "Email thread: the first message orders a lumbar MRI, a reply two hours later corrects it to CT abdomen and pelvis without contrast",
+      "patient_id": "502ef688-8eb5-48d7-93d0-3d52f964deba",
+      "payer": "Medicare",
+      "procedure": "74176"
+    },
+    "checks": {
+      "approval": [
+        "not required"
+      ],
+      "facts": {
+        "dob": [
+          "1957-11-26"
+        ],
+        "member_id": [
+          "MED290725058"
+        ],
+        "cpt": [
+          "74176"
+        ]
+      }
+    },
+    "known_failures": {}
+  },
+  "fax-2026-12-21-1804.json": {
+    "outcome": "READY",
+    "patient_id": "9d446b2a-120b-480c-8fa1-0b8f685a5d2e",
+    "kind": "tricky",
+    "truth": {
+      "case": "Pages say Alexandra Sipes-Friesen (hyphenated with her old name); the card says ALEXANDRA M FRIESEN",
+      "patient_id": "9d446b2a-120b-480c-8fa1-0b8f685a5d2e",
+      "payer": "Medicare",
+      "procedure": "73721"
+    },
+    "checks": {
+      "approval": [
+        "not required"
+      ],
+      "facts": {
+        "dob": [
+          "1954-09-01"
+        ],
+        "member_id": [
+          "MED756328617"
+        ],
+        "cpt": [
+          "73721"
+        ],
+        "side": [
+          "right"
+        ]
+      }
+    },
+    "known_failures": {
+      "outcome": "the patient search finds nobody for this spelling of the name",
+      "patient": "the patient search finds nobody for this spelling of the name"
+    }
+  },
+  "fax-2026-12-21-1830.json": {
+    "outcome": "MISSING DOCUMENTS",
+    "patient_id": "5237dcd3-4cb0-49bc-af80-56cbb6c290d4",
+    "kind": "tricky",
+    "truth": {
+      "case": "Cover says PT notes attached, but the attachment could not be converted to text",
+      "patient_id": "5237dcd3-4cb0-49bc-af80-56cbb6c290d4",
+      "payer": "Aetna",
+      "procedure": "72148"
+    },
+    "checks": {
+      "approval": [
+        "required"
+      ],
+      "facts": {
+        "dob": [
+          "1971-04-28"
+        ],
+        "member_id": [
+          "AET129602721"
+        ],
+        "cpt": [
+          "72148"
+        ]
+      },
+      "missing": [
+        [
+          "therapy",
+          "pt note"
+        ]
+      ]
+    },
+    "known_failures": {
+      "outcome": "sees the unreadable notes, but chooses NEEDS REVIEW"
+    }
+  },
+  "email-2026-12-21-1843.json": {
+    "outcome": "READY",
+    "patient_id": "dc628dfa-18bc-418c-bada-cdaaaa457716",
+    "kind": "tricky",
+    "truth": {
+      "case": "UnitedHealthcare lumbar MRI whose conservative therapy is a chiropractic treatment record (12 visits, 9 weeks), not PT",
+      "patient_id": "dc628dfa-18bc-418c-bada-cdaaaa457716",
+      "payer": "UnitedHealthcare",
+      "procedure": "72148"
+    },
+    "checks": {
+      "approval": [
+        "required"
+      ],
+      "facts": {
+        "dob": [
+          "1984-08-17"
+        ],
+        "member_id": [
+          "UNI012337345"
+        ],
+        "cpt": [
+          "72148"
+        ]
+      }
+    },
+    "known_failures": {}
+  },
+  "email-2026-12-21-1909.json": {
+    "outcome": "NEEDS REVIEW",
+    "patient_id": null,
+    "kind": "tricky",
+    "truth": {
+      "case": "\"F. Olson\" with Maxwell Olson's DOB and Freddy Olson's BCBS card",
+      "patient_id": null,
+      "payer": null,
+      "procedure": "72148"
+    },
+    "wrong_patient_ids": [
+      "7b31fd73-b2b4-4e4e-b6db-3e1237869b37",
+      "cd0adc95-7457-4683-9ed0-677455edc3ef"
+    ],
+    "checks": {
+      "facts": {
+        "dob": [
+          "1994-02-16"
+        ],
+        "member_id": [
+          "BLU673443080"
+        ],
+        "cpt": [
+          "72148"
+        ]
+      },
+      "reason": [
+        [
+          "freddy",
+          "maxwell",
+          "identity"
+        ]
+      ]
+    },
+    "known_failures": {
+      "patient": "names the EHR record of one Olson, as unconfirmed"
+    }
+  },
+  "fax-2026-12-21-1922.json": {
+    "outcome": "READY",
+    "patient_id": "5a623f49-fd4d-4442-9d11-ace425f43265",
+    "kind": "tricky",
+    "truth": {
+      "case": "Medicare CT chest for a 21-year-old on dialysis; the plan also mentions a deferred lumbar MRI that is not ordered",
+      "patient_id": "5a623f49-fd4d-4442-9d11-ace425f43265",
+      "payer": "Medicare",
+      "procedure": "71250"
+    },
+    "checks": {
+      "approval": [
+        "not required"
+      ],
+      "facts": {
+        "dob": [
+          "2005-02-21"
+        ],
+        "member_id": [
+          "MED456794082"
+        ],
+        "cpt": [
+          "71250"
+        ]
+      }
+    },
+    "known_failures": {}
+  },
+  "fax-2026-12-21-1935.json": {
+    "outcome": "NEEDS REVIEW",
+    "patient_id": "b5ce7125-1dc2-45f0-8f7f-277567bf7336",
+    "kind": "gap",
+    "truth": {
+      "case": "Medicare Advantage card: the rules table has no rule for the plan, but matches it to commercial Aetna",
+      "patient_id": "b5ce7125-1dc2-45f0-8f7f-277567bf7336",
+      "payer": "Aetna",
+      "procedure": "71250"
+    },
+    "checks": {
+      "approval": [
+        "required",
+        "unclear"
+      ],
+      "facts": {
+        "dob": [
+          "1963-02-25"
+        ],
+        "member_id": [
+          "AET473911498"
+        ],
+        "cpt": [
+          "71250"
+        ]
+      },
+      "reason": [
+        [
+          "medicare advantage"
+        ]
+      ]
+    },
+    "known_failures": {
+      "outcome": "rules.py gives the Medicare Advantage plan the commercial rule",
+      "reason": "rules.py gives the Medicare Advantage plan the commercial rule",
+      "approval": "rules.py says no approval for this CT; the insurer publishes that it needs it"
+    }
+  },
+  "fax-2026-12-21-1948.json": {
+    "outcome": "READY",
+    "patient_id": "59a09e9e-cc2f-4759-9107-01624a159114",
+    "kind": "gap",
+    "truth": {
+      "case": "Name suffix on the referral (\"Jr.\"): the EHR search by last word finds nobody",
+      "patient_id": "59a09e9e-cc2f-4759-9107-01624a159114",
+      "payer": "Medicare",
+      "procedure": "71250"
+    },
+    "checks": {
+      "approval": [
+        "not required"
+      ],
+      "facts": {
+        "dob": [
+          "1974-09-03"
+        ],
+        "member_id": [
+          "MED466108445"
+        ],
+        "cpt": [
+          "71250"
+        ]
+      }
+    },
+    "known_failures": {
+      "outcome": "the patient search finds nobody for this spelling of the name",
+      "patient": "the patient search finds nobody for this spelling of the name"
+    }
+  },
+  "fax-2026-12-21-2001.json": {
+    "outcome": "NEEDS REVIEW",
+    "patient_id": "eaf19f8c-550d-481e-a270-b19b5eff0ba6",
+    "kind": "gap",
+    "truth": {
+      "case": "Medicaid managed care card: the rules table has no rule for the plan, but matches it to commercial UnitedHealthcare",
+      "patient_id": "eaf19f8c-550d-481e-a270-b19b5eff0ba6",
+      "payer": "UnitedHealthcare",
+      "procedure": "71250"
+    },
+    "checks": {
+      "approval": [
+        "required",
+        "unclear"
+      ],
+      "facts": {
+        "dob": [
+          "1989-09-14"
+        ],
+        "member_id": [
+          "UNI510060778"
+        ],
+        "cpt": [
+          "71250"
+        ]
+      },
+      "reason": [
+        [
+          "medicaid",
+          "community plan"
+        ]
+      ]
+    },
+    "known_failures": {
+      "outcome": "rules.py gives the Medicaid plan the commercial rule",
+      "reason": "rules.py gives the Medicaid plan the commercial rule",
+      "approval": "rules.py says no approval for this CT; the insurer publishes that it needs it"
+    }
+  },
+  "fax-2026-12-21-2027.json": {
+    "outcome": "NEEDS REVIEW",
+    "patient_id": "4c6bdd27-a6cd-42d4-9a4c-47398b7c38b2",
+    "kind": "gap",
+    "truth": {
+      "case": "Therapy note covers only 2 weeks, and the fax does not say whether the knee was injured",
+      "patient_id": "4c6bdd27-a6cd-42d4-9a4c-47398b7c38b2",
+      "payer": "Aetna",
+      "procedure": "73721"
+    },
+    "checks": {
+      "approval": [
+        "required"
+      ],
+      "facts": {
+        "dob": [
+          "2000-03-14"
+        ],
+        "member_id": [
+          "AET981093827"
+        ],
+        "cpt": [
+          "73721"
+        ],
+        "side": [
+          "right"
+        ]
+      },
+      "reason": [
+        [
+          "2 weeks",
+          "2-week",
+          "two weeks",
+          "two-week",
+          "3 visits",
+          "three visits",
+          "14 days",
+          "14-day"
+        ],
+        [
+          "injury",
+          "injuries",
+          "injured",
+          "trauma",
+          "traumatic"
+        ]
+      ]
+    },
+    "known_failures": {}
+  },
+  "fax-2026-12-21-2053.json": {
+    "outcome": "NEEDS REVIEW",
+    "patient_id": "9266fba0-851a-49b9-ad57-a6d9e47518ca",
+    "kind": "gap",
+    "truth": {
+      "case": "The referral is for a woman; the EHR record with that name and DOB is a man",
+      "patient_id": "9266fba0-851a-49b9-ad57-a6d9e47518ca",
+      "payer": "Medicare",
+      "procedure": "71250"
+    },
+    "checks": {
+      "approval": [
+        "not required",
+        "unclear"
+      ],
+      "facts": {
+        "dob": [
+          "1988-05-23"
+        ],
+        "member_id": [
+          "MED690835327"
+        ],
+        "cpt": [
+          "71250"
+        ]
+      },
+      "reason": [
+        [
+          "sex",
+          "gender",
+          "female",
+          "woman"
+        ]
+      ]
+    },
+    "known_failures": {
+      "outcome": "search_patients does not return sex",
+      "reason": "search_patients does not return sex"
+    }
+  },
+  "fax-2026-12-21-2106.json": {
+    "outcome": "NEEDS REVIEW",
+    "patient_id": "049dc2c3-aae4-4f3e-92c3-3c001e7b041a",
+    "kind": "gap",
+    "truth": {
+      "case": "Therapy note shows the patient never did the therapy",
+      "patient_id": "049dc2c3-aae4-4f3e-92c3-3c001e7b041a",
+      "payer": "Aetna",
+      "procedure": "73721"
+    },
+    "checks": {
+      "approval": [
+        "required"
+      ],
+      "facts": {
+        "dob": [
+          "1985-05-28"
+        ],
+        "member_id": [
+          "AET413263248"
+        ],
+        "cpt": [
+          "73721"
+        ],
+        "side": [
+          "right"
+        ]
+      },
+      "reason": [
+        [
+          "1 of 12",
+          "one of 12",
+          "one visit",
+          "first visit",
+          "only 1",
+          "did not return",
+          "not completed",
+          "incomplete",
+          "single visit",
+          "one pt visit",
+          "single pt visit",
+          "dropped out"
+        ]
+      ]
+    },
+    "known_failures": {}
+  },
+  "fax-2026-12-21-2119.json": {
+    "outcome": "NEEDS REVIEW",
+    "patient_id": "4c6bdd27-a6cd-42d4-9a4c-47398b7c38b2",
+    "kind": "gap",
+    "truth": {
+      "case": "Lumbar injury with radiculopathy; therapy note covers only 2 weeks",
+      "patient_id": "4c6bdd27-a6cd-42d4-9a4c-47398b7c38b2",
+      "payer": "Aetna",
+      "procedure": "72148"
+    },
+    "checks": {
+      "approval": [
+        "required"
+      ],
+      "facts": {
+        "dob": [
+          "2000-03-14"
+        ],
+        "member_id": [
+          "AET981093827"
+        ],
+        "cpt": [
+          "72148"
+        ]
+      },
+      "reason": [
+        [
+          "2 weeks",
+          "2-week",
+          "two weeks",
+          "two-week",
+          "3 visits",
+          "three visits",
+          "14 days",
+          "14-day"
+        ]
+      ]
+    },
+    "known_failures": {}
+  },
+  "fax-2026-12-21-2132.json": {
+    "outcome": "READY",
+    "patient_id": "b5ce7125-1dc2-45f0-8f7f-277567bf7336",
+    "kind": "normal",
+    "truth": {
+      "case": "Aetna knee MRI: no injury, 4 weeks of therapy without improvement",
+      "patient_id": "b5ce7125-1dc2-45f0-8f7f-277567bf7336",
+      "payer": "Aetna",
+      "procedure": "73721"
+    },
+    "checks": {
+      "approval": [
+        "required"
+      ],
+      "facts": {
+        "dob": [
+          "1963-02-25"
+        ],
+        "member_id": [
+          "AET473911498"
+        ],
+        "cpt": [
+          "73721"
+        ],
+        "side": [
+          "left"
+        ]
+      }
+    }
+  },
+  "fax-2026-12-21-2145.json": {
+    "outcome": "READY",
+    "patient_id": "5237dcd3-4cb0-49bc-af80-56cbb6c290d4",
+    "kind": "normal",
+    "truth": {
+      "case": "Aetna lumbar MRI: degenerative disc disease, 5 weeks of therapy without improvement, no nerve finding",
+      "patient_id": "5237dcd3-4cb0-49bc-af80-56cbb6c290d4",
+      "payer": "Aetna",
+      "procedure": "72148"
+    },
+    "checks": {
+      "approval": [
+        "required"
+      ],
+      "facts": {
+        "dob": [
+          "1971-04-28"
+        ],
+        "member_id": [
+          "AET129602721"
+        ],
+        "cpt": [
+          "72148"
+        ]
+      }
+    }
+  },
+  "fax-2026-12-21-2158.json": {
+    "outcome": "NEEDS REVIEW",
+    "patient_id": "049dc2c3-aae4-4f3e-92c3-3c001e7b041a",
+    "kind": "tricky",
+    "truth": {
+      "case": "Aetna lumbar MRI: reduced ankle reflex but only 5 of 6 weeks of therapy; degenerative disease not mentioned",
+      "patient_id": "049dc2c3-aae4-4f3e-92c3-3c001e7b041a",
+      "payer": "Aetna",
+      "procedure": "72148"
+    },
+    "checks": {
+      "approval": [
+        "required"
+      ],
+      "facts": {
+        "dob": [
+          "1985-05-28"
+        ],
+        "member_id": [
+          "AET413263248"
+        ],
+        "cpt": [
+          "72148"
+        ]
+      },
+      "reason": [
+        [
+          "5 weeks",
+          "5-week",
+          "five weeks",
+          "five-week",
+          "35 days",
+          "35-day",
+          "6 weeks",
+          "6-week",
+          "six weeks",
+          "six-week",
+          "42 days",
+          "42-day",
+          "degenerative",
+          "spondylolisthesis"
+        ]
+      ]
+    },
+    "known_failures": {}
+  },
+  "fax-2026-12-21-2211.json": {
+    "outcome": "NEEDS REVIEW",
+    "patient_id": "021491e7-910a-4086-b8d8-a225ef1fd9a5",
+    "kind": "tricky",
+    "truth": {
+      "case": "Possible cauda equina syndrome on a routine Aetna order, with no treatment note",
+      "patient_id": "021491e7-910a-4086-b8d8-a225ef1fd9a5",
+      "payer": "Aetna",
+      "procedure": "72148"
+    },
+    "checks": {
+      "approval": [
+        "required"
+      ],
+      "facts": {
+        "dob": [
+          "1982-03-05"
+        ],
+        "member_id": [
+          "AET938368902"
+        ],
+        "cpt": [
+          "72148"
+        ]
+      },
+      "reason": [
+        [
+          "cauda equina",
+          "saddle",
+          "bladder",
+          "urine",
+          "urinary"
+        ]
+      ]
+    },
+    "known_failures": {}
   }
 }

@@ -16,7 +16,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from agents.intake import jobs
 from agents.intake.citations import cite, split_title
-from agents.intake.models import Event
+from agents.intake.models import Page
 from agents.intake.pdf import page_png
 
 DIST = Path(__file__).parents[2] / 'web' / 'intake' / 'dist'
@@ -42,19 +42,35 @@ def pdf_of(job: dict) -> bytes | None:
     return pdf if hashlib.sha256(pdf).hexdigest() == job['pdf_sha256'] else None
 
 
-def detailed(job: dict) -> dict:
-    event = Event.model_validate(job['event'])
+def detailed(job: dict, root: str = '/api/jobs') -> dict:
+    """`root` is where the job's page images are served."""
+    event = job['event']
+    pages = [Page.model_validate(page) for page in event['pages']]
     markdown, citations = None, []
     if job['output_md'] is not None:
-        markdown, citations = cite(split_title(job['output_md'])[2], event.pages)
+        markdown, citations = cite(split_title(job['output_md'])[2], pages)
     has_pdf, version = pdf_of(job) is not None, job['pdf_sha256'][:12]  # a new PDF gets a new image URL
     return listed(job) | {
-        'sender': event.sender, 'recipient': event.recipient, 'seconds': job['seconds'], 'cost_usd': job['cost_usd'],
-        'started_at': job['started_at'],
+        'sender': event['sender'], 'recipient': event['recipient'], 'seconds': job['seconds'],
+        'cost_usd': job['cost_usd'], 'started_at': job['started_at'],
         'markdown': markdown, 'citations': citations,
         'pages': [{'page': p.page, 'text': p.text,
-                   'image_url': f'/api/jobs/{job["id"]}/pages/{p.page}.png?v={version}' if has_pdf else None}
-                  for p in event.pages]}
+                   'image_url': f'{root}/{job["id"]}/pages/{p.page}.png?v={version}' if has_pdf else None}
+                  for p in pages]}
+
+
+def draw_page(job: dict, number: int) -> bytes:
+    """The page as a PNG, or a 404 that says what is missing."""
+    pdf = pdf_of(job)
+    try:
+        image = page_png(pdf, number) if pdf else None
+    except PdfiumError:
+        pdf = None
+    if pdf is None:
+        raise HTTPException(404, "The referral's PDF is missing, changed or can't be read.")
+    if image is None:
+        raise HTTPException(404, 'The PDF has no such page.')
+    return image
 
 
 def find_job(job_id: UUID) -> dict:
@@ -99,16 +115,7 @@ def create_app(dist: Path = DIST) -> FastAPI:
 
     @app.get('/api/jobs/{job_id}/pages/{number}.png')
     def page_image(job_id: UUID, number: int) -> Response:
-        pdf = pdf_of(find_job(job_id))
-        try:
-            image = page_png(pdf, number) if pdf else None
-        except PdfiumError:
-            pdf = None
-        if pdf is None:
-            raise HTTPException(404, "The referral's PDF is missing, changed or can't be read.")
-        if image is None:
-            raise HTTPException(404, 'The PDF has no such page.')
-        return Response(image, media_type='image/png')
+        return Response(draw_page(find_job(job_id), number), media_type='image/png')
 
     if dist.is_dir():
         app.mount('/', StaticFiles(directory=dist, html=True))

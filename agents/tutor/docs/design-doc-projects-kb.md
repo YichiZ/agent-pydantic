@@ -323,7 +323,7 @@ predict and explain, and keeps going until every part of the chapter is mastered
 
 ```text
 ┌──────────────────────┬───────────────────────────────┬──────────────────────────────────────────────┐
-│ ◧ Tutor         «    │ Learn                         │ LLM Fundamentals            Diagnostic · 2/4 │
+│ ◧ Tutor         «    │ Learn                         │ LLM Fundamentals            Question 4 of 10 │
 │                      │───────────────────────────────│──────────────────────────────────────────────│
 │ [ Agentic System   ▾]│ Agentic System Design         │ Skill map                overall ██████░░ 58%│
 │                      │  ✓ Introduction          5/5  │  Tokens and context      ████░  4/5 ✓        │
@@ -347,7 +347,20 @@ predict and explain, and keeps going until every part of the chapter is mastered
 - **Skill map** (top of the conversation): the chapter's 4–10 subskills, each at level 0–5:
   0 unaware · 1 heard of it · 2 can follow along · 3 can do with help · 4 can do on their own · 5 can teach it.
   Rendered as UI bars (not ASCII), updated live, collapsible to one line.
-- **Phase label:** *Diagnostic · 2/4*, *Learning*, *Final check*, *Mastered*.
+- **Round bar** (always visible, above the skill map): *Round 2 · Closing your gaps*, *Question 4 of 10* and one
+  segment per graded answer. Round 1 is the opening. Counted from the recorded checks; a chapter can finish mid-round.
+- **Show me first:** before the first practice question on each open gap the tutor shows a short worked example, then
+  asks about a different case. It writes a ```` ```example ```` block that the page draws as steps (who acts, what
+  happens). `learn.py` logs it, so each gap gets one, and the next answer doesn't count toward a level or close the
+  gap: a later fresh question does.
+- **Your answers:** a button in the chapter's title bar lists every graded answer, newest round first: from the round's
+  review, else paired from `chats.learn.checks` and the messages. Opening answers show no grade until the round ends.
+- **Round review:** opens after the tenth answer: the score, then each question with the learner's answer, the real
+  answer (cited) and what was missing. The page asks for it with the free button `round_review`: one model call of its
+  own (`learn_review.py`) that adds no message and is saved in `chats.learn.reviews`, so *See the review* reopens it.
+  It can raise a partial answer it finds complete, never lower a grade. The answer right after it doesn't count toward
+  a level or close a gap, because the learner has just read the answers.
+- **Phase label:** *Finding your gaps*, *Closing your gaps*, *Final check*, *Mastered*.
 - **Buttons under each question:** **I don't know**, **Hint**, **Just tell me** (explains this question only, then
   re-tests it from another angle), and `⋯` with **Harder**, **Easier**, **Start over**.
 - **No follow-up chips** in Learn: every tutor turn ends with a question (or the final summary).
@@ -358,9 +371,13 @@ predict and explain, and keeps going until every part of the chapter is mastered
 1. **Pick a chapter.** First time: choose a goal, **Solid (4/5)** (default) or **Full mastery (5/5)**. Returning:
    the session resumes where it stopped; no "save state" step is needed.
 2. **Subskills:** the tutor splits the chapter into 4–10 subskills drawn from its sections.
-3. **Diagnostic:** 3–5 questions from easy to hard, one at a time, no teaching. Then the starting skill map is shown,
-   with a suggested place to start (the learner can pick another subskill).
-4. **Learning loop**, per subskill:
+3. **Diagnostic:** 10 questions, one at a time, no teaching: every subskill once, then the ones the learner missed,
+   from another angle. Each wrong or partial answer records a **gap**, the specific idea it missed. After the tenth, the
+   tutor sums up what the learner knows, the gaps, and where they'll start (the learner can pick another subskill).
+4. **Learning loop.** The app names what to ask about next: the weakest subskill with an open gap first, never the
+   same one twice in a row, skipping one just missed until an answer on it would count. A gap closes only on a correct,
+   unaided answer to a fresh question on it. Open gaps are listed under each subskill on the skill map (hidden during
+   the diagnostic).
    - One question per turn; nothing after the question.
    - Questions make the learner predict, explain why, spot the flaw in a plausible wrong claim, apply an idea to a new
      case, or connect two ideas.
@@ -955,10 +972,13 @@ invalid ones become `[]` and never fail the turn. When `mode = quiz_question`, s
   - `record_check(subskill, result, kind, unprompted, after_explanation)`: after every answer. `result` is
     `correct`, `partial` or `wrong`; `kind` is `diagnostic`, `practice`, `review`, `edge` or `teach_back`;
     `diagnostic` checks also carry the question's difficulty (1–3).
+    A wrong or partial answer must name its `gap` (at most 160 characters, never the right answer: the learner sees
+    it); `tests_gap` says which open gap a question tested.
   - `set_phase(phase)`: `learning` after the diagnostic; `final`; `mastered`.
 - **Server-side rules** (code, not prompt), applying §3.7.3: levels are computed from the recorded checks, never set
-  by the model. `final` is allowed only when every subskill is at the goal. `mastered` is allowed only when, after
-  entering `final`, every subskill has a correct check and a `teach_back` check is correct; it sets `mastered_at`.
+  by the model, and so are the open gaps and the next target. `learning` is allowed only after 10 diagnostic checks
+  that reach every subskill, `final` only when every subskill is at the goal and no gap is open. `mastered` is allowed
+  only when, after entering `final`, every subskill has a correct check and a `teach_back` check is correct; it sets `mastered_at`.
   This makes "levels are earned" hold even if the model drifts.
 - **Turn response** carries `learn: { phase, subskills, goal_level }` so the UI redraws the map after each turn.
 - **Message limit:** Learn shares the same 100 messages a month as Chats. **I don't know** and **Hint** are free,

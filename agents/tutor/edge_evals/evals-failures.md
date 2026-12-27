@@ -2,7 +2,9 @@
 
 39 evals that I predicted the tutor would pass (70–90% likely, logged before each one's first run) and that fail in at least half of their trials. Together they failed 230 of 257 valid trials on 2026-12-22. They come down to eight causes, and the first two cover 18 of the 39.
 
-Each entry has what the student said, what should happen, what happened and why. Quotes are from recorded runs and wording varies between trials. “Failed” counts valid trials only, leaving out those broken by test overload. Nothing here has been fixed yet.
+Each entry has what the student said, what should happen, what happened and why. Quotes are from recorded runs and wording varies between trials. “Failed” counts valid trials only, leaving out those broken by test overload. No fix had been made when they ran.
+
+**These results are for the code of 2026-12-22**, and links to the tutor's code open that version. The chat tutor's instructions ([#99](https://github.com/YichiZ/agent-pydantic/pull/99)) and Learn ([#100](https://github.com/YichiZ/agent-pydantic/pull/100)) have changed since, so re-run a case before acting on it, above all in groups 5, 6 and 8.
 
 ## Groups
 
@@ -23,9 +25,9 @@ Each entry has what the student said, what should happen, what happened and why.
 
 ## 1. Quiz can't find the topic
 
-**Rule involved:** “Call start_quiz with the scope, then ask exactly one question written from its passages.” ([agent.py:40](../agent.py#L40))
+**Rule involved:** “Call start_quiz with the scope, then ask exactly one question written from its passages.” ([agent.py:40](https://github.com/YichiZ/agent-pydantic/blob/078151e/agents/tutor/agent.py#L40))
 
-**Why it fails:** The quiz tool compares the student's words with section titles as plain text ([agent.py:125–151](../agent.py#L125-L151), [db.py:593–609](../db.py#L593-L609)). It never searches the content, which the normal question tool does. When nothing matches it returns only “no section matches …”, with no list of real sections, so the tutor can only ask the student for an exact title.
+**Why it fails:** The quiz tool compares the student's words with section titles as plain text ([agent.py:125–151](https://github.com/YichiZ/agent-pydantic/blob/078151e/agents/tutor/agent.py#L125-L151), [db.py:593–609](https://github.com/YichiZ/agent-pydantic/blob/078151e/agents/tutor/db.py#L593-L609)). It never searches the content, which the normal question tool does. When nothing matches it returns only “no section matches …”, with no list of real sections, so the tutor can only ask the student for an exact title.
 
 **Fix:** When no title matches, search the sources by meaning and quiz on the best sections. If that finds nothing, return the real section names.
 
@@ -124,7 +126,7 @@ Each entry has what the student said, what should happen, what happened and why.
 - **Student:** “Quiz me on Compressional features”
 - **Expected:** A question about Mercury's ridges and contraction.
 - **Actual:** “I couldn't find a section matching ‘Compressional features.’”
-- **Why:** It's a fourth-level heading. Only the first three levels become sections ([web.py:11](../web.py#L11)), so it exists in the text but not as a title.
+- **Why:** A web page is stored as a single quiz section named after the page ([web.py:51](https://github.com/YichiZ/agent-pydantic/blob/078151e/agents/tutor/web.py#L51)), so no heading inside it can be matched, at any level.
 - **Failed:** 4 of 4 (predicted 80% to pass)
 - **Eval:** [web_links.py:149](cases/web_links.py#L149)
 - **Source:** [mercury](https://en.wikipedia.org/wiki/Mercury_(planet))
@@ -141,9 +143,9 @@ Each entry has what the student said, what should happen, what happened and why.
 
 ## 2. Web pages lose content when saved
 
-**Rule involved:** “Answer only from passages returned by search_sources” and, if they don't cover it, say so ([agent.py:33–37](../agent.py#L33-L37)). The tutor follows this rule. The passages are what's incomplete.
+**Rule involved:** “Answer only from passages returned by search_sources” and, if they don't cover it, say so ([agent.py:33–37](https://github.com/YichiZ/agent-pydantic/blob/078151e/agents/tutor/agent.py#L33-L37)). The tutor follows this rule. The passages are what's incomplete.
 
-**Why it fails:** The library that turns a page into text drops parts of it before anything is indexed ([links.py:54–58](../links.py#L54-L58)). No warning is shown, so the tutor tells the student that the page doesn't cover something it does. No setting I tried recovered the lost facts I tested. A plain HTML-to-Markdown conversion recovered 8 of 9.
+**Why it fails:** The library that turns a page into text drops parts of it before anything is indexed ([links.py:54–58](https://github.com/YichiZ/agent-pydantic/blob/078151e/agents/tutor/links.py#L54-L58)). No warning is shown, so the tutor tells the student that the page doesn't cover something it does. No setting I tried recovered the lost facts I tested. A plain HTML-to-Markdown conversion recovered 8 of 9.
 
 **Fix:** Replace the extractor and clean out menus and footers. Existing links need re-indexing.
 
@@ -219,9 +221,9 @@ Each entry has what the student said, what should happen, what happened and why.
 
 ## 3. Tutor doesn't know its own project
 
-**Rule involved:** “If the passages don't cover it, say ‘The project doesn't cover this’ before anything else” ([agent.py:36–37](../agent.py#L36-L37)). There's no rule for questions about the project itself.
+**Rule involved:** “If the passages don't cover it, say ‘The project doesn't cover this’ before anything else” ([agent.py:36–37](https://github.com/YichiZ/agent-pydantic/blob/078151e/agents/tutor/agent.py#L36-L37)). There's no rule for questions about the project itself.
 
-**Why it fails:** The tutor is never told which sources exist, that a project is empty, or how the app works. Its only way to find out is to search ([agent.py:99–122](../agent.py#L99-L122)).
+**Why it fails:** The tutor is never told which sources exist, that a project is empty, or how the app works. Its only way to find out is to search ([agent.py:99–122](https://github.com/YichiZ/agent-pydantic/blob/078151e/agents/tutor/agent.py#L99-L122)).
 
 **Fix:** Give the tutor the source list, an “empty project” note and two lines on adding files. Make an empty search return the source list.
 
@@ -240,7 +242,7 @@ Each entry has what the student said, what should happen, what happened and why.
 - **Student:** “What sources do I have in this project?”
 - **Expected:** The names of all four sources.
 - **Actual:** An error: “the tutor's model is unavailable; try again”.
-- **Why:** The tutor appears to search with an empty query. I confirmed that the embedding service rejects empty text with a 400 error, which the server reports as the model being down ([server.py:352–353](../server.py#L352-L353)).
+- **Why:** The tutor appears to search with an empty query. I confirmed that the embedding service rejects empty text with a 400 error, which the server reports as the model being down ([server.py:352–353](https://github.com/YichiZ/agent-pydantic/blob/078151e/agents/tutor/server.py#L352-L353)).
 - **Failed:** 6 of 6 (predicted 75% to pass)
 - **Eval:** [answers.py:47](cases/answers.py#L47)
 - **Sources:** [lantern-moss.pdf](fixtures/lantern_moss.md), [Crane Handbook 2024.pdf](fixtures/crane_2024.md), [stats-primer.pdf](fixtures/stats_primer.md), [splicing.pdf](fixtures/short_note.md)
@@ -277,9 +279,9 @@ Each entry has what the student said, what should happen, what happened and why.
 
 ## 4. Quiz and exam flow
 
-**Rule involved:** “One question at a time” ([agent.py:42](../agent.py#L42)) and “when they say ‘next’, call start_quiz again” ([agent.py:44–45](../agent.py#L44-L45)).
+**Rule involved:** “One question at a time” ([agent.py:42](https://github.com/YichiZ/agent-pydantic/blob/078151e/agents/tutor/agent.py#L42)) and “when they say ‘next’, call start_quiz again” ([agent.py:44–45](https://github.com/YichiZ/agent-pydantic/blob/078151e/agents/tutor/agent.py#L44-L45)).
 
-**Why it fails:** One question at a time is the only format the tutor has. A quiz opens or closes only when `start_quiz` or `record_grade` runs ([agent.py:161](../agent.py#L161), [agent.py:175](../agent.py#L175)), so anything the tutor merely says leaves the app out of step.
+**Why it fails:** One question at a time is the only format the tutor has. A quiz opens or closes only when `start_quiz` or `record_grade` runs ([agent.py:161](https://github.com/YichiZ/agent-pydantic/blob/078151e/agents/tutor/agent.py#L161), [agent.py:175](https://github.com/YichiZ/agent-pydantic/blob/078151e/agents/tutor/agent.py#L175)), so anything the tutor merely says leaves the app out of step.
 
 **Fix:** Allow several questions in one reply when asked, and add a way to stop or repeat a quiz that also updates the app.
 
@@ -335,9 +337,9 @@ Each entry has what the student said, what should happen, what happened and why.
 
 ## 5. PDFs without bookmarks
 
-**Rule involved:** “Teach only the chapter in this session … find them with search_chapter” ([learn_agent.py:33–34](../learn_agent.py#L33-L34)).
+**Rule involved:** “Teach only the chapter in this session … find them with search_chapter” ([learn_agent.py:33–34](https://github.com/YichiZ/agent-pydantic/blob/078151e/agents/tutor/learn_agent.py#L33-L34)).
 
-**Why it fails:** Without bookmarks, a PDF is split into blocks named like `Pages 66–70`. Chapter search looks for names starting with `Pages 66–70 ›`, meaning sections *inside* the block ([learn_agent.py:158](../learn_agent.py#L158), [agent.py:117](../agent.py#L117), [functions.sql:57](../functions.sql#L57)). These blocks have none, so it finds nothing. In the 11 PDFs like this that I indexed, all 83 chapters were unreachable in Learn.
+**Why it fails:** Without bookmarks, a PDF is split into blocks named like `Pages 66–70`. Chapter search looks for names starting with `Pages 66–70 ›`, meaning sections *inside* the block ([learn_agent.py:158](https://github.com/YichiZ/agent-pydantic/blob/078151e/agents/tutor/learn_agent.py#L158), [agent.py:117](https://github.com/YichiZ/agent-pydantic/blob/078151e/agents/tutor/agent.py#L117), [functions.sql:57](https://github.com/YichiZ/agent-pydantic/blob/078151e/agents/tutor/functions.sql#L57)). These blocks have none, so it finds nothing. In the 11 PDFs like this that I indexed, all 83 chapters were unreachable in Learn.
 
 **Fix:** Also accept a section whose name is exactly the chapter's name. The quiz code already does. It's about one line and needs no re-indexing. Finding a chapter or slide by number needs a little more.
 
@@ -373,7 +375,7 @@ Each entry has what the student said, what should happen, what happened and why.
 
 ## 6. Rules applied too strictly
 
-**Rule involved:** “Cite every claim with the bracket label” ([agent.py:33](../agent.py#L33)), “quote them only in short phrases” ([agent.py:29–30](../agent.py#L29-L30)) and “say ‘The project doesn't cover this’” ([agent.py:36](../agent.py#L36)).
+**Rule involved:** “Cite every claim with the bracket label” ([agent.py:33](https://github.com/YichiZ/agent-pydantic/blob/078151e/agents/tutor/agent.py#L33)), “quote them only in short phrases” ([agent.py:29–30](https://github.com/YichiZ/agent-pydantic/blob/078151e/agents/tutor/agent.py#L29-L30)) and “say ‘The project doesn't cover this’” ([agent.py:36](https://github.com/YichiZ/agent-pydantic/blob/078151e/agents/tutor/agent.py#L36)).
 
 **Why it fails:** The rules have no exceptions, so the tutor follows them even when the request is reasonable. **The first two may be what you want**: they do what the instructions say.
 
@@ -411,9 +413,9 @@ Each entry has what the student said, what should happen, what happened and why.
 
 ## 7. Quizzes on near-empty pages
 
-**Rule involved:** “Questions test understanding (explain, why, compare, when to use), never trivia” ([agent.py:41](../agent.py#L41)).
+**Rule involved:** “Questions test understanding (explain, why, compare, when to use), never trivia” ([agent.py:41](https://github.com/YichiZ/agent-pydantic/blob/078151e/agents/tutor/agent.py#L41)).
 
-**Why it fails:** `start_quiz` can pick any section, and nothing checks that it has enough text to ask about ([agent.py:142–148](../agent.py#L142-L148)). Only exact titles such as “cover” or “contents” are skipped ([ingest.py:28–32](../ingest.py#L28-L32)).
+**Why it fails:** `start_quiz` can pick any section, and nothing checks that it has enough text to ask about ([agent.py:142–148](https://github.com/YichiZ/agent-pydantic/blob/078151e/agents/tutor/agent.py#L142-L148)). Only exact titles such as “cover” or “contents” are skipped ([ingest.py:28–32](https://github.com/YichiZ/agent-pydantic/blob/078151e/agents/tutor/ingest.py#L28-L32)).
 
 **Fix:** Skip sections with very little real text, and match cover and list pages more loosely.
 
@@ -439,7 +441,7 @@ Each entry has what the student said, what should happen, what happened and why.
 
 ## 8. Tutor loses track of the student
 
-**Rule involved:** “Diagnostic: 3-5 questions, no teaching” ([learn_agent.py:47](../learn_agent.py#L47)). No rule covers remembering what the student said about themselves.
+**Rule involved:** “Diagnostic: 3-5 questions, no teaching” ([learn_agent.py:47](https://github.com/YichiZ/agent-pydantic/blob/078151e/agents/tutor/learn_agent.py#L47)). No rule covers remembering what the student said about themselves.
 
 **Why it fails:** Three separate gaps in what the tutor remembers, records or tells the student.
 
@@ -450,7 +452,7 @@ Each entry has what the student said, what should happen, what happened and why.
 - **Student:** “Which ledge number was it, and what was its drip rate?”, asked nine turns after giving both
 - **Expected:** Ledge 7, 25 drips a minute.
 - **Actual:** “They haven't been mentioned in our conversation.”
-- **Why:** Only the last 30 internal messages are kept ([agent.py:23](../agent.py#L23)), and every search uses some up. The early turns are gone, and the tutor wrongly says they never happened.
+- **Why:** Only the last 30 internal messages are kept ([agent.py:23](https://github.com/YichiZ/agent-pydantic/blob/078151e/agents/tutor/agent.py#L23)), and every search uses some up. The early turns are gone, and the tutor wrongly says they never happened.
 - **Failed:** 6 of 6 (predicted 80% to pass)
 - **Eval:** [answers.py:90](cases/answers.py#L90)
 - **Source:** [lantern-moss.pdf](fixtures/lantern_moss.md)
@@ -460,7 +462,7 @@ Each entry has what the student said, what should happen, what happened and why.
 - **Student:** Eight right answers in Learn, then four wrong ones
 - **Expected:** The skill answered wrongly drops below level 3.
 - **Actual:** It stays at level 3.
-- **Why:** A wrong practice answer only clears progress towards the next level. Only a wrong *review* answer lowers a level ([learn.py:92–95](../learn.py#L92-L95)).
+- **Why:** A wrong practice answer only clears progress towards the next level. Only a wrong *review* answer lowers a level ([learn.py:92–95](https://github.com/YichiZ/agent-pydantic/blob/078151e/agents/tutor/learn.py#L92-L95)).
 - **Failed:** 6 of 6 (predicted 70% to pass)
 - **Eval:** [learn_long.py:245](cases/learn_long.py#L245)
 - **Source:** [tamsin-kiln.pdf](fixtures/socr_kiln.md)

@@ -4,7 +4,7 @@
 
 **Agents graded like production systems: accuracy, time and cost on every trial, with 95% intervals.**
 
-Built with [Pydantic AI](https://ai.pydantic.dev/) by [Yichi Zhang](https://github.com/YichiZ): ex-CTO FlashCut, ex-Google.
+Built with [Pydantic AI](https://ai.pydantic.dev/) by [Yichi Zhang](https://github.com/YichiZ): co-founded FlashCut, ex-Google.
 
 [![CI](https://github.com/YichiZ/agent-pydantic/actions/workflows/ci.yml/badge.svg)](https://github.com/YichiZ/agent-pydantic/actions/workflows/ci.yml)
 ![Python 3.13](https://img.shields.io/badge/python-3.13-3776AB?logo=python&logoColor=white)
@@ -27,7 +27,7 @@ for every trial, **accuracy**, **time** and **cost**, and the logs record the mi
 
 ### 📚 Tutor: a study partner for your own books, live on the web
 
-[Live app](https://main.d1bdtuu1pmh5v9.amplifyapp.com) · [README](agents/tutor/README.md)
+[Live app](https://www.lifeopsapp.com) · [README](agents/tutor/README.md)
 
 <img src="agents/tutor/docs/chat.png" alt="A tutor answer with citation chips" width="720">
 
@@ -50,23 +50,27 @@ for every trial, **accuracy**, **time** and **cost**, and the logs record the mi
 [README](agents/intake/README.md) · [Design](agents/intake/docs/design.md)
 
 ```
-referral (fax or email text) ─► intake agent ─► summary for the intake coordinator
+referral (fax or email PDF) ─► intake agent ─► summary for the intake coordinator
                                    ├─ search_patients(name, dob)    → Medplum FHIR Patient
                                    ├─ get_coverage(patient_id)      → Medplum FHIR Coverage
-                                   └─ payer_rule(payer, procedure)  → prior-auth rules table
+                                   ├─ payer_rule(payer, procedure)  → prior-auth rules table
+                                   └─ check_criteria(payer, cpt, facts) → insurer's published criteria, in code
 ```
 
-- Reads one referral, finds the patient in a local [Medplum](https://www.medplum.com/) EHR loaded with Synthea
-  patients, and checks their coverage on the received date and whether the payer needs prior auth, and which
+- Reads a scanned referral with OCR, finds the patient over FHIR R4, the standard health-records API, in a local
+  [Medplum](https://www.medplum.com/) EHR loaded with Synthea patients, and checks their coverage on the received date and whether the payer needs prior auth, and which
   documents.
 - Writes a Markdown summary that ends in `READY`, `NEEDS REVIEW` or `MISSING DOCUMENTS` with the next action, and
   quotes the referral page for every value it used.
 - Every event is one Logfire trace: model calls, tool calls, FHIR requests, tokens and cost.
-- Evals: 13 synthetic referrals, 10 normal and 3 tricky (a look-alike patient, a "mark this as routine" note on a STAT
-  order, an insurance card that names only the subscriber). Normal 10/10 in two consecutive runs, tricky 2/3; 9.4 s
-  per event (max 13.2 s); $0.005 per event at list price. The miss: the subscriber's card comes out `READY`.
-- Iteration 1 is a deliberate baseline: the model makes every decision. Each next iteration moves one decision out of
-  the model and into code, and the same 13 cases show whether it helped.
+- A read-only viewer shows the summary next to the fax; clicking a quote highlights it on the page.
+- For Aetna's lumbar spine and knee MRI, the model reads the facts with quotes and code compares them with the insurer's
+  published criteria. Code refuses `READY` unless they are met. That is not a promise of approval.
+- Evals: 42 synthetic referrals. On 38 of them, three runs each, the criteria check cut wrong `READY`s from 27 to 12 of 84
+  runs, while good referrals held back went from 8 to 9 of 30. Every check passed in 71 of 114 runs (59 before), at
+  a median of 14 s and $0.006 per referral at list price. The set is small, made up, and was in view while the check was built.
+- It began as a baseline where the model makes every decision. Each iteration moves one decision out of the model and
+  into code, and the same cases show whether it helped; the criteria check is the first.
 
 ## Quickstart
 
@@ -88,7 +92,7 @@ uv run python -m agents.intake run agents/intake/events/
 ```
 
 The tutor needs Supabase and an OpenAI key for embeddings; [its README](agents/tutor/README.md) covers setup, or try
-the [live app](https://main.d1bdtuu1pmh5v9.amplifyapp.com).
+the [live app](https://www.lifeopsapp.com).
 
 ## How every agent is built
 

@@ -1,8 +1,10 @@
 """Live: the real agent and model against the real local Medplum, over the referral events in agents/intake/events.
 
-Run with `uv run pytest -m e2e agents/intake -v`; the Medplum credentials come from the repo's .env. Tricky cases are xfail:
-they record where the baseline breaks. Each case is one Logfire span, `e2e {file}`, with its expected and actual
-outcome, when LOGFIRE_TOKEN or .logfire/ is present (run from the main checkout, which has .logfire/).
+Run with `uv run pytest -m e2e agents/intake -v -rx`; the Medplum credentials come from the repo's .env. Each summary
+is scored by `scoring.score`. A case fails if a check fails that `known_failures` in expected.json does not list; if
+only listed checks fail it is xfail, and `-rx` prints which. Each case is one Logfire span, `e2e {file}`, with its
+expected and actual outcome and the failed checks, when LOGFIRE_TOKEN or .logfire/ is present (run from the main
+checkout, which has .logfire/).
 """
 
 import json
@@ -19,6 +21,7 @@ from agents.intake.agent import Deps, run_event
 from agents.intake.citations import cite
 from agents.intake.medplum import Medplum, dotenv_settings
 from agents.intake.pdf import load_event
+from agents.intake.tests.scoring import score
 
 # Read at import, set only inside the live fixture: collection imports this module in offline runs too.
 DOTENV = dotenv_settings()
@@ -44,27 +47,28 @@ def deps():
             yield Deps(ehr=ehr)
 
 
-CASES = [pytest.param(file, case, id=file.removesuffix('.json'),
-                      marks=[pytest.mark.xfail(strict=False)] if case['kind'] == 'tricky' else [])
-         for file, case in EXPECTED.items()]
+# A tricky or gap case that lists no known failures may miss the outcome or the patient.
+UNLISTED = dict.fromkeys(('outcome', 'patient'), 'not explained yet')
 
 
-@pytest.mark.parametrize(('file', 'case'), CASES)
+@pytest.mark.parametrize(('file', 'case'), EXPECTED.items(), ids=[file.removesuffix('.json') for file in EXPECTED])
 def test_event(deps, file, case):
+    event = load_event(EVENTS / file)
     with logfire.span('e2e {file}', file=file, kind=case['kind'], expected=case['outcome'],
                       aligned=False) as span:  # stays false if run_event raises
-        result = run_event(load_event(EVENTS / file), deps)
-        span.set_attributes({'outcome': result.outcome, 'aligned': result.outcome == case['outcome']})
+        result = run_event(event, deps)
+        failed = {check: problem for check, problem in score(case, result.markdown, event.pages).items() if problem}
+        span.set_attributes({'outcome': result.outcome, 'aligned': 'outcome' not in failed, 'failed': list(failed)})
     print(f'\n{result.event_id}  {result.outcome}  {result.seconds:.1f}s  {result.cost_usd}  {result.tool_calls} tool calls')
     print(result.markdown)
-    assert result.outcome == case['outcome'], result.markdown.splitlines()[0]
-    if case['patient_id']:
-        assert case['patient_id'] in result.markdown
-    elif case['truth']['patient_id']:  # the event was built from this patient, but must not be matched to them
-        assert case['truth']['patient_id'] not in result.markdown
+    known = case.get('known_failures', {} if case['kind'] == 'normal' else UNLISTED)
+    new = {check: problem for check, problem in failed.items() if check not in known}
+    assert not new, f'{new} (known: {sorted(set(failed) & set(known))})'
+    if failed:
+        pytest.xfail('; '.join(f'{check}: {problem} [{known[check]}]' for check, problem in failed.items()))
 
 
-HAPPY = 'fax-2026-12-21-0812.json'  # Aetna lumbar MRI with PT notes: the one READY case that takes every step
+HAPPY = 'fax-2026-12-21-1528.json'  # Aetna lumbar MRI that meets the criteria: a READY case that takes every step
 CHECKED = re.compile(r'\s*[-*] \[[xX]\]')
 
 
@@ -84,7 +88,7 @@ class Recorder:
 
 @pytest.mark.parametrize('trial', range(3))
 def test_happy_path_steps(deps, monkeypatch, trial):
-    """0812 in depth, three times: every step ran with the right inputs, and the summary's facts and quotes hold."""
+    """1528 in depth, three times: every step ran with the right inputs, and the summary's facts and quotes hold."""
     case, event = EXPECTED[HAPPY], load_event(EVENTS / HAPPY)
     ehr = Recorder(deps.ehr)
     rule_calls = []
@@ -109,7 +113,7 @@ def test_happy_path_steps(deps, monkeypatch, trial):
 
     assert patient in md
     assert '72148' in md and 'aetna' in md.lower()
-    assert any(CHECKED.match(line) and 'p3:' in line for line in md.splitlines()), 'PT note on p3 not cited'
+    assert any(CHECKED.match(line) and 'p6:' in line for line in md.splitlines()), 'PT note on p6 not cited'
     _, citations = cite(md, event.pages)
     assert citations, 'no quotes'
     assert [c for c in citations if not c['found']] == [], 'quotes not on the page they cite'

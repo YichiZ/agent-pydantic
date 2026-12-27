@@ -20,13 +20,13 @@ export function AuthHeader({ title, subtitle }: { title: string; subtitle: strin
 export function AuthShell({ children }: { children: ReactNode }) {
   return (
     <div className="flex min-h-svh bg-paper text-ink">
-      <aside className="hidden w-[45%] flex-col justify-between gap-12 bg-ink p-12 text-paper lg:flex">
-        <Brand className="text-paper" />
+      <aside className="hidden w-[45%] flex-col justify-between gap-12 bg-panel p-12 text-panel-foreground lg:flex">
+        <Brand className="text-panel-foreground" />
         <div className="flex max-w-md flex-col gap-10">
           <p className="font-serif text-[2.5rem] leading-[1.1] tracking-[-0.015em]">Every answer cites the page.</p>
           <Specimen />
         </div>
-        <p className="text-sm text-paper/60">Study the books in your project, with a tutor that cites the page.</p>
+        <p className="text-sm text-panel-foreground/60">Study the books in your project, with a tutor that cites the page.</p>
       </aside>
       <main className="flex flex-1 flex-col px-4 py-6 sm:px-8">
         <Brand className="self-start lg:hidden" />

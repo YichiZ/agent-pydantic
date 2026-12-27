@@ -6,7 +6,7 @@ export const FOCUS = 'outline-none focus-visible:ring-2 focus-visible:ring-ring 
 /** Pine button look for a link; `quiet` is the text-link sibling. */
 export const CTA = cn(
   'inline-flex h-11 items-center justify-center rounded-[10px] bg-pine px-5 text-[15px] font-medium text-paper',
-  'shadow-[inset_0_1px_0_rgb(255_255_255/0.12),0_1px_2px_rgb(24_34_43/0.18)] transition-colors hover:bg-[#184A3B]',
+  'shadow-[inset_0_1px_0_rgb(255_255_255/0.12),0_1px_2px_rgb(24_34_43/0.18)] transition-colors hover:bg-[#184A3B] dark:hover:bg-pine/85',
   'active:translate-y-px', FOCUS,
 )
 export const QUIET = cn(

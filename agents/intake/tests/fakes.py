@@ -1,7 +1,13 @@
-"""Test doubles: a fake EHR and a scripted model, so agent tests never touch Medplum or a real model."""
+"""Test doubles: a fake EHR, a scripted model and a fake Supabase, so tests never touch the real ones."""
 
+from uuid import UUID
+
+import httpx
 from pydantic_ai.messages import ModelResponse, TextPart, ToolCallPart
 from pydantic_ai.models.function import FunctionModel
+
+ANA, BEN, GONE, STRANGER, MIA = (UUID(int=n) for n in range(1, 6))
+IDS = {'e30.ana.sig': ANA, 'e30.ben.sig': BEN, 'e30.gone.sig': GONE, 'e30.stranger.sig': STRANGER, 'e30.mia.sig': MIA}
 
 
 class FakeEhr:
@@ -26,14 +32,44 @@ class FakeEhr:
         return self.coverage.get(patient_id, [])
 
 
-def scripted_model(calls: list[tuple[str, dict]], markdown: str) -> FunctionModel:
-    """Makes the listed tool calls in order, one per turn, then answers with `markdown`."""
+def scripted_model(calls: list[tuple[str, dict] | list[tuple[str, dict]]], *answers: str) -> FunctionModel:
+    """Makes the listed tool calls in order, one per turn (or a list of them in one turn), then gives the answers in
+    order, repeating the last."""
 
     def respond(messages, _info):
         turn = sum(isinstance(m, ModelResponse) for m in messages)
         if turn < len(calls):
-            name, args = calls[turn]
-            return ModelResponse(parts=[ToolCallPart(name, args)])
-        return ModelResponse(parts=[TextPart(markdown)])
+            together = calls[turn] if isinstance(calls[turn], list) else [calls[turn]]
+            return ModelResponse(parts=[ToolCallPart(name, args) for name, args in together])
+        return ModelResponse(parts=[TextPart(answers[min(turn - len(calls), len(answers) - 1)])])
 
     return FunctionModel(respond)
+
+
+def add_staff(owner) -> None:
+    """Two employees, one who left, and Mia, a manager. `owner` is the database owner's connection."""
+    owner.execute("""INSERT INTO intake_public.staff (user_id, name, active, role) VALUES (%s, 'Ana', true, 'employee'),
+        (%s, 'Ben', true, 'employee'), (%s, 'Gone', false, 'manager'), (%s, 'Mia', true, 'manager')""",
+                  (ANA, BEN, GONE, MIA))
+
+
+def signed_in(name: str) -> dict:
+    return {'Authorization': f'Bearer e30.{name}.sig'}
+
+
+class FakeSupabase:
+    """Answers /auth/v1/user as Supabase does, or with `broken`, a response or an error."""
+
+    def __init__(self):
+        self.asked, self.broken = [], None
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        self.asked.append(request)
+        if isinstance(self.broken, Exception):
+            raise self.broken
+        if self.broken:
+            return self.broken
+        user = IDS.get(request.headers['authorization'].removeprefix('Bearer '))
+        if user is None:
+            return httpx.Response(403, json={'error_code': 'session_not_found', 'msg': 'secret detail'})
+        return httpx.Response(200, json={'id': str(user), 'email': 'someone@secret.example'})

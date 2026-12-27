@@ -4,8 +4,7 @@ the page it cites."""
 import re
 from itertools import groupby, pairwise
 
-from agents.intake.agent import TITLE_ENDING
-from agents.intake.models import Page, Word
+from agents.intake.models import TITLE_ENDING, Page, Word
 
 # A page reference, or a quote in curly or straight marks. The model mixes them, so the last form takes any pair.
 PAGE_OR_QUOTE = re.compile(r'\bp(?P<page>\d{1,4})\b|“(?P<curly>[^“”]+)”|["“](?P<straight>[^"“”]+)["”]')
@@ -108,10 +107,26 @@ def _pattern(piece: str) -> re.Pattern:
     return re.compile(rf'(?<![^\W_]){pattern}(?![^\W_])', re.IGNORECASE)
 
 
+def _patterns(quote: str) -> list[re.Pattern]:
+    return [_pattern(piece) for piece in SHORTENED.split(quote) if any(map(str.isalnum, piece))]
+
+
+def places(quote: str, page: Page) -> list[tuple[str, int, int]]:
+    """Where the quote is in each reading of the page that has it: the reading's text, start and end."""
+    patterns = _patterns(quote)
+    found = []
+    for _, reading in groupby(page.words, key=lambda word: word.reading):
+        text = ' '.join(word.text for word in reading)
+        spans = _spans(patterns, text)
+        if spans:
+            found.append((text, spans[0][0], spans[-1][1]))
+    return found
+
+
 def find(quote: str, page: Page) -> tuple[bool, list[Box]]:
     """Whether the quote is on the page, and one box per line of it. OCR's spacing and stray marks don't matter, except
     marks between digits; a shortened quote (`a … b`) needs its pieces in order."""
-    patterns = [_pattern(piece) for piece in SHORTENED.split(quote) if any(map(str.isalnum, piece))]
+    patterns = _patterns(quote)
     if not patterns:
         return False, []
     for _, reading in groupby(page.words, key=lambda word: word.reading):  # a match must not span two readings
@@ -121,9 +136,8 @@ def find(quote: str, page: Page) -> tuple[bool, list[Box]]:
     return False, []
 
 
-def _match(patterns: list[re.Pattern], words: list[Word]) -> list[Word] | None:
-    """The words the patterns cover, one after the other, or None if any is missing."""
-    text = ' '.join(word.text for word in words)
+def _spans(patterns: list[re.Pattern], text: str) -> list[tuple[int, int]] | None:
+    """Where each pattern matches, one after the other, or None if any is missing."""
     spans, at = [], 0
     for pattern in patterns:
         match = pattern.search(text, at)
@@ -131,6 +145,14 @@ def _match(patterns: list[re.Pattern], words: list[Word]) -> list[Word] | None:
             return None
         spans.append(match.span())
         at = match.end()
+    return spans
+
+
+def _match(patterns: list[re.Pattern], words: list[Word]) -> list[Word] | None:
+    """The words the patterns cover, one after the other, or None if any is missing."""
+    spans = _spans(patterns, ' '.join(word.text for word in words))
+    if spans is None:
+        return None
     matched, start = [], 0
     for word in words:
         end = start + len(word.text)

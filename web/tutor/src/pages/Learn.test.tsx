@@ -25,8 +25,8 @@ afterEach(() => { cleanup(); vi.clearAllMocks() })
 const sb = {} as SupabaseClient
 const PROJECT = { id: 'p1', name: 'Agentic system design' }
 const view = (over: Partial<LearnView> = {}): LearnView => ({
-  phase: 'learning', goal_level: 5, diagnostic_checks: 3, question_open: true, hint_used: false, next_action: 'answer',
-  subskills: [{ name: 'Tokens', level: 3, placed: true }], ...over,
+  phase: 'learning', goal_level: 5, diagnostic_checks: 3, question_open: true, hint_used: false, next_action: 'answer', results: [], reviews: [],
+  subskills: [{ name: 'Tokens', level: 3, placed: true, gaps: [] }], ...over,
 })
 const chapter = (name: string, session: Chapter['session'] = null): Chapter => ({
   source_id: `src-${name}`, source: name, kind: 'web', collection: 'Hello Interview', sort_order: 1, chapter: null, words: 900, session,
@@ -55,7 +55,7 @@ describe('Learn page', () => {
     vi.mocked(sendMessage).mockResolvedValue({
       chatId: 'l2', reply: 'Q1?', mode: 'answer', suggestions: [], quizSection: null, learn: view({ phase: 'diagnostic' }),
     })
-    vi.mocked(getLearnChat).mockResolvedValue({ id: 'l2', title: 'RAG', view: view({ phase: 'diagnostic' }) })
+    vi.mocked(getLearnChat).mockResolvedValue({ id: 'l2', title: 'RAG', answers: [], view: view({ phase: 'diagnostic' }) })
     renderLearn(null)
     fireEvent.click(await screen.findByRole('button', { name: 'RAG, not started' }))
     expect((screen.getByRole('radio', { name: /Solid/ }) as HTMLInputElement).checked).toBe(true)
@@ -69,7 +69,7 @@ describe('Learn page', () => {
 
   it('an open question: skill map, Learn buttons and the input', async () => {
     vi.mocked(listChapters).mockResolvedValue(ROWS)
-    vi.mocked(getLearnChat).mockResolvedValue({ id: 'l1', title: 'Intro', view: view() })
+    vi.mocked(getLearnChat).mockResolvedValue({ id: 'l1', title: 'Intro', answers: [], view: view() })
     renderLearn('l1')
     expect(await screen.findByRole('group', { name: 'Learn actions' })).toBeTruthy()
     expect(screen.getAllByRole('region', { name: 'Skill map' }).length).toBeGreaterThan(0)
@@ -79,7 +79,7 @@ describe('Learn page', () => {
   it('mastered: the input is replaced by Review and Next chapter', async () => {
     vi.mocked(listChapters).mockResolvedValue(ROWS)
     vi.mocked(getLearnChat).mockResolvedValue({
-      id: 'l1', title: 'Intro', view: view({ phase: 'mastered', question_open: false, next_action: 'review' }),
+      id: 'l1', title: 'Intro', answers: [], view: view({ phase: 'mastered', question_open: false, next_action: 'review' }),
     })
     renderLearn('l1')
     expect(await screen.findByRole('button', { name: 'Review this chapter' })).toBeTruthy()
@@ -89,7 +89,7 @@ describe('Learn page', () => {
 
   it('a session with no messages (started over) shows Start with its goal kept', async () => {
     vi.mocked(listChapters).mockResolvedValue(ROWS)
-    vi.mocked(getLearnChat).mockResolvedValue({ id: 'l1', title: 'Intro', view: view({ next_action: 'start', question_open: false }) })
+    vi.mocked(getLearnChat).mockResolvedValue({ id: 'l1', title: 'Intro', answers: [], view: view({ next_action: 'start', question_open: false }) })
     renderLearn('l1')
     expect(await screen.findByText('Full mastery (5/5)')).toBeTruthy()
     expect(screen.queryByRole('radio')).toBeNull()

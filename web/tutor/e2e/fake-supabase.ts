@@ -107,8 +107,8 @@ const CORS = {
 }
 
 const b64 = (o: object) => Buffer.from(JSON.stringify(o)).toString('base64url')
-const EXP = 4_102_444_800  // 2100-01-01
-const JWT = `${b64({ alg: 'HS256', typ: 'JWT' })}.${b64({ sub: USER.id, email: USER.email, exp: EXP, role: 'authenticated' })}.sig`
+export const EXP = 4_102_444_800  // 2100-01-01
+export const JWT = `${b64({ alg: 'HS256', typ: 'JWT' })}.${b64({ sub: USER.id, email: USER.email, exp: EXP, role: 'authenticated' })}.sig`
 const AUTH_USER = { id: USER.id, email: USER.email, aud: 'authenticated', role: 'authenticated', app_metadata: {}, user_metadata: {}, created_at: '2026-01-01T00:00:00Z' }
 
 /** `?col=eq.value` filter from a PostgREST URL. */
@@ -391,6 +391,7 @@ export async function fakeSupabase(page: Page, opts: Options = {}) {
     switch (`${method} ${url.pathname}`) {
       case 'POST /auth/v1/token':
         return send(200, { access_token: JWT, token_type: 'bearer', expires_in: 3600, expires_at: EXP, refresh_token: 'refresh', user: AUTH_USER })
+      case 'PUT /auth/v1/user':  // set a password
       case 'GET /auth/v1/user':
         return send(200, AUTH_USER)
       case 'POST /auth/v1/logout':
@@ -472,6 +473,8 @@ export async function fakeSupabase(page: Page, opts: Options = {}) {
       }
       case 'GET /rest/v1/chat_messages':
         return send(200, messages.filter((m) => m.chat_id === eq(url, 'chat_id')).map(({ ord, role, text }) => ({ ord, role, text })))
+      case 'POST /rest/v1/rpc/join_waitlist':
+        return send(204)
       // --- step 7: Delete my account (the clean-up job deletes later; the request is all the browser does) ---
       case 'POST /rest/v1/rpc/delete_my_account':
         if (opts.deleteAccountError) return send(500, { message: opts.deleteAccountError })
@@ -510,12 +513,15 @@ export async function fakeSupabase(page: Page, opts: Options = {}) {
 // its turns. Learn chats live in the same chats/messages store as plain chats, with kind 'learn'.
 type LearnPhase = 'diagnostic' | 'learning' | 'final' | 'mastered'
 /** A session that exists before the test starts, on a lesson of PROJECT. */
-export type LearnPreset = { lesson: string; phase: LearnPhase; levels: number[]; goal?: 4 | 5; messages?: [Msg['role'], string][] }
+export type LearnPreset = { lesson: string; phase: LearnPhase; levels: number[]; gaps?: string[][]; goal?: 4 | 5; messages?: [Msg['role'], string][]
+  /** Grades of the answers so far; three opening ones when left out. */
+  results?: string[] }
 type LearnState = {
   chapter: string | null; goal_level: 4 | 5; phase: LearnPhase; turn: number
-  subskills: { name: string; sections: string[]; level: number; placed: boolean }[]
-  checks: { subskills: string[]; result: string; kind: string }[]; events: unknown[]
+  subskills: { name: string; sections: string[]; level: number; placed: boolean; gaps: string[] }[]
+  checks: { subskills: string[]; result: string; kind: string; turn: number }[]; events: unknown[]
   question_open: boolean; hint_used: boolean; mastered_at: string | null; review: boolean
+  reviews?: { round: number; items: Record<string, unknown>[] }[]
 }
 type LearnChat = Chat & { kind: 'learn'; learn: LearnState; learn_source_id: string }
 
@@ -526,6 +532,18 @@ export const LEARN_DIAGNOSTIC = [
   'Why might adding more examples to a prompt make the answer worse?',
 ]
 export const LEARN_QUESTION = 'A long chat starts forgetting its first instructions. What is happening, and what would you change?'
+export const LEARN_EXAMPLE = `Right idea, but not how it gets there.
+
+\`\`\`example
+Title: Booking a table with a tool
+Case: Someone asks an assistant for a table for two tonight.
+1. Model: replies with a request for the booking tool, because it can't act itself.
+2. App: checks the request and runs the tool.
+3. App: adds the result to the conversation and calls the model again.
+So: the model asks, and the app acts. [LLM Fundamentals › Tool use](https://example.com/llm)
+\`\`\`
+
+An assistant is asked to cancel an order. What happens between the request and the reply?`
 export const LEARN_HINT = 'Hint: count what is in the window by the fortieth turn.'
 export const LEARN_TOLD = 'The window is full, so the oldest turns are cut. Now: how would you keep the instructions in?'
 export const LEARN_PDF = { name: 'My notes.pdf', chapters: ['1. Caching', '2. Queues'] }
@@ -539,7 +557,7 @@ const DIAGNOSTIC_LEVELS = [2, 1, 3]
 function learnState(chapter: string | null, goal: 4 | 5): LearnState {
   return {
     chapter, goal_level: goal, phase: 'diagnostic', turn: 0,
-    subskills: LEARN_SUBSKILLS.map((name) => ({ name, sections: [name], level: 0, placed: false })),
+    subskills: LEARN_SUBSKILLS.map((name) => ({ name, sections: [name], level: 0, placed: false, gaps: [] })),
     checks: [], events: [], question_open: false, hint_used: false, mastered_at: null, review: false,
   }
 }
@@ -547,7 +565,7 @@ function learnState(chapter: string | null, goal: 4 | 5): LearnState {
 function learnView(s: LearnState, hasMessages: boolean) {
   const next = !hasMessages ? 'start' : s.phase === 'mastered' && !s.review ? 'review' : s.question_open ? 'answer' : null
   return {
-    phase: s.phase, goal_level: s.goal_level, subskills: s.subskills.map(({ name, level, placed }) => ({ name, level, placed })),
+    phase: s.phase, goal_level: s.goal_level, subskills: s.subskills.map(({ name, level, placed, gaps }) => ({ name, level, placed, gaps })),
     diagnostic_checks: s.checks.filter((c) => c.kind === 'diagnostic').length,
     question_open: s.question_open, hint_used: s.hint_used, next_action: next,
   }
@@ -556,6 +574,16 @@ function learnView(s: LearnState, hasMessages: boolean) {
 /** One Learn turn on `s` (mutated): the reply, or a 409 line. */
 function learnTurn(s: LearnState, body: { text?: string; button?: string }): string | { reply: string } {
   const b = body.button
+  if (b === 'round_review') {
+    const round = Math.floor(s.checks.length / 10)
+    if (!round || s.reviews?.some((x) => x.round === round)) return 'no finished round is waiting for a review'
+    s.reviews = [...(s.reviews ?? []), { round, items: s.checks.slice((round - 1) * 10, round * 10).map((c, i) => ({
+      question: `Question ${i + 1} of the chapter?`, reply: c.result === 'wrong' ? "I don't know." : `My answer ${i + 1}`,
+      result: c.result, answer: `The real answer ${i + 1}. [LLM Fundamentals › Sampling](https://example.com/llm)`,
+      missing: c.result === 'correct' ? '' : 'You left out why it happens.', raised: i === 0,
+    })) }]
+    return { reply: '' }
+  }
   if (b === 'start_over') {
     Object.assign(s, learnState(s.chapter, s.goal_level))
     return { reply: '' }
@@ -582,7 +610,7 @@ function learnTurn(s: LearnState, body: { text?: string; button?: string }): str
     if (s.turn === 1) return { reply: LEARN_DIAGNOSTIC[0] }  // "Let's begin."
     const skill = s.subskills[diag]
     Object.assign(skill, { placed: true, level: b === 'idk' ? 0 : DIAGNOSTIC_LEVELS[diag] })
-    s.checks.push({ subskills: [skill.name], result: b === 'idk' ? 'fail' : 'pass', kind: 'diagnostic' })
+    s.checks.push({ subskills: [skill.name], result: b === 'idk' ? 'wrong' : 'correct', kind: 'diagnostic', turn: s.turn })
     if (diag + 1 < LEARN_DIAGNOSTIC.length) return { reply: LEARN_DIAGNOSTIC[diag + 1] }
     s.phase = 'learning'
     s.subskills.forEach((x) => { x.placed = true })
@@ -592,7 +620,7 @@ function learnTurn(s: LearnState, body: { text?: string; button?: string }): str
   const low = s.subskills.find((x) => x.level < s.goal_level)
   if (low && b !== 'idk') {
     low.level++
-    s.checks.push({ subskills: [low.name], result: 'pass', kind: 'learn' })
+    s.checks.push({ subskills: [low.name], result: 'correct', kind: 'practice', turn: s.turn })
   }
   if (s.subskills.every((x) => x.level >= s.goal_level)) {
     Object.assign(s, { phase: 'mastered', question_open: false, mastered_at: 'now', review: false })
@@ -623,10 +651,11 @@ function fakeLearn({ chats, messages, sources, now, store, presets }: LearnCtx) 
   for (const p of presets) {
     const i = LESSONS.indexOf(p.lesson)
     const chat = create(PROJECT.id, `${PROJECT.id}-src-${i + 1}`, p.lesson, null, p.goal ?? 4)
-    chat.learn.subskills.forEach((x, j) => Object.assign(x, { level: p.levels[j] ?? 0, placed: true }))
+    chat.learn.subskills.forEach((x, j) => Object.assign(x, { level: p.levels[j] ?? 0, placed: true, gaps: p.gaps?.[j] ?? [] }))
     Object.assign(chat.learn, {
       phase: p.phase, question_open: p.phase !== 'mastered', mastered_at: p.phase === 'mastered' ? now() : null,
-      checks: LEARN_DIAGNOSTIC.map((_, j) => ({ subskills: [LEARN_SUBSKILLS[j]], result: 'pass', kind: 'diagnostic' })),
+      checks: (p.results ?? LEARN_DIAGNOSTIC.map(() => 'correct')).map((result, j) => ({
+        subskills: [LEARN_SUBSKILLS[j % LEARN_SUBSKILLS.length]], result, kind: j < 10 ? 'diagnostic' : 'practice', turn: j + 2 })),
     })
     p.messages?.forEach(([role, text], ord) => messages.push({ chat_id: chat.id, ord, role, text }))
   }
@@ -686,7 +715,7 @@ function fakeLearn({ chats, messages, sources, now, store, presets }: LearnCtx) 
     if (typeof out === 'string') return { status: 409, json: { error: out } }
     if (body.button === 'start_over') {
       for (let j = messages.length - 1; j >= 0; j--) if (messages[j].chat_id === chat.id) messages.splice(j, 1)
-    } else {
+    } else if (body.button !== 'round_review') {
       const ord = messages.filter((m) => m.chat_id === chat.id).length
       messages.push({ chat_id: chat.id, ord, role: 'user', text: body.button ? LEARN_BUTTON_TEXT[body.button] : body.text },
         { chat_id: chat.id, ord: ord + 1, role: 'assistant', text: out.reply })
