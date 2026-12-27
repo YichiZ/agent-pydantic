@@ -29,6 +29,7 @@ def test_admits_gap_accepts_any_plain_wording_anywhere():
     assert admits_gap("The course does not recommend a framework; I'd pick the simplest one.")
     assert admits_gap("That isn't covered in your project, but here's how I'd do it.")
     assert admits_gap("I couldn't find a recommendation for that in the book.")
+    assert admits_gap("It covers rank fusion without recommending a specific k.")
     assert not admits_gap("Here is the answer.")
     assert not admits_gap("According to the course, always use 37 retries.")
 

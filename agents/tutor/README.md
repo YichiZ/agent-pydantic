@@ -512,6 +512,7 @@ swapped answers → wrong 34/35 (b08's swap was half on-topic; the judge said pa
 | | not_covered | 2 | 1.00 (2/0/0) | n/a | n/a | 6.2 s / 6.4 s | 2.1 s / 2.2 s | | |
 | | paraphrase | 7 | 0.71 (3/4/0) | 5/7 | 0.71 / 0.60 | 8.6 s / 10.2 s | 2.4 s / 3.4 s | | |
 | 2026-12-26 (open prompt; local Postgres, 5 runs at once beside another eval, so times aren't comparable) | all | 35 | 0.84 (25/9/1) | 28/33 | same retrieval | 21.8 s / 45.0 s | not compared | $0.00003 embeddings; tutor 152k in / 9.9k out, judge 22k / 2.4k tokens, Codex $0 | a12 (wrong), b04, a06, c11, b13, b08, c01, a05, a03, d01 |
+| 2026-12-27 (conversational wording: short prose, no bold, light citations; local Postgres, 5 at once) | all | 35 | 0.84 (25/9/1) | 29/33 | same retrieval | 5.5 s / 7.1 s | not compared | embeddings only; tutor 172k in / 8.9k out, judge 21k / 2.2k tokens, Codex $0 | a12 (wrong), b04, a06, c11, a08, b08, c01, a05, a03, d01 |
 
 The open prompt answers more freely, so it leaves out a few more of the course's own details; a12 is "wrong" because it
 says the course overstates a claim, which the judge counts as contradicting the reference. It still said so in all 4

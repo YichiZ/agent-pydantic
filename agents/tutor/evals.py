@@ -60,6 +60,7 @@ GAP = re.compile(r"\b(?:do|does|did)(?:n't| not) (?:\w+ )?(?:cover|say|mention|n
                  r"prescribe|endorse|get into|go into|provide|include|explain|describe|set|pick|choose|classify|assign)"
                  r"|\b(?:is|are)(?:n't| not) (?:\w+ )?(?:covered|mentioned|discussed|specified|in (?:the|your))"
                  r"|\b(?:couldn't|could not|didn't|did not|can't) find\b"
+                 r"|\bwithout (?:recommending|specifying|mentioning|naming|giving|saying)\b"
                  r"|\bno (?:specific |particular )?(?:recommendation|mention|value)", re.IGNORECASE)
 
 
