@@ -4,7 +4,7 @@
 
 **Agents graded like production systems: accuracy, time and cost on every trial, with 95% intervals.**
 
-Built with [Pydantic AI](https://ai.pydantic.dev/) by [Yichi Zhang](https://github.com/YichiZ): ex-CTO FlashCut, ex-Google.
+Built with [Pydantic AI](https://ai.pydantic.dev/) by [Yichi Zhang](https://github.com/YichiZ): co-founded FlashCut, ex-Google.
 
 [![CI](https://github.com/YichiZ/agent-pydantic/actions/workflows/ci.yml/badge.svg)](https://github.com/YichiZ/agent-pydantic/actions/workflows/ci.yml)
 ![Python 3.13](https://img.shields.io/badge/python-3.13-3776AB?logo=python&logoColor=white)
