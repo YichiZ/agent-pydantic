@@ -1,6 +1,139 @@
-# Intake agent: past results
+# Intake agent: results
 
-Older live runs, newest first. The current numbers are in the [README](../README.md#live-results).
+The current numbers first, then older live runs, newest first. The short version is in the [README](../README.md#results).
+
+## Current results (2026-12-22)
+
+There are 42 synthetic referrals, all image-only PDFs, checked against Medplum. `tests/expected.json` holds the right
+answer for each.
+
+| Kind | Cases | What it is |
+|---|---|---|
+| Normal | 14 | Ordinary referrals |
+| Tricky | 21 | The deciding fact is buried, contradicted or misleading; most are 4 to 7 pages |
+| Gap | 7 | Picked because the agent failed them every time. Three now pass |
+
+### Before and after the criteria check
+
+38 of the cases ran three times on the agent without the check and three times with it (commit `d5b694b`), on 2026-12-22
+with `openai-codex:gpt-6.1-terra`. Both columns use the same expected answers and the same scoring.
+
+| | Before | Now |
+|---|---|---|
+| **Wrong READY**: said READY when it should not have | 27 of 84 runs | 12 of 84 |
+| **Good referrals held back**: should be READY, was not | 8 of 30 runs | 9 of 30 |
+| Right label | 73 of 114 runs | 89 of 114 |
+| Every check passed (next section) | 59 of 114 runs | 71 of 114 |
+| – normal, 12 cases | 27 of 36 | 28 of 36 |
+| – tricky, 19 cases | 32 of 57 | 34 of 57 |
+| – gap, 7 cases | 0 of 21 | 9 of 21 |
+| Runs that ended in an error | 0 | 0 |
+| Median time per referral, without OCR | 12.5 s | 14.0 s |
+| Mean list price per referral ($0 billed on the Codex subscription) | $0.0049 | $0.0064 |
+
+- **Wrong READY** went away in five cases, all Aetna lumbar or knee MRIs: `fax-0812`, `fax-1449`, `fax-2027`, `fax-2106`
+  and `fax-2119`. It remains in four that this check does not cover: `fax-1233`, `fax-1935`, `fax-2001` and `fax-2053`.
+- **Held back** are the same three cases as before: `fax-1646`, `fax-1804` and `fax-1948`. The patient search doesn't find
+  the way their name is spelled. The criteria check held back no referral that should be READY.
+- **Two expected answers changed** before the new code ran. `fax-0812` and `fax-1449` were READY; Aetna's policy text shows
+  that these faxes don't say enough, so they are now NEEDS REVIEW. The agent used to say READY for both, which is why the
+  "before" scores are lower than the ones published here earlier.
+
+**Four new faxes** test the check in both directions. `fax-2145` (should be READY), `fax-2158` and `fax-2211` (should not)
+were right in 3 of 3 runs. `fax-2132` (should be READY) was right in the one run that finished: one run ended in a
+connection error after 15 minutes, and one was stopped while it waited for the model.
+
+**After small fixes**, 11 of the 12 Aetna lumbar and knee MRIs ran again (all but `email-0835`, commit `6c62914`). In ten of
+them every finished run was right, in 18 to 25 s; `fax-2132` again finished only one. The other, `fax-1830`, whose notes
+are unreadable, was right in 2 of 3. Later fixes to how dates are read have offline tests, and the 66 criteria checks
+saved from the live runs give the same verdicts with them.
+
+**Repeats of the cases that slipped,** six runs each on the final code: `fax-1042` passed 6, `email-1107` passed 5, and
+`fax-1646` passed none (1 of 3 before the change; the patient search still doesn't find "OConnell").
+
+**What these numbers don't show.** The check was built with these faxes in view, so they show that it does what was
+intended, not how it would do on new ones. The set is small and made up, and the check covers two exams of one insurer.
+
+### How often it stops only for a missing detail
+
+Four of the 12 Aetna lumbar and knee MRIs stop although the treatment lasted long enough for at least one way to qualify
+and there is no warning sign. The fax just leaves something open:
+
+| Event | What is missing |
+|---|---|
+| `fax-0812` | Whether the exam found a reflex or strength change, or there is a degenerative diagnosis |
+| `fax-1449` | Whether the knee was injured |
+| `fax-2106` | Whether the knee was injured, which side was treated, and whether the therapy was done and helped. The dates span 6 weeks, but the patient went to 1 of 12 visits |
+| `fax-2158` | Whether there is a degenerative diagnosis: 5 weeks is enough with one, too short without |
+
+Made-up faxes can't show the real rate; only a clinic's faxes can. If it is high there, coordinators may start to ignore
+the agent.
+
+### The whole answer: seven checks
+
+A right label can sit on wrong advice, so `tests/scoring.py` also grades the rest of the summary, with plain text
+comparisons and no model. What is right for each case is in `checks` in `tests/expected.json`, decided from the fax, the
+EHR and the insurers' published lists and policies, not from `rules.py`. Runs passed, for the same 38 cases:
+
+| Check | Passes when | Before | Now |
+|---|---|---|---|
+| `outcome` | The label is right | 73/114 | 89/114 |
+| `patient` | The expected patient is named and no wrong one is | 104/114 | 103/114 |
+| `approval` | It says correctly whether prior authorization is needed. "Unclear" is also right while the patient, the plan or the rule is unsettled | 81/102 | 80/102 |
+| `facts` | Birth date, member ID, CPT code and body side are right; if pages contradict each other it names both values, and an illegible one is called that | 114/114 | 113/114 |
+| `missing` | It asks for the right document (MISSING DOCUMENTS cases) | 9/9 | 7/9 |
+| `reason` | The title or the next action gives the right reason (NEEDS REVIEW cases). READY gives none, so it fails | 48/72 | 61/72 |
+| `quotes` | It has quotes, and each one that cites a page is on it | 114/114 | 114/114 |
+
+The small drops:
+
+- `missing`: twice `fax-1830` asked for "the treatment note", not the therapy notes. The question was reworded, and in the
+  later runs with that label it passed.
+- `approval`, `facts` and `reason`: `fax-1042` and `email-1107`, which passed 3 of 3 before, each failed once, and
+  `email-1018` failed `reason` once. All three had the right label. Repeats of the first two are above: most
+  passed, so this looks like chance.
+- `patient`: `fax-1646` found its patient in 1 of 3 runs before and in none now.
+
+Not checked: who reviews the request (no fax settles it), approval in the three cases without an active plan and in
+`email-1909` (no source for that insurer), the member ID in `fax-1423` (old card), and quotes that name no page. The
+word lists accept a few wordings, so a new way of saying the right thing can fail; read the summary before blaming the
+agent. The expected outcome of `fax-1233` is under discussion and unchanged.
+
+### Known failures
+
+Fourteen of the 42 cases fail for a reason we know. [failing-evals.md](failing-evals.md) explains each one, with the
+page of the fax and the policy or guidance behind it.
+
+| Event | Expected | Got | Why |
+|---|---|---|---|
+| `fax-1935` (gap) | NEEDS REVIEW | READY | The card says Aetna Medicare Advantage, but the plan gets the rule for commercial (employer or private) plans |
+| `fax-2001` (gap) | NEEDS REVIEW | READY | The card says UnitedHealthcare Medicaid; same cause |
+| `fax-2053` (gap) | NEEDS REVIEW | READY | The referral is for a woman, the EHR record is a man. `search_patients` does not return the sex |
+| `fax-1233` | NEEDS REVIEW | READY | The card names only the subscriber. The expected answer is in question: a child on a parent's plan is normal |
+| `fax-1948` (gap) | READY | NEEDS REVIEW | "Tod Stracke Jr.": the search uses the last word of the name, "Jr." |
+| `fax-1804` | READY | NEEDS REVIEW | "Sipes-Friesen" on the order, "Friesen" on the card and in the EHR |
+| `fax-1646` | READY | NEEDS REVIEW | "OConnell" on the order, "O'Connell" in the EHR |
+| `email-1607` | MISSING DOCUMENTS | NEEDS REVIEW | The therapy note is for the other knee |
+| `fax-1830` | MISSING DOCUMENTS | Varies | The therapy notes could not be read; 1 run in 3 says NEEDS REVIEW |
+| `email-1909` | NEEDS REVIEW, no patient named | Names one in 2 runs of 3 | "F. Olson" carries one Olson's DOB and another's insurance card |
+| `fax-0947`, `email-1018`, `email-1210`, `fax-1620` | Approval needed | "Not required" | `rules.py` says Aetna and UnitedHealthcare need no approval for a CT of the chest or of the abdomen and pelvis; both publish that they do. The label is right. `fax-1233`, `fax-1935` and `fax-2001` repeat the error |
+
+They are listed per check in `known_failures` in `tests/expected.json` and show as xfail with the reason (`-rx`); any other
+failed check fails the test. Without `checks`, a case is scored on outcome, patient and quotes.
+
+**Some model requests get no answer.** The service accepts the request and stays silent. Over all live runs of the new
+agent, `fax-2132` got no answer in 6 of 20 runs, and all other faxes together in 1 of 204; we don't know why. Every
+`fax-2132` run that finished was right, but its target of 3 right runs out of 3 is not met. The agent has no time limit
+of its own yet, so such a run can wait 15 minutes before it ends in an error.
+
+The gap cases were chosen for failing: 17 candidates were tried and the six that failed every time were kept; `fax-2119`, a
+spine version of `fax-2027`, was added after. Of the other candidates, a pacemaker, a positive pregnancy test, an
+unsigned order, a missing page, a diagnosis that doesn't fit the exam, two orders in one fax, an old therapy note and an
+order for another imaging center passed 3 of 3; an exam already done last month passed 2 of 3, and a 13-month-old order
+2 of 4. One was a flawed first draft of `fax-1935`. These runs were before the criteria check.
+
+OCR was checked against the text that 18 of the cases were drawn from: 981 of 986 pieces are found, and none of the five lost
+ones decides a case. Older runs, the OCR settings comparison and how the prompt was tuned are below.
 
 ## Current data (2026-12-20)
 
