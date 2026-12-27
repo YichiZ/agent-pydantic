@@ -7,6 +7,7 @@ def test_one_question_per_turn_is_exactly_one_question_mark_at_the_end():
     assert se.one_question("Tokens are ids. Why would cost scale with them?")
     assert not se.one_question("(a) What is a token? (b) Why does it cost?")
     assert not se.one_question("What is a token? Think about it.")
+    assert se.one_question("See [A › B](https://x.test/?s=1). A user adds “And Germany?” What must the app send?")
 
 
 def test_repeated_questions_counts_the_same_last_sentence():

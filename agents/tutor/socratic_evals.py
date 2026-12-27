@@ -67,8 +67,9 @@ PERSONA_PROMPTS = {
 # --- code checks (pure) ---
 
 def one_question(reply: str) -> bool:
-    """Ends with exactly one question and nothing after it (F3)."""
-    return reply.count("?") == 1 and learn.asks_question(reply)
+    """Ends with exactly one question and nothing after it (F3); links and someone's quoted question don't count."""
+    asked = re.sub(r"\]\([^)\s]*\)|“[^”]*”|\"[^\"\n]*\"", "", reply)
+    return asked.count("?") == 1 and learn.asks_question(reply)
 
 
 def last_question(reply: str) -> str:
