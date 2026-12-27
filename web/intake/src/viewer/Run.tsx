@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
-import { hasEnded, startRun, useWaking, type Run } from './api.ts'
-import { secondsOf, STEP_STATUSES, STEPS, WAKING } from './labels.ts'
+import { hasEnded, useWaking, type Run } from '../api.ts'
+import { secondsOf, STEP_STATUSES, STEPS, WAKING } from '../labels.ts'
+
+type StartProps = { onStart: () => Promise<{ id: string }>; onStarted: (id: string) => void }
 
 /** The button that runs a published referral again. */
-export function StartRun({ eventId, onStarted }: { eventId: string; onStarted: (id: string) => void }) {
+export function StartRun({ onStart, onStarted }: StartProps) {
   const [state, setState] = useState<{ starting: boolean; error?: string }>({ starting: false })
   const waking = useWaking(state.starting)
   const onScreen = useRef(false)
@@ -18,8 +20,8 @@ export function StartRun({ eventId, onStarted }: { eventId: string; onStarted: (
     if (state.starting) return
     setState({ starting: true })
     try {
-      const { id } = await startRun(eventId)
-      if (onScreen.current) onStarted(id) // else the visitor has opened something else: leave them there
+      const { id } = await onStart()
+      if (onScreen.current) onStarted(id) // else the reader has opened something else: leave them there
     } catch (error) {
       setState({ starting: false, error: (error as Error).message })
     }
@@ -44,9 +46,9 @@ export function StartRun({ eventId, onStarted }: { eventId: string; onStarted: (
   )
 }
 
-type StepsProps = { run: Run; reconnecting: boolean; publishedId?: string }
+type StepsProps = { run: Run; reconnecting?: string; publishedId?: string }
 
-/** The steps of a visitor's run, as the server last reported them. */
+/** The steps of a run, as the server last reported them. */
 export function RunSteps({ run, reconnecting, publishedId }: StepsProps) {
   return (
     <div className="run">
@@ -62,7 +64,7 @@ export function RunSteps({ run, reconnecting, publishedId }: StepsProps) {
         ))}
       </ol>
       <p className="note" role="status">
-        {reconnecting && "Can't reach the server. Reconnecting. The run carries on without this page."}
+        {reconnecting && `${reconnecting} The run carries on without this page.`}
       </p>
       {hasEnded(run) && publishedId && (
         <p>

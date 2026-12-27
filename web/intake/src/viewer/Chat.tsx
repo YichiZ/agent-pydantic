@@ -1,10 +1,16 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type RefObject } from 'react'
-import { askChat, RequestError, useWaking, type Answer, type Citation } from './api.ts'
-import { WAKING } from './labels.ts'
+import { RequestError, useWaking, type Answer, type Citation } from '../api.ts'
+import { WAKING } from '../labels.ts'
+import { useLeaveWarning } from '../leave.ts'
+import { useStaff } from '../session.ts'
+
+const MAX_QUESTION = 500
 
 /** Where a citation leads: an address on this page, and the quote to mark there. A patient record leads nowhere. */
 type Source = { label: string; hash: string | null; citation: Citation | null }
 type Turn = { question: string; paragraphs?: { text: string; sources: Source[] }[]; error?: string }
+
+type Question = { chat_id?: string; question: string; run_id?: string }
 
 type Props = {
   /** The referral or run on screen. */
@@ -12,6 +18,7 @@ type Props = {
   /** The citation marked on the page now. */
   active: unknown
   box: RefObject<HTMLTextAreaElement | null>
+  onAsk: (body: Question, signal: AbortSignal) => Promise<{ chat_id: string; answer: Answer }>
   onCite: (hash: string, citation: Citation | null) => void
 }
 
@@ -29,24 +36,39 @@ function paragraphsOf(answer: Answer, runId: string | null): Turn['paragraphs'] 
   }))
 }
 
-export function Chat({ open, active, box, onCite }: Props) {
+/** A question that was refused because the session had ended, until its writer signs in again. */
+let kept: { userId: string; text: string } | null = null
+
+export function Chat({ open, active, box, onAsk, onCite }: Props) {
   const [turns, setTurns] = useState<Turn[]>([])
-  const [question, setQuestion] = useState('')
+  const { userId } = useStaff()
+  const [question, setQuestion] = useState(() => (kept?.userId === userId ? kept.text : ''))
+  useEffect(() => {
+    kept = null
+  }, [])
   const [asking, setAsking] = useState<string | null>(null)
   const chatId = useRef<string>(undefined)
   const request = useRef<AbortController>(null)
   const log = useRef<HTMLDivElement>(null)
   const waking = useWaking(asking !== null)
+  const [refused, setRefused] = useState(false)
+  const { length } = [...question.trim()] // as the server counts, not as two halves of an emoji
+  const tooLong = length > MAX_QUESTION
+  useLeaveWarning(length > 0)
 
   // Show the newest question at the top, so that a long answer is read from its start.
   useEffect(() => {
     const last = log.current?.querySelector<HTMLElement>('.turn:last-of-type')
-    if (last) log.current?.scrollTo({ top: last.offsetTop })
+    if (!last) return
+    log.current?.scrollIntoView?.({ block: 'nearest' }) // with large text the panel itself scrolls
+    log.current?.scrollTo({ top: last.offsetTop })
   }, [turns, asking])
 
   const ask = async () => {
     const text = question.trim()
     if (!text || asking !== null) return
+    setRefused(tooLong)
+    if (tooLong) return
     const controller = new AbortController()
     request.current = controller
     setAsking(text)
@@ -54,12 +76,13 @@ export function Chat({ open, active, box, onCite }: Props) {
     let turn: Turn
     try {
       const body = { chat_id: chatId.current, question: text, run_id: open?.id }
-      const { chat_id, answer } = await askChat(body, controller.signal)
+      const { chat_id, answer } = await onAsk(body, controller.signal)
       turn = { question: text, paragraphs: paragraphsOf(answer, open?.isRun ? open.id : null) }
       if (!controller.signal.aborted) chatId.current = chat_id
     } catch (error) {
       const message = error instanceof RequestError ? error.message : "The server's answer couldn't be read."
       turn = { question: text, error: message }
+      if (!controller.signal.aborted && error instanceof RequestError && error.status === 401) kept = { userId, text }
     }
     if (controller.signal.aborted) return // the chat was cleared
     if (turn.error) setQuestion((typed) => typed || text)
@@ -99,15 +122,23 @@ export function Chat({ open, active, box, onCite }: Props) {
         }}
       >
         <label htmlFor="question">Your question</label>
+        {refused && tooLong && (
+          <p className="alert" role="alert">
+            Shorten the question to {MAX_QUESTION} characters. It has {length}.
+          </p>
+        )}
         <textarea
           id="question"
           ref={box}
           rows={2}
-          maxLength={500}
+          aria-describedby="question-length"
           value={question}
           onChange={(event) => setQuestion(event.target.value)}
           onKeyDown={onKeyDown}
         />
+        <p className="note" id="question-length">
+          {tooLong && `This one has ${length} of ${MAX_QUESTION} characters.`}
+        </p>
         <div className="actions">
           <button type="submit" className="primary" aria-disabled={asking !== null}>
             Ask

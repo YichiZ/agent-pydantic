@@ -40,7 +40,8 @@ ol {
   outline: 3px solid var(--pen);
   outline-offset: 2px;
 }
-main:focus {
+main:focus,
+.pane:focus {
   outline: none;
 }
 button {
@@ -135,39 +136,136 @@ code {
   background: var(--grey);
 }
 
+/* The signed-in app: the menu, and the page below it */
+.site {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+}
+.site > .app {
+  position: relative;
+  flex: 1;
+  height: auto;
+}
+.menu {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 1rem;
+  padding: 0 0.75rem;
+  border-bottom: 1px solid var(--rule);
+}
+.wordmark {
+  font-weight: 700;
+}
+.menu .wordmark {
+  padding: 0 0.75rem;
+}
+.menu nav {
+  display: flex;
+  flex-wrap: wrap;
+}
+.menu a {
+  display: flex;
+  align-items: center;
+  min-height: 2.75rem;
+  padding: 0 0.75rem;
+  color: var(--pen);
+  font-weight: 600;
+  text-decoration: none;
+}
+.menu a:hover {
+  background: var(--wash);
+}
+.menu a[aria-current] {
+  box-shadow: inset 0 -3px var(--pen);
+  color: var(--ink);
+}
+.menu .plain {
+  min-height: 2.75rem;
+}
+.menu .note {
+  width: 100%;
+  padding: 0.25rem 0.75rem 0.5rem;
+}
+.who {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  padding-left: 0.75rem;
+}
+.who span {
+  margin-right: auto;
+  overflow-wrap: anywhere;
+}
+/* The person gets a line of their own. */
+@media (width < 35em) {
+  .menu {
+    justify-content: flex-start;
+    gap: 0;
+  }
+  .menu .wordmark,
+  .menu a {
+    padding: 0 0.5rem;
+  }
+  .who {
+    flex-basis: 100%;
+    padding-left: 0.5rem;
+  }
+}
+@media (width >= 35em) {
+  .who span {
+    margin-right: 0.5rem;
+  }
+}
+
+/* Widths are in em, which follows the browser's text size, so that large text gets the layout of a smaller screen. */
+
 /* Layout: list, fax, outcome. The fax gets whatever the other two leave. */
 .app {
   display: grid;
-  grid-template-columns: 18rem minmax(0, 1fr);
+  grid-template-columns: minmax(0, 18rem) minmax(50%, 1fr);
   height: 100dvh;
+  min-height: 28rem; /* on a lower screen the page scrolls, so that the fax keeps some room */
 }
 .app[data-view='list-only'] {
   grid-template-columns: minmax(0, 44rem);
   justify-content: center;
 }
-.app[data-view='list-only'] main {
+.app[data-view='list-only'] .pane {
   display: none;
 }
 .app[data-view='list-only'] .list {
   border: 0;
 }
-main {
+/* The list and the referral together are the main part of the page. */
+main.parts {
+  display: contents;
+}
+main:where(:not(.app, .parts)),
+.pane {
   display: flex;
   flex-direction: column;
   min-height: 0;
   background: var(--desk);
 }
-main > .alert {
+main > .alert,
+.pane > .alert {
   margin: 1rem;
 }
 .back {
   display: none;
+  position: relative;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   padding: 0.25rem 0.75rem 0 1rem;
 }
 .back a {
-  padding: 0.5rem 0;
+  padding: 0.75rem 0;
   color: var(--pen);
   font-weight: 600;
 }
@@ -175,7 +273,7 @@ main > .alert {
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template: 'heading outcome' auto 'fax outcome' minmax(0, 1fr) / minmax(0, 1fr) 25rem;
+  grid-template: 'heading outcome' auto 'fax outcome' minmax(0, 1fr) / minmax(44%, 1fr) minmax(0, 25rem); /* never too narrow to read the fax */
 }
 
 /* List */
@@ -186,6 +284,7 @@ main > .alert {
 }
 .list header {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   padding-left: 0.75rem;
@@ -277,6 +376,7 @@ h2 {
 }
 .toolbar {
   display: flex;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 0.5rem;
   padding: 0.25rem 1.5rem 0.25rem 0.75rem;
@@ -284,6 +384,9 @@ h2 {
 .tabs {
   display: flex;
   flex-wrap: wrap;
+}
+.toolbar .tabs {
+  position: relative; /* the buttons' offsets count from here */
 }
 .toolbar [aria-current],
 .toolbar [aria-pressed='true'] {
@@ -356,6 +459,7 @@ mark {
 
 /* Outcome */
 .outcome {
+  position: relative; /* or the hidden texts inside make the page itself longer */
   grid-area: outcome;
   overflow-y: auto;
   background: var(--panel);
@@ -459,19 +563,24 @@ h3 {
   gap: 0.5rem;
   min-width: 0;
   min-height: 0;
+  overflow-y: auto; /* once there is no room for the answers */
   padding: 1rem 1.25rem;
   border-left: 1px solid var(--rule);
   background: var(--panel);
 }
+.chat > * {
+  flex-shrink: 0;
+}
 .chat header {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
 }
 .log {
   position: relative;
   flex: 1;
-  min-height: 0;
+  min-height: 10rem;
   overflow-y: auto;
   overflow-wrap: anywhere;
 }
@@ -518,6 +627,7 @@ textarea {
 }
 .actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
 }
@@ -527,23 +637,23 @@ textarea {
 }
 
 /* Wide enough for the chat beside the referral. */
-@media (min-width: 1360px) {
+@media (width >= 85em) {
   .app.hosted {
-    grid-template-columns: 16rem minmax(0, 1fr) 20rem;
+    grid-template-columns: minmax(0, 16rem) minmax(50%, 1fr) minmax(0, 20rem);
   }
   .hosted .referral {
-    grid-template-columns: minmax(0, 1fr) 22rem;
+    grid-template-columns: minmax(44%, 1fr) minmax(0, 22rem);
   }
 }
 
 /* Otherwise the chat is a panel that opens over the page. */
-@media (max-width: 1359px) {
+@media (width < 85em) {
   .chat {
     display: none;
   }
   .chat.open {
     display: flex;
-    position: fixed;
+    position: absolute; /* below the menu */
     inset: 0 0 0 auto;
     z-index: 3;
     width: min(26rem, 100%);
@@ -568,11 +678,11 @@ textarea {
 }
 
 /* Narrow: one thing at a time, first the list, then the referral. */
-@media (max-width: 1099px) {
+@media (width < 68.75em) {
   .app {
     grid-template-columns: minmax(0, 1fr);
   }
-  .app[data-view='list'] main,
+  .app[data-view='list'] .pane,
   .app[data-view='referral'] .list {
     display: none;
   }
@@ -585,7 +695,11 @@ textarea {
 }
 
 /* Phone: the fax stays in view above the summary, so a quote and its place on the page are seen together. */
-@media (max-width: 719px) {
+@media (width < 45em) {
+  .site {
+    height: auto;
+    min-height: 100dvh;
+  }
   .app {
     height: auto;
     min-height: 100dvh;
@@ -616,14 +730,53 @@ textarea {
   .cite {
     scroll-margin-top: calc(50dvh + 0.5rem);
   }
+  .chat.open {
+    position: fixed;
+    width: 100%;
+    box-shadow: none;
+  }
+}
+
+/* Little room, or large text: the page buttons are one row that scrolls, because wrapped they would hide the fax. */
+@media (width < 45em) or (height < 40em) {
+  .toolbar,
+  .toolbar .plain,
+  .showing {
+    flex: none;
+  }
+  .toolbar .tabs {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+  }
+  .showing {
+    max-height: 3.5rem;
+    overflow-y: auto;
+  }
+}
+
+/* So low that a fax that stays in view would leave no room for the summary: a phone on its side, or large text. */
+@media (width < 45em) and (height < 32em) {
+  .fax {
+    position: static;
+    height: 85dvh;
+  }
+}
+
+/* Room for a finger. */
+@media (pointer: coarse) {
   .plain,
   .primary,
   .chat .cite {
-    min-height: 2.75rem;
+    min-height: max(2.75rem, 44px);
   }
-  .chat.open {
-    width: 100%;
-    box-shadow: none;
+  .run a {
+    display: inline-block;
+    padding: 0.625rem 0;
+  }
+  /* These are part of a sentence, so they can't be that tall. */
+  .summary .cite {
+    margin: 0.125rem 0;
+    padding-block: 0.25rem;
   }
 }
 
@@ -631,4 +784,51 @@ textarea {
   .scroller {
     scroll-behavior: smooth;
   }
+}
+
+[tabindex='-1']:focus {
+  outline: none;
+}
+.field {
+  display: grid;
+  gap: 0.25rem;
+}
+.field label {
+  font-weight: 600;
+}
+
+/* Forms and messages around the app */
+.card {
+  display: grid;
+  gap: 1rem;
+  align-content: start;
+  max-width: 28rem;
+  min-height: 100dvh;
+  margin: 0 auto;
+  padding: 3rem 1rem;
+  background: none;
+}
+.card > .alert {
+  margin: 0;
+}
+.card form {
+  display: grid;
+  gap: 1rem;
+}
+.card input {
+  width: 100%;
+}
+.card input,
+input[type='date'] {
+  padding: 0.5rem 0.625rem;
+  border: 1px solid var(--quiet);
+  border-radius: 6px;
+  background: light-dark(#fff, #11162a);
+  color: inherit;
+  font: inherit;
+}
+.card .plain,
+.card .primary,
+.card input {
+  min-height: 2.75rem;
 }

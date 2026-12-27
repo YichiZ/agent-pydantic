@@ -1,7 +1,8 @@
 import type { ReactNode } from 'react'
 import { hasEnded, type JobDetail, type Run, type Shown } from './api.ts'
 import { FaxPane } from './FaxPane.tsx'
-import { labelOf, nameOf, outcomeOf, receivedAt, sourceOf } from './labels.ts'
+import { capitalized, labelOf, nameOf, outcomeOf, receivedAt, sourceOf } from './labels.ts'
+import type { LoadImage } from './PageView.tsx'
 import { Summary } from './Summary.tsx'
 
 const WAITING: Partial<Record<JobDetail['status'], string>> = {
@@ -12,7 +13,11 @@ const WAITING: Partial<Record<JobDetail['status'], string>> = {
   completed: 'This referral has no summary.',
 }
 
-const capitalized = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
+const NO_RESULT: Partial<Record<JobDetail['status'], string>> = {
+  failed: "This run failed, so it has no outcome. The published result hasn't changed.",
+  cancelled: "This run was cancelled, so it has no outcome. The published result hasn't changed.",
+  completed: 'This run has no summary.',
+}
 
 type Props = {
   job: JobDetail | Run
@@ -21,9 +26,10 @@ type Props = {
   onShow: (shown: Shown) => void
   /** Starting a run, or its steps. */
   children?: ReactNode
+  loadImage?: LoadImage
 }
 
-export function Referral({ job, shown, onShow, children }: Props) {
+export function Referral({ job, shown, onShow, children, loadImage }: Props) {
   const has = (page: number) => job.pages.some((candidate) => candidate.page === page)
   const current: Shown =
     shown && has(shown.page) ? shown : { page: job.pages[0]?.page ?? 1, cite: shown?.cite ?? null }
@@ -35,7 +41,8 @@ export function Referral({ job, shown, onShow, children }: Props) {
 
   const from = job.sender?.fax ?? job.sender?.email
   const outcome = outcomeOf(job)
-  const running = 'steps' in job && !hasEnded(job)
+  const isRun = 'steps' in job
+  const running = isRun && !hasEnded(job)
 
   return (
     <article className="referral">
@@ -59,6 +66,7 @@ export function Referral({ job, shown, onShow, children }: Props) {
         shown={current}
         empty={running ? 'The pages appear here once they are read.' : 'This referral has no pages.'}
         onPage={(next) => onShow({ page: next, cite: null })}
+        loadImage={loadImage}
       />
       <section className="outcome" aria-label="Outcome">
         <div className={`decision ${outcome}`}>
@@ -70,7 +78,7 @@ export function Referral({ job, shown, onShow, children }: Props) {
         {job.markdown ? (
           <Summary markdown={job.markdown} citations={job.citations} active={typeof cite === 'number' ? cite : null} onCite={onCite} />
         ) : (
-          <p className="note">{running ? 'The outcome appears here when the run ends.' : WAITING[job.status]}</p>
+          <p className="note">{running ? 'The outcome appears here when the run ends.' : (isRun ? NO_RESULT : WAITING)[job.status]}</p>
         )}
       </section>
     </article>

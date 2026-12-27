@@ -405,6 +405,11 @@ def test_run_without_database_url(tmp_path, capsys, monkeypatch):
     assert (tmp_path / 'a.md').read_text() == REVIEW
 
 
+def test_there_is_no_command_that_publishes_referrals(tmp_path):
+    with pytest.raises(SystemExit):
+        main(['export', str(tmp_path / 'site')])
+
+
 def test_serve_is_local_only_and_needs_no_medplum(monkeypatch):
     for name in ENV_VARS:
         monkeypatch.delenv(name, raising=False)

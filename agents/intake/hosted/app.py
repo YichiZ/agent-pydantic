@@ -1,9 +1,10 @@
-"""The public API: a visitor's runs of the committed samples, and chat about them. Synthetic data only.
+"""The staff app's API: the dashboard, every referral, new runs of the committed samples, chat about them, and the
+work queue. Only for members of staff, except /health and /internal/work. Synthetic data only.
 
     python -m agents.intake.hosted.app
 
 Settings are in the README. Requests that wait for the database or draw a page do it in threads: the runs' heartbeats to
-Temporal share the event loop with every visitor."""
+Temporal share the event loop with every request."""
 
 import asyncio
 import hmac
@@ -15,6 +16,7 @@ from contextlib import asynccontextmanager, contextmanager
 from typing import Annotated
 from uuid import UUID
 
+import httpx
 import logfire
 import psycopg
 import uvicorn
@@ -24,22 +26,27 @@ from pydantic import BaseModel, StringConstraints
 from pydantic_ai.messages import ModelMessage, ModelMessagesTypeAdapter
 from pydantic_ai.models import Model
 from starlette.concurrency import run_in_threadpool
+from starlette.datastructures import Headers
 from starlette.middleware.cors import CORSMiddleware
+from starlette.types import ASGIApp, Receive, Scope, Send
 from temporalio.client import Client
 
 from agents.intake import jobs
 from agents.intake.chat import CHAT_RESERVE_USD, MAX_QUESTION, ChatDeps, ask
 from agents.intake.hosted import store
 from agents.intake.hosted.activities import Activities
-from agents.intake.hosted.errors import NO_RUN, PlainErrors, add_error_handlers, log_error
+from agents.intake.hosted.dashboard import dashboard
+from agents.intake.hosted.errors import NO_REFERRAL, NO_RUN, NoStore, PlainErrors, add_error_handlers, log_error
+from agents.intake.hosted.queue_routes import add_queue_routes
 from agents.intake.hosted.run import work
 from agents.intake.hosted.settings import Settings, SettingsError, cleaned, load
+from agents.intake.hosted.staff import SIGN_IN, Staff, bearer
 from agents.intake.hosted.tasks import SECRET_HEADER, enqueue
-from agents.intake.hosted.views import EVENTS, Sources, run_json
+from agents.intake.hosted.views import EVENTS, Sources, png, run_json
 from agents.intake.medplum import Medplum
 from agents.intake.pdf import sha256
 from agents.intake.ready import Ehr
-from agents.intake.server import draw_page
+from agents.intake.server import detailed, error, listed
 
 QUESTIONS_PER_CHAT = 20
 MAX_BODY = 10_000  # bytes. A question of 500 characters, each of them escaped, fits.
@@ -47,7 +54,6 @@ MAX_BODY = 10_000  # bytes. A question of 500 characters, each of them escaped, 
 THREADS = 8
 DRAWING = 2  # apart from those: drawing waits while a run reads its fax, and must not hold up everything else
 SHUTDOWN_S = 5  # Cloud Run kills the process 10 s after asking it to stop
-FOREVER = 'public, max-age=31536000, immutable'  # a job's PDF never changes, and its address holds the PDF's hash
 PAUSED = 'New runs and questions are paused. The published results still work.'
 NO_ANSWER = 'The question could not be answered. Try again.'
 
@@ -88,7 +94,7 @@ class Service:
         self.activities = Activities(jobs.connect, ehr, model)
         self.samples = {pdf.stem: (str(pdf), sha256(pdf)) for pdf in EVENTS.glob('*.pdf')}
         self.running: set[asyncio.Task] = set()
-        self.answering: set[UUID] = set()
+        self.answering: set[tuple[str, UUID]] = set()  # who asked, and in which chat
         self._temporal: Client | None = None
 
     async def work(self, job_id: UUID) -> None:
@@ -122,7 +128,7 @@ class Service:
     def begin_question(self, body: ChatRequest, visitor: str) -> tuple[list[ModelMessage], int]:
         """The chat so far, and the reservation for this question. Everything that can refuse it comes first."""
         with database() as conn:
-            saved = store.load_messages(conn, body.chat_id) if body.chat_id else []
+            saved = store.load_messages(conn, body.chat_id, visitor) if body.chat_id else []
             if saved is None:
                 raise HTTPException(404, 'This chat has ended. Start a new one.')
             if body.chat_id and store.count_turns(conn, body.chat_id) >= QUESTIONS_PER_CHAT:
@@ -184,19 +190,17 @@ def can_work(job_id: UUID) -> bool:
         return store.get_active(conn, job_id) is not None
 
 
-def draw(job_id: UUID, number: int) -> bytes:
-    return draw_page(find_run(job_id), number)
+def find_referral(job_id: UUID) -> dict:
+    """Only a published result: a run that someone started is not one of the clinic's referrals."""
+    with database() as conn:
+        job = store.get_run(conn, job_id)
+    if job is None or job['visitor'] is not None:
+        raise HTTPException(404, NO_REFERRAL)
+    return job
 
 
 def service_of(request: Request) -> Service:
     return request.app.state.service
-
-
-async def visitor_of(request: Request) -> str:
-    """Cloud Run adds the caller's real address after whatever the caller wrote in the header."""
-    forwarded = ','.join(request.headers.getlist('x-forwarded-for'))
-    address = forwarded.rpartition(',')[2] or (request.client.host if request.client else '')
-    return service_of(request).settings.visitor(address)
 
 
 async def not_paused(request: Request) -> None:
@@ -204,25 +208,70 @@ async def not_paused(request: Request) -> None:
         raise HTTPException(503, PAUSED)
 
 
+def has_secret(headers: Headers, secret: str) -> bool:
+    return hmac.compare_digest(headers.get(SECRET_HEADER, '').encode(), secret.encode())
+
+
 async def from_tasks(request: Request) -> None:
-    given = request.headers.get(SECRET_HEADER, '')
-    if not hmac.compare_digest(given.encode(), service_of(request).settings.work_secret.encode()):
+    if not has_secret(request.headers, service_of(request).settings.work_secret):
         raise HTTPException(403, 'Forbidden.')
 
 
-Visitor = Annotated[str, Depends(visitor_of)]
+class Doorstep:
+    """Refuses a request that shows no token or secret before its body is read. The routes' own checks come after the
+    body, so without this a stranger could hold the server's 80 places by sending bodies slowly."""
+
+    def __init__(self, app: ASGIApp, secret: str):
+        self.app, self.secret = app, secret
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        refusal = None
+        if scope['type'] == 'http' and scope['path'] != '/health':
+            headers = Headers(scope=scope)
+            if scope['path'] == '/internal/work':
+                refusal = None if has_secret(headers, self.secret) else error(403, 'Forbidden.')
+            elif bearer(headers) is None:
+                refusal = error(401, SIGN_IN)
+                refusal.headers['WWW-Authenticate'] = 'Bearer'
+            if refusal:
+                refusal.headers['Connection'] = 'close'
+        await (refusal or self.app)(scope, receive, send)
 
 
-def add_routes(app: FastAPI, service: Service) -> None:
+def add_referral_routes(app: FastAPI, staff: Staff, drawing: CapacityLimiter) -> None:
+    Me = Annotated[dict, Depends(staff)]
+
+    @app.get('/api/dashboard')
+    def get_dashboard(me: Me) -> dict:
+        with database() as conn:
+            return dashboard(conn, me)
+
+    @app.get('/api/referrals')
+    def list_referrals(me: Me) -> dict:
+        with database() as conn:
+            return {'me': me, 'referrals': [listed(job) for job in store.find(conn, '', None, everything=True)[1]]}
+
+    @app.get('/api/referrals/{job_id}')
+    def get_referral(job_id: UUID) -> dict:
+        return detailed(find_referral(job_id), '/api/referrals')
+
+    @app.get('/api/referrals/{job_id}/pages/{number}.png')
+    async def referral_page_image(job_id: UUID, number: int) -> Response:
+        return await png(find_referral, job_id, number, drawing)
+
+
+def add_routes(app: FastAPI, service: Service, staff: Staff, drawing: CapacityLimiter) -> None:
+    Me = Annotated[dict, Depends(staff)]  # the limits are for each person
+
     @app.get('/health')
     async def health() -> dict:
         return {'status': 'ok'}
 
     @app.post('/api/runs', status_code=202, dependencies=[Depends(not_paused)])
-    async def start_run(body: RunRequest, visitor: Visitor) -> dict:
+    async def start_run(body: RunRequest, me: Me) -> dict:
         if body.event_id not in service.samples:
             raise HTTPException(404, 'No such sample.')
-        job_id = await run_in_threadpool(create_run, body.event_id, service.samples[body.event_id], visitor)
+        job_id = await run_in_threadpool(create_run, body.event_id, service.samples[body.event_id], str(me['id']))
         try:
             await service.queue(job_id)
         except Exception as e:
@@ -235,24 +284,23 @@ def add_routes(app: FastAPI, service: Service) -> None:
     def get_run(job_id: UUID) -> dict:
         return run_json(find_run(job_id))
 
-    drawing = CapacityLimiter(DRAWING)
-
     @app.get('/api/runs/{job_id}/pages/{number}.png')
     async def page_image(job_id: UUID, number: int) -> Response:
-        image = await to_thread.run_sync(draw, job_id, number, limiter=drawing)
-        return Response(image, media_type='image/png', headers={'Cache-Control': FOREVER})
+        return await png(find_run, job_id, number, drawing)
 
     @app.post('/api/chat', dependencies=[Depends(not_paused)])
-    async def chat(body: ChatRequest, visitor: Visitor) -> dict:
+    async def chat(body: ChatRequest, me: Me) -> dict:
+        visitor = str(me['id'])
         if body.chat_id is None:
             return await service.answer(body, visitor)
-        if body.chat_id in service.answering:  # both answers would continue the same history
+        question = visitor, body.chat_id
+        if question in service.answering:  # both answers would continue the same history
             raise HTTPException(409, 'Your last question in this chat is still being answered. Wait for it.')
-        service.answering.add(body.chat_id)
+        service.answering.add(question)
         try:
             return await service.answer(body, visitor)
         finally:
-            service.answering.discard(body.chat_id)
+            service.answering.discard(question)
 
     @app.post('/internal/work', dependencies=[Depends(from_tasks)])
     async def do_work(body: WorkRequest) -> dict:
@@ -262,27 +310,37 @@ def add_routes(app: FastAPI, service: Service) -> None:
         return {'status': 'ended'}
 
 
-def create_app(settings: Settings, ehr: Ehr, model: Model | str | None = None) -> FastAPI:
-    """`model` is for tests, which script it."""
+def create_app(settings: Settings, ehr: Ehr, model: Model | str | None = None,
+               supabase: httpx.AsyncBaseTransport | None = None) -> FastAPI:
+    """`model` and `supabase` are for tests, which script them."""
     service = Service(settings, ehr, model or settings.model)
+    staff = Staff(settings.supabase_url, settings.supabase_key, database, supabase)
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         to_thread.current_default_thread_limiter().total_tokens = THREADS
         yield
         await service.stop()
+        await staff.close()
 
     # Without its schema there are no docs pages. FastAPI traces each request, without its headers, body or address; its
     # logs would add an error's message.
     app = FastAPI(title='Intake', openapi_url=None, lifespan=lifespan, max_body_size=MAX_BODY,
-                  telemetry={'logs': False, 'operation_spans': False})
-    app.state.service = service
+                  dependencies=[Depends(staff)], telemetry={'logs': False, 'operation_spans': False})
+    app.state.service, app.state.staff = service, staff
+    drawing = CapacityLimiter(DRAWING)
     add_error_handlers(app)
-    add_routes(app, service)
+    add_routes(app, service, staff, drawing)
+    add_referral_routes(app, staff, drawing)
+    add_queue_routes(app, staff, database, drawing)
     app.add_middleware(PlainErrors)
+    app.add_middleware(Doorstep, secret=settings.work_secret)
     # Last, so it is the outermost, and the page can read an error too.
     app.add_middleware(CORSMiddleware, allow_origins=[settings.allowed_origin], allow_methods=['GET', 'POST'],
-                       allow_headers=['Content-Type'])
+                       allow_headers=['Authorization', 'Content-Type'])
+    # Not add_middleware: FastAPI refuses a large body outside of those, and that answer needs the header too.
+    build = app.build_middleware_stack
+    app.build_middleware_stack = lambda: NoStore(build())
     return app
 
 
@@ -294,7 +352,7 @@ def main() -> int:
         print(e, file=sys.stderr)
         return 1
     logfire.configure(send_to_logfire='if-token-present', service_name='intake-public', console=False,
-                      distributed_tracing=False)  # a visitor's request must not say which trace it belongs to
+                      distributed_tracing=False)  # a request must not say which trace it belongs to
     logfire.instrument_pydantic_ai()
     logfire.instrument_httpx()
     logging.basicConfig(level=logging.WARNING, handlers=[logging.StreamHandler(), logfire.LogfireLoggingHandler()])

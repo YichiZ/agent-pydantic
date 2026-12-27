@@ -1,9 +1,10 @@
-# The public server
+# The staff app's server
 
-Lets a visitor of the public page run one of the 42 committed sample referrals again, watch its steps, and ask questions
-about the referrals. **For synthetic data only.** There are no logins and no uploads. Real patient data would need
-signed agreements with every vendor below, logins, an access log, and no page text in Logfire. The reasons for each
-choice are in [temporal-chat-design.md](../docs/temporal-chat-design.md).
+For members of staff who sign in: a dashboard, every referral, the work queue, new runs of the 42 committed sample
+referrals, and questions about them. Nobody else gets a referral, a fax page or an answer. **For synthetic data only.**
+There are no uploads. Real patient data would need signed agreements with every vendor below, an access log, and no page
+text in Logfire, nor the names and birth dates in the addresses of its traced requests (`instrument_httpx`). The reasons for each choice are in [staff-app-design.md](../docs/staff-app-design.md) and
+[temporal-chat-design.md](../docs/temporal-chat-design.md).
 
 ```
 page (Amplify) ── POST /api/runs ─► app.py ─► a task in Cloud Tasks
@@ -17,24 +18,34 @@ page ── POST /api/chat ─► the chat agent, read-only
 | File | What it does |
 |---|---|
 | `app.py` | The routes and the start of the server |
-| `settings.py` | The environment variables, and the two keys derived from `INTAKE_SECRET` |
+| `settings.py` | The environment variables, and the key derived from `INTAKE_SECRET` |
 | `errors.py` | One plain answer for each kind of error |
-| `views.py` | The JSON the page gets, and the names of a chat answer's citations |
+| `views.py` | A run, a fax page's image, and a chat answer with its citations named, as the page gets them |
 | `tasks.py` | Queues a run in Cloud Tasks |
 | `run.py`, `workflow.py`, `activities.py` | One run, as a Temporal workflow |
 | `store.py` | The tables, and the limits on runs, questions and money |
-| `setup.py` | Creates the tables and publishes the samples' results; run by hand |
+| `queue_routes.py`, `reviews.py` | The work queue's routes and its rules |
+| `dashboard.py` | The dashboard's numbers |
+| `staff.py` | Who may use the app. Every route asks it, except the two at the end of the next table |
+| `setup.py` | Creates the tables, publishes the samples' results and keeps the staff list; run by hand |
 
 | Route | Answer |
 |---|---|
 | `POST /api/runs` `{event_id}` | 202 `{id}`; 404 not a sample; 429 a limit; 503 paused or not queued |
 | `GET /api/runs/{id}` | A run or a published result, with its steps; 404 |
-| `GET /api/runs/{id}/pages/{n}.png` | A page's image, kept by the browser for a year; 404 |
+| `GET /api/runs/{id}/pages/{n}.png` | A page's image; 404 |
+| `GET /api/dashboard` | What needs someone now, the last 7 days and, for a manager, the team |
+| `GET /api/referrals`, `/{id}`, `/{id}/pages/{n}.png` | The published referrals; one of them; a page's image; 404 |
+| `/api/queue...` | The work queue, below |
 | `POST /api/chat` `{question, chat_id?, run_id?}` | `{chat_id, answer}`; 404 no such chat or referral; 409 the last question is still being answered, or the open fax is still being read; 422 the question's length; 429 a limit; 503 paused or no answer |
 | `POST /internal/work` `{job_id}` | For Cloud Tasks only. 200 when the run has ended, or was shown as failed before it could start; 403 wrong secret; 5xx to be called again |
 | `GET /health` | 200 |
 
-Any of them answers 408 if the request's body takes more than 10 seconds to arrive.
+Any of them answers 408 if the request's body takes more than 10 seconds to arrive, and tells the browser to keep no
+copy of the answer. All but the last two need
+`Authorization: Bearer <Supabase access token>` of a member of staff: 401 without one or when the session has ended, 403
+if the account is not on the staff list, 503 if Supabase can't be asked. A test goes through every route and fails if a
+new one is open.
 
 ## Settings
 
@@ -43,8 +54,9 @@ A missing one stops the server at start, with a message that names it. A newline
 | Variable | Needed | What |
 |---|---|---|
 | `DATABASE_URL` | Always | The login `intake_public_app`, never the owner. On Supabase use the **session** pooler (port 5432): the transaction pooler drops the timeouts we set. On Cloud Run it must end in `?sslmode=require` (or `verify-ca`, `verify-full`): by default Postgres goes on without encryption if TLS is refused |
-| `INTAKE_SECRET` | Always | At least 32 random characters: `openssl rand -hex 32`. Changing it gives every visitor a new day's limits |
+| `INTAKE_SECRET` | Always | At least 32 random characters: `openssl rand -hex 32`. Cloud Tasks proves itself with a key made from it |
 | `ALLOWED_ORIGIN` | Always | The page's address, `https://priorclear.lifeopsapp.com`, with no trailing slash. Only one is accepted, so change it when the page moves |
+| `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` | Always | The project that holds the staff's accounts. Never the secret key |
 | `TEMPORAL_ADDRESS` | Always | `localhost:7233` locally |
 | `TEMPORAL_NAMESPACE`, `TEMPORAL_API_KEY` | Cloud Run | Without them: namespace `default`, no key and no TLS |
 | `OPENAI_API_KEY` | Cloud Run | Also locally if the model is `openai:…` |
@@ -54,6 +66,69 @@ A missing one stops the server at start, with a message that names it. A newline
 | `LOGFIRE_TOKEN` | Cloud Run | |
 | `INTAKE_MODEL` | No | `openai:gpt-6.1-terra`. Cloud Run takes no other, because the daily limit counts in its prices |
 | `INTAKE_PAUSED` | No | `1` refuses new runs and questions |
+
+## Who can do what
+
+Each request asks Supabase whose token it carries, then looks for that account in the staff list. Signing out, `staff off`
+or a new role therefore works at once, and nobody gets in while Supabase is down (503).
+
+| Role | Can |
+|---|---|
+| `employee` | See every referral, run samples, ask questions, take tasks, and release or reopen their own |
+| `manager` | Also release a task that someone else has taken, reopen someone else's decision, and see the team's numbers |
+
+Nobody can decide on a task they haven't taken, managers included. The history says who released or reopened a task. An
+employee who tries gets a 409 that names who has the task. Release and reopen change only what the person saw: if someone
+else has taken or decided the task since, they get a 409 and nothing changes.
+
+## The work queue
+
+The routes start with `/api/queue`; [its plan](../docs/review-queue-plan.md) lists them, and
+[the staff app's plan](../docs/staff-app-plan.md) what changed since. `INTAKE_PAUSED` doesn't stop the
+queue.
+
+| Table | What | The server's login may |
+|---|---|---|
+| `staff` | Who may use the app: the Supabase account's id, a name, a role, on or off | Only read it |
+| `reviews` | Who took which run of a referral, and what they decided. Never deleted | Read, add and change it |
+
+Publishing a sample's new run puts it back in To do. Its earlier reviews stay as history.
+
+A question to the doctor's office waits until its follow-up date, by New York's calendar, and is then back in To do.
+Nothing runs on that day: the list compares the dates each time. Anyone can take it earlier.
+
+Each decision says whether the agent was right. A manager's dashboard counts the
+answers, and what was wrong (one answer can name several things), as these queries do:
+
+```sql
+SELECT agent, count(*) FROM intake_public.reviews WHERE decided_at IS NOT NULL GROUP BY agent;
+SELECT unnest(agent_wrong) AS wrong, count(*) FROM intake_public.reviews GROUP BY wrong ORDER BY count(*) DESC;
+```
+
+Both include the history, so a referral decided twice counts twice.
+
+Run these yourself, as the database's owner. The secret key must not be on the server:
+
+```bash
+export DATABASE_URL="$OWNER_URL" SUPABASE_URL=https://PROJECT.supabase.co
+read -rs SUPABASE_SECRET_KEY && export SUPABASE_SECRET_KEY      # paste it, then Enter
+uv run python -m agents.intake.hosted.setup init                # once, for the two tables; safe to repeat
+uv run python -m agents.intake.hosted.setup staff add ana@example.com "Ana"              # an employee
+uv run python -m agents.intake.hosted.setup staff add mia@example.com "Mia" --manager
+uv run python -m agents.intake.hosted.setup staff off ana@example.com
+uv run python -m agents.intake.hosted.setup staff list
+```
+
+- `add` creates the account if there is none; its owner sets a password through "Forgot password". It refuses an account
+  whose email address isn't confirmed. It marks the account `never_delete`, so that the tutor's clean-up keeps it, and
+  adds nobody if that can't be confirmed. Repeat it to switch someone on again, or to change their name or role.
+- The role is what the last `add` said: **without `--manager` a manager becomes an employee.** It works at once.
+- `off` finds the account by its present email address. If that has changed, take the id from `staff list` and run
+  `UPDATE intake_public.staff SET active = false WHERE user_id = '...'`.
+- `add` replaces the password of an account that isn't on the list yet, in the tutor too: a stranger may have signed up
+  with that address first. The employee then uses "Forgot password".
+- If the person who decided has left, a manager can reopen the referral.
+- Run `init` at a quiet moment. If it answers `DeadlockDetected`, nothing has changed: run it again.
 
 ## Running it on your machine
 
@@ -72,10 +147,15 @@ uv run python -m agents.intake.hosted.setup publish
 # With the MEDPLUM_* variables in the environment:
 DATABASE_URL=postgresql://intake_public_app:local@localhost:5434/book_study_test \
 TEMPORAL_ADDRESS=localhost:7233 INTAKE_SECRET=$(openssl rand -hex 32) ALLOWED_ORIGIN=http://localhost:5173 \
+SUPABASE_URL=https://PROJECT.supabase.co SUPABASE_PUBLISHABLE_KEY=sb_publishable_... \
 INTAKE_MODEL=openai-codex:gpt-6.1-terra PORT=8020 uv run python -m agents.intake.hosted.app
 
-cd web/intake && VITE_API_URL=http://localhost:8020 npm run dev
+cd web/intake && VITE_API_URL=http://localhost:8020 VITE_SUPABASE_URL=https://PROJECT.supabase.co \
+  VITE_SUPABASE_ANON_KEY=sb_publishable_... npm run dev
 ```
+
+You need an account on this database's staff list: `staff add`, above, with this `DATABASE_URL`. A local Supabase sign-in
+server works too: `SUPABASE_URL` may be `http://localhost:PORT`.
 
 The tests drop schema `intake_public` in that database. Published results name the PDFs' place in the image, so their
 page images are missing here; a new run's are not.
@@ -121,12 +201,27 @@ docker build --platform linux/amd64 -f agents/intake/hosted/Dockerfile -t $IMAGE
 gcloud run deploy SERVICE --image=$IMAGE --region=us-central1 --service-account=$SA --no-invoker-iam-check \
   --min-instances=0 --max-instances=1 --concurrency=80 --cpu=1 --memory=1Gi --timeout=900 \
   --set-secrets=DATABASE_URL=DATABASE_URL:latest,OPENAI_API_KEY=OPENAI_API_KEY:latest,LOGFIRE_TOKEN=LOGFIRE_TOKEN:latest,TEMPORAL_API_KEY=TEMPORAL_API_KEY:latest,INTAKE_SECRET=INTAKE_SECRET:latest \
-  --set-env-vars=TEMPORAL_ADDRESS=ADDRESS:7233,TEMPORAL_NAMESPACE=NAMESPACE,GOOGLE_FHIR_STORE=https://healthcare.googleapis.com/v1/projects/PROJECT/locations/us-central1/datasets/DATASET/fhirStores/STORE/fhir,TASKS_QUEUE=projects/PROJECT/locations/us-central1/queues/QUEUE,PUBLIC_URL=https://SERVICE-PROJECT_NUMBER.us-central1.run.app,ALLOWED_ORIGIN=https://priorclear.lifeopsapp.com
+  --set-env-vars=TEMPORAL_ADDRESS=ADDRESS:7233,TEMPORAL_NAMESPACE=NAMESPACE,GOOGLE_FHIR_STORE=https://healthcare.googleapis.com/v1/projects/PROJECT/locations/us-central1/datasets/DATASET/fhirStores/STORE/fhir,TASKS_QUEUE=projects/PROJECT/locations/us-central1/queues/QUEUE,PUBLIC_URL=https://SERVICE-PROJECT_NUMBER.us-central1.run.app,ALLOWED_ORIGIN=https://priorclear.lifeopsapp.com,SUPABASE_URL=https://PROJECT.supabase.co,SUPABASE_PUBLISHABLE_KEY=sb_publishable_...
 ```
+
+The first time with the staff list: run `setup init` again and add yourself with `staff add ... --manager` before you
+deploy. Without the two `SUPABASE_` settings the server doesn't start.
+
+**The page.** Publish the built files and nothing else. They hold no referrals:
+
+```bash
+cd web/intake && npm ci && VITE_API_URL=https://SERVICE-PROJECT_NUMBER.us-central1.run.app \
+  VITE_SUPABASE_URL=https://PROJECT.supabase.co VITE_SUPABASE_ANON_KEY=sb_publishable_... npm run build
+```
+
+Zip what is inside `dist` and upload it to the Amplify app as a manual deployment. In Supabase, allow
+`https://priorclear.lifeopsapp.com/dashboard/` as a redirect address, for the password reset links. The Amplify app's old rewrites
+for `/api/jobs` can go; keep the redirect from its old address.
 
 - `--timeout=900` matters: the call that holds a run open can take 12 minutes.
 - `--max-instances=1` matters: a chat's "one question at a time" is kept in memory.
-- `--no-invoker-iam-check` makes the service public. `/internal/work` checks its own secret.
+- `--no-invoker-iam-check` lets anyone reach the service. The server itself refuses whoever isn't staff, and
+  `/internal/work` checks its own secret.
 - Runs in progress survive a deployment. Any change to the order of steps in `workflow.py` needs Temporal's patching.
 - Old images count towards the free 0.5 GB of storage. Each is about 0.18 GB, so keep two.
 
@@ -136,8 +231,9 @@ gcloud run deploy SERVICE --image=$IMAGE --region=us-central1 --service-account=
 gcloud run services update SERVICE --region=us-central1 --update-env-vars=INTAKE_PAUSED=1    # 0 to go on
 ```
 
-New runs and questions get a polite refusal. Runs already queued finish. The page's list and results are static files
-and keep working. To stop all cost, delete the service: `gcloud run services delete SERVICE --region=us-central1`.
+New runs and questions get a polite refusal. Runs already queued finish. The dashboard, the referrals and the queue
+keep working. To stop all cost, delete the service; then nothing works any more:
+`gcloud run services delete SERVICE --region=us-central1`.
 
 ## Replacing the Temporal key
 
@@ -156,14 +252,14 @@ gcloud run revisions list --service=SERVICE --region=us-central1
 gcloud run services update-traffic SERVICE --region=us-central1 --to-revisions=REVISION=100
 ```
 
-Later deployments don't get traffic until `--to-latest`. The page alone still works without this server: build it
-without `VITE_API_URL`.
+Later deployments don't get traffic until `--to-latest`. **Never go back to a version from before the staff list:** it
+answers anyone. The page needs this server.
 
 ## Costs
 
 | What | Cost | Limit |
 |---|---|---|
-| OpenAI | About $0.006 a run | $5 a UTC day for everyone together, reserved before each call; $1.50, 5 runs and 30 questions a visitor |
+| OpenAI | About $0.01 a run | $5 a UTC day for everyone together, reserved before each call; $1.50, 100 runs and 30 questions a person |
 | Cloud Run | About $0 when idle | None: one instance kept busy all month is about $65. A budget email goes out at $5 |
 | Cloud Tasks, Healthcare API, Secret Manager, image storage | Within the free amounts at this size | None |
 | Temporal Cloud, Supabase, Logfire | The plans already in use | |
