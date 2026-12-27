@@ -107,8 +107,8 @@ const CORS = {
 }
 
 const b64 = (o: object) => Buffer.from(JSON.stringify(o)).toString('base64url')
-const EXP = 4_102_444_800  // 2100-01-01
-const JWT = `${b64({ alg: 'HS256', typ: 'JWT' })}.${b64({ sub: USER.id, email: USER.email, exp: EXP, role: 'authenticated' })}.sig`
+export const EXP = 4_102_444_800  // 2100-01-01
+export const JWT = `${b64({ alg: 'HS256', typ: 'JWT' })}.${b64({ sub: USER.id, email: USER.email, exp: EXP, role: 'authenticated' })}.sig`
 const AUTH_USER = { id: USER.id, email: USER.email, aud: 'authenticated', role: 'authenticated', app_metadata: {}, user_metadata: {}, created_at: '2026-01-01T00:00:00Z' }
 
 /** `?col=eq.value` filter from a PostgREST URL. */
@@ -391,6 +391,7 @@ export async function fakeSupabase(page: Page, opts: Options = {}) {
     switch (`${method} ${url.pathname}`) {
       case 'POST /auth/v1/token':
         return send(200, { access_token: JWT, token_type: 'bearer', expires_in: 3600, expires_at: EXP, refresh_token: 'refresh', user: AUTH_USER })
+      case 'PUT /auth/v1/user':  // set a password
       case 'GET /auth/v1/user':
         return send(200, AUTH_USER)
       case 'POST /auth/v1/logout':
@@ -472,6 +473,8 @@ export async function fakeSupabase(page: Page, opts: Options = {}) {
       }
       case 'GET /rest/v1/chat_messages':
         return send(200, messages.filter((m) => m.chat_id === eq(url, 'chat_id')).map(({ ord, role, text }) => ({ ord, role, text })))
+      case 'POST /rest/v1/rpc/join_waitlist':
+        return send(204)
       // --- step 7: Delete my account (the clean-up job deletes later; the request is all the browser does) ---
       case 'POST /rest/v1/rpc/delete_my_account':
         if (opts.deleteAccountError) return send(500, { message: opts.deleteAccountError })

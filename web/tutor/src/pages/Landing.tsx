@@ -4,6 +4,7 @@ import { Header } from './landing/Header'
 import { HeroDemo } from './landing/HeroDemo'
 import { HowItWorks } from './landing/HowItWorks'
 import { Learn } from './landing/Learn'
+import { Posts } from './landing/Posts'
 import { Tour } from './landing/Tour'
 import { Evidence, Faq, FinalCta, Footer, FreePlan } from './landing/sections'
 import { Container } from './landing/ui'
@@ -26,10 +27,10 @@ function Hero() {
             Then get quizzed one question at a time, or learn a chapter until you can teach it back.
           </p>
           <div className="mt-9 flex flex-wrap items-center gap-2">
-            <Link to={PATHS.signup} className={CTA}>Create your account</Link>
+            <Link to={PATHS.signup} className={CTA}>Join the waitlist</Link>
             <Link to={PATHS.login} className={QUIET}>Log in</Link>
           </div>
-          <p className="mt-5 text-[14.5px] text-graphite">Free. Your first project comes with the Agentic System Design course.</p>
+          <p className="mt-5 text-[14.5px] text-graphite">Free, by invitation. Your first project comes with the Agentic System Design course.</p>
         </div>
         <div className="lg:col-span-7 lg:pl-4">
           <HeroDemo />
@@ -47,6 +48,7 @@ export function Landing() {
       <main id="main">
         <Hero />
         <HowItWorks />
+        <Posts />
         <Learn />
         <Tour />
         <Evidence />

@@ -3,10 +3,11 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 type Listener = (event: string, session: unknown) => void
-const h = vi.hoisted(() => ({ listener: null as null | ((event: string, session: unknown) => void) }))
+const h = vi.hoisted(() => ({ listener: null as null | ((event: string, session: unknown) => void), invited: false }))
 const session = { user: { id: 'u', email: 'a@b.co' } }
 
 vi.mock('@/lib/supabase', () => ({
+  get invited() { return h.invited },
   supabase: {
     auth: {
       getSession: vi.fn().mockResolvedValue({ data: { session: null } }),
@@ -34,7 +35,7 @@ const go = (path: string) => window.history.pushState(null, '', path)
 
 beforeEach(() => go('/login'))
 window.scrollTo = () => {}  // jsdom doesn't implement it; navigate() calls it
-afterEach(() => { cleanup(); sessionStorage.clear(); vi.mocked(listProjects).mockClear(); go('/') })
+afterEach(() => { cleanup(); h.invited = false; sessionStorage.clear(); vi.mocked(listProjects).mockClear(); go('/') })
 
 describe('App password recovery', () => {
   it('shows the update-password form on PASSWORD_RECOVERY, then continues into the app', async () => {
@@ -58,6 +59,21 @@ describe('App password recovery', () => {
     vi.mocked(supabase!.auth.getSession).mockResolvedValueOnce({ data: { session } } as never)
     render(<App />)
     expect(await screen.findByLabelText('New password')).toBeTruthy()
+  })
+
+  it('an invite link asks for a password first, also after a reload, then opens the app', async () => {
+    h.invited = true
+    vi.mocked(supabase!.auth.getSession).mockResolvedValueOnce({ data: { session } } as never)
+    render(<App />)
+    expect(await screen.findByLabelText('New password')).toBeTruthy()
+    cleanup()
+    h.invited = false  // the reload: supabase-js has stripped the hash
+    vi.mocked(supabase!.auth.getSession).mockResolvedValueOnce({ data: { session } } as never)
+    render(<App />)
+    fireEvent.change(await screen.findByLabelText('New password'), { target: { value: 'mypassword' } })
+    fireEvent.submit(screen.getByLabelText('New password').closest('form')!)
+    expect(await screen.findByRole('button', { name: 'Sign out' })).toBeTruthy()
+    expect(sessionStorage.length).toBe(0)
   })
 
   it('a sign-out ends recovery: the next sign-in goes to the app', async () => {
@@ -108,10 +124,10 @@ describe('App routes', () => {
     expect(window.location.pathname).toBe('/')
   })
 
-  it('shows the sign-up form on /signup', async () => {
+  it('shows the waitlist form on /signup', async () => {
     go('/signup')
     render(<App />)
-    expect(await screen.findByRole('button', { name: 'Create account' })).toBeTruthy()
+    expect(await screen.findByRole('button', { name: 'Join the waitlist' })).toBeTruthy()
   })
 
   it('signing out lands on the home page', async () => {

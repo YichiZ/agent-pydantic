@@ -23,7 +23,7 @@ export function UpdatePasswordForm({ sb, onDone }: { sb: SupabaseClient; onDone:
 
   return (
     <form onSubmit={submit} className="flex flex-col gap-6">
-      <AuthHeader title="Choose a new password" subtitle="At least 6 characters." />
+      <AuthHeader title="Choose a password" subtitle="At least 6 characters." />
       <div className="flex flex-col gap-2">
         <Label htmlFor="new-password">New password</Label>
         <Input id="new-password" type="password" autoComplete="new-password" required value={password}

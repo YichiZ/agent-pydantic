@@ -268,6 +268,15 @@ def migrate(_args) -> int:
     return 0
 
 
+def waitlist(_args) -> int:
+    rows = db.waiting(_connect())
+    if not rows:
+        print("nobody is waiting")
+    for email, joined, invited in rows:
+        print(f"{joined:%Y-%m-%d}  {email}{'  (invited)' if invited else ''}")
+    return 0
+
+
 NO_JWT_SECRET = ("SUPABASE_JWT_SECRET is not set: copy the legacy JWT secret from Supabase → Settings → JWT Keys")
 
 
@@ -349,6 +358,9 @@ def main(argv: list[str]) -> int:
 
     sub.add_parser("migrate", help="set up the web app's view, grants and row security (once, and after upgrades)"
                    ).set_defaults(fn=migrate, model=False)
+
+    sub.add_parser("waitlist", help="who is waiting for an account, longest wait first"
+                   ).set_defaults(fn=waitlist, model=False)
 
     sub.add_parser("agent-token", help="print the server's REST API token, role tutor_agent (needs SUPABASE_JWT_SECRET)"
                    ).set_defaults(fn=agent_token, model=False)
