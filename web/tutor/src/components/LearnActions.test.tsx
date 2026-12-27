@@ -8,10 +8,10 @@ import { SkillMap } from './SkillMap'
 afterEach(cleanup)
 
 const VIEW: LearnView = {
-  phase: 'diagnostic', goal_level: 4, diagnostic_checks: 2, question_open: true, hint_used: false, next_action: 'answer',
+  phase: 'diagnostic', goal_level: 4, diagnostic_checks: 2, question_open: true, hint_used: false, next_action: 'answer', results: [], reviews: [],
   subskills: [
-    { name: 'Tokens', level: 4, placed: true }, { name: 'Sampling', level: 2, placed: true },
-    { name: 'Prompting', level: 0, placed: false },
+    { name: 'Tokens', level: 4, placed: true, gaps: [] }, { name: 'Sampling', level: 2, placed: true, gaps: ['Thinks top-p is a count', 'Cannot say what temperature changes'] },
+    { name: 'Prompting', level: 0, placed: false, gaps: [] },
   ],
 }
 
@@ -19,10 +19,25 @@ describe('SkillMap', () => {
   it('shows the phase, overall progress to the goal and each subskill', () => {
     render(<SkillMap view={VIEW} />)
     const map = screen.getByRole('region', { name: 'Skill map' })
-    expect(map.textContent).toContain('Diagnostic · 2 answered')
     expect(map.textContent).toContain('50%')  // (4 + 2 + 0) / (3 × 4)
-    expect(within(map).getByRole('listitem', { name: 'Tokens: level 4 of 5, can do on their own' }).textContent).toContain('4/5')
-    expect(within(map).getByRole('listitem', { name: 'Prompting: not placed yet' }).textContent).toContain('not placed')
+    expect(within(map).getByRole('img', { name: 'Tokens: level 4 of 5, can do on their own' }).textContent).toContain('4/5')
+    expect(within(map).getByRole('img', { name: 'Prompting: not placed yet' }).textContent).toContain('not placed')
+  })
+
+  it('lists open gaps under their subskill, outside its label, once the diagnostic is over', () => {
+    const { rerender } = render(<SkillMap view={{ ...VIEW, phase: 'learning' }} />)
+    const gaps = screen.getByRole('list', { name: 'Gaps in Sampling' })
+    expect(within(gaps).getAllByRole('listitem').map((g) => g.textContent)).toEqual(VIEW.subskills[1].gaps)
+    // An img hides its content from screen readers, so the gaps must not be inside it.
+    expect(gaps.closest('[role="img"], [aria-label^="Sampling:"]')).toBeNull()
+    expect(screen.getAllByRole('list', { name: /^Gaps in/ })).toHaveLength(1)
+
+    rerender(<SkillMap view={{ ...VIEW, phase: 'final' }} />)
+    expect(screen.getByRole('list', { name: 'Gaps in Sampling' })).toBeTruthy()
+    for (const phase of ['diagnostic', 'mastered'] as const) {
+      rerender(<SkillMap view={{ ...VIEW, phase }} />)
+      expect(screen.queryByRole('list', { name: /^Gaps in/ })).toBeNull()
+    }
   })
 
   it('collapses to its one line and opens again', () => {

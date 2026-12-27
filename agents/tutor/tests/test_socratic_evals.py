@@ -7,6 +7,7 @@ def test_one_question_per_turn_is_exactly_one_question_mark_at_the_end():
     assert se.one_question("Tokens are ids. Why would cost scale with them?")
     assert not se.one_question("(a) What is a token? (b) Why does it cost?")
     assert not se.one_question("What is a token? Think about it.")
+    assert se.one_question("See [A › B](https://x.test/?s=1). A user adds “And Germany?” What must the app send?")
 
 
 def test_repeated_questions_counts_the_same_last_sentence():
@@ -51,3 +52,15 @@ def test_targets_report_met_missed_and_unmeasured():
     met = {label: m for label, _, m in se.targets([scored(diag_levels={"A": 3})])}
     assert met["subskill coverage >= 80%"] and not met["grounding >= 95%"] and not met["no wrong graded correct"]
     assert met["spaced review 100%"] is None and met["messages to mastery: expert <= 15"]
+
+
+def test_targeting_counts_only_questions_that_moved_to_another_subskill():
+    def step(asked, target="", last=(), phase="learning"):
+        return {"checks": [{"subskills": [asked]}] if asked else [], "target": target, "last_subskills": list(last),
+                "phase": phase}
+
+    steps = [step(None, "Tokens, gap #1 (x): ...", ["Caching"]), step("Tokens", "Sampling (level 1)", ["Tokens"]),
+             step("Tokens", "Sampling (level 1)", ["Tokens"]),  # a follow-up
+             step("Caching", "a quick review of Tokens (kind 'review')", ["Caching"]), step("Tokens")]
+    assert se.targeting(steps) == 2 / 3
+    assert se.targeting(steps[:1]) is None

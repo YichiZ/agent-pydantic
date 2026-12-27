@@ -1,5 +1,5 @@
 import {
-  useEffect, useRef, useState, type ComponentProps, type FormEvent, type KeyboardEvent, type ReactNode,
+  isValidElement, useEffect, useRef, useState, type ComponentProps, type FormEvent, type KeyboardEvent, type ReactNode,
 } from 'react'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { ArrowUp, Check, Copy } from 'lucide-react'
@@ -14,12 +14,14 @@ import {
 } from '@/components/ui/message-scroller'
 import { QuizLabel, TurnActions, type Outgoing } from '@/components/TurnActions'
 import { SupportLink } from '@/components/SupportLink'
+import { WorkedExample } from '@/components/WorkedExample'
 import {
   getTurnState, listMessages, quizQuestionOrd, type Message as ChatMessage, type TurnState,
 } from '@/lib/chats'
 import { left, limitMessage, messagesLeft, type Allowance, type LimitHit } from '@/lib/limits'
 import { prewarm, SendError, sendMessage } from '@/lib/send'
 import { CITE_HREF, citeLabel, isCitation, linkBareCitations, parseGrade, type Grade } from '@/lib/answer'
+import { parseExample } from '@/lib/example'
 import { cn } from '@/lib/utils'
 import { FOCUS } from '@/pages/landing/styles'
 
@@ -60,6 +62,14 @@ const markdownClass = '[&_a:not([data-cite])]:underline [&_code]:font-mono [&_ol
   + '[&_:is(h1,h2,h3)]:mt-4 [&_:is(h1,h2,h3)]:mb-1 [&_:is(h1,h2,h3)]:font-serif [&_:is(h1,h2,h3)]:text-[1.15em] '
   + '[&_:is(h1,h2,h3)]:font-medium [&_:is(h1,h2,h3):first-child]:mt-0 [&_strong]:font-semibold'
 const markdownComponents = {
+  // Learn's worked examples arrive as ```example blocks; any other code block stays one.
+  pre: ({ children }: ComponentProps<'pre'>) => {
+    const code = isValidElement<{ className?: string; children?: ReactNode }>(children) ? children.props : null
+    if (code?.className !== 'language-example') return <pre>{children}</pre>
+    const text = textOf(code.children), example = parseExample(text)
+    return example ? <WorkedExample example={example} md={(t) => <AnswerMarkdown text={t} />} />
+      : <p className="whitespace-pre-line">{text.trim()}</p>
+  },
   a: (props: ComponentProps<'a'>) => {
     const full = textOf(props.children)
     if (!isCitation(full)) return <a {...props} target="_blank" rel="noreferrer" />
@@ -320,6 +330,11 @@ function replyRun(rows: ChatMessage[], end: number): string {
  * question's section ('' if unknown), which gives it the quiz look. */
 type TurnProps = { id: string; role: ChatMessage['role']; text: string; fresh?: boolean; copy?: string; quiz?: string }
 
+/** The tutor's markdown, its citations drawn as chips. */
+export function AnswerMarkdown({ text }: { text: string }) {
+  return <Markdown components={markdownComponents} disallowedElements={['img']}>{linkBareCitations(text)}</Markdown>
+}
+
 function Turn({ id, role, text, fresh, copy, quiz }: TurnProps) {
   const mine = role === 'user'
   const { score, body } = mine ? { score: null, body: text } : parseGrade(text)
@@ -332,8 +347,7 @@ function Turn({ id, role, text, fresh, copy, quiz }: TurnProps) {
           {score !== null && <GradeMark score={score} />}
           <Bubble align={mine ? 'end' : 'start'} variant={mine ? 'muted' : 'ghost'}>
             <BubbleContent className={mine ? 'whitespace-pre-wrap' : markdownClass}>
-              {mine ? text : <Markdown components={markdownComponents} disallowedElements={['img']}>
-                {linkBareCitations(body)}</Markdown>}
+              {mine ? text : <AnswerMarkdown text={body} />}
             </BubbleContent>
           </Bubble>
           {copy !== undefined && <CopyAnswer text={copy} />}

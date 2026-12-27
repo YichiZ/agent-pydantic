@@ -11,12 +11,13 @@ import type { LearnView } from '@/lib/learn'
 import type { LearnButton } from '@/lib/send'
 import { cn } from '@/lib/utils'
 
+type ShownButton = Exclude<LearnButton, 'round_review'>
 /** What each button's turn shows while in flight (the server writes the stored message). */
-const LEARN_TEXT: Record<LearnButton, string> = {
+const LEARN_TEXT: Record<ShownButton, string> = {
   idk: "I don't know.", hint: HINT_TEXT, just_tell_me: 'Just tell me.', harder: 'Make it harder.',
   easier: 'Make it easier.', review: 'Review this chapter.', start_over: 'Start over.',
 }
-const out = (button: LearnButton): Outgoing => ({ text: LEARN_TEXT[button], via: 'button', button })
+const out = (button: ShownButton): Outgoing => ({ text: LEARN_TEXT[button], via: 'button', button })
 
 /** Under an open Learn question (§3.7.1): I don't know, Hint, Just tell me, and ⋯ with Harder, Easier, Start over. */
 export function LearnActions({ view, onSend }: { view: LearnView; onSend: (out: Outgoing) => void }) {

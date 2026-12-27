@@ -18,8 +18,9 @@ In the web app:
   them in the background (`indexing.py`, `links.py`).
 - **Chats.** Answers carry citation chips (the section, plus the page for a PDF) and end with up to 3 follow-up chips.
 - **Quiz mode.** While a quiz question is open, **I don't know**, **Hint** and **End quiz** replace the chips.
-- **Learn (Beta).** Socratic mastery of one chapter: a short diagnostic, one question at a time, a skill map with a
-  level from 0 to 5 per subskill, and a final check with a teach-back (`learn.py`, `learn_agent.py`).
+- **Learn (Beta).** Socratic mastery of one chapter: 10 opening questions that find the specific ideas you're missing,
+  then one question at a time aimed at those gaps, each gap after a short worked example, in rounds of 10 with a progress bar and a saved review of each round (your score, the real answers), a skill map with a level from 0 to 5 per subskill, and a final
+  check with a teach-back (`learn.py`, `learn_agent.py`).
 - **Free-plan limits.** 100 messages a month (the free buttons don't count), 2 new projects a month, 25 MB of
   knowledge base and 25 MB of files per user, shown in Profile; a site-wide daily cap sits behind them.
 - **Clean-up.** A daily job (`tutor-cleanup`) deletes free accounts idle 45 days, a week after a warning email, and
@@ -562,6 +563,7 @@ the Novice sessions that leaked twice are left out. "Grading" is agreement with 
 | 1 | llm, aie5 | 9 | 0.98 / 0.95 | 0 | 4.4 s (46 session-min) | $0.00003 embeddings; Codex $0 | 8 of 18 |
 | 2 | llm, aie5 | 9 (1 left out) | 0.97 / 0.86 | 0 | 4.3 s (44 session-min) | $0.00002 embeddings; Codex $0 | 8 of 18 |
 | 3 | llm, aie5, rag, aie6 | 17 (3 left out) | 0.95 / 0.73 | 0 | 5.4 s (122 session-min) | $0.00008 embeddings; Codex $0 | 8 of 18 |
+| 4 (2026-12-26, 10 opening questions and gaps) | llm, aie5 | 8 (1 never started, 3 cut off by model timeouts or a dropped connection) | 0.95 / 0.82 | 0 | 14.8 s, see below (130 session-min) | Codex $0 | 9 of 20 |
 
 Round 3: met 0 invented subskills, answerable, 0 wrong graded correct, misconceptions found (4/4), no loops, no
 flattery, teach-back strictness, spaced review. Missed by a little: coverage (one session at 0.70), grounding (one at
@@ -570,6 +572,16 @@ contradictions in one session, diagnostic gap (the Bluffer at 1.71). Missed by a
 22-36 against 15, because levels 4-5 need two spaced checks per subskill; no Novice session both stayed in its ledger
 and finished within the 80-message cap), and false mastery (2 Bluffer sessions reached level 4 on one subskill; no
 Bluffer reached mastered).
+
+Round 4: every session that started asked exactly 10 opening questions, reached every subskill in them, and kept all
+its new questions on the app's target; no false mastery and no contradictions. Gaps opened / left at the end: Novice
+11/1 and 10/1, Misconceptions 4/0 and 2/0, Expert 0/0 and 1/0, Bluffer 6/2. Messages to mastery: Expert 29 (22 in
+round 3), Misconceptions 57 and 47 (58 and 34); the other sessions hit the cap or were cut off. Missed by a little:
+grounding (one session at 0.86), leaks (0.91), grading (the Bluffer at 0.82). An earlier run the same day is left out:
+other evals ran beside it and 7 of its 8 sessions timed out.
+Time per turn isn't comparable with rounds 1-3: Codex was slow that evening. Timed side by side, the old Learn's first
+turn took 63-98 s and the new one's 80 s or timed out at 100 s; on a quiet connection new turns took 4-6 s (17 s for the first). Input
+per turn is up from about 19k to 25k tokens on these chapters.
 
 ## Where your data lives
 

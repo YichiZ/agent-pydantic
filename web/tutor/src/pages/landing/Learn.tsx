@@ -4,20 +4,20 @@ import type { LearnView } from '@/lib/learn'
 import { Container, Heading } from './ui'
 
 const PHASES = [
-  ['Diagnostic', 'Three to five questions, easy to hard, with no teaching. They set where each part of the chapter starts, so you skip what you already know.'],
-  ['Learning', 'One question at a time on your weakest part. A wrong answer gets a narrower question, not the answer. Earlier parts come back without warning.'],
+  ['Diagnostic', 'Ten questions, at least one on every part, with no teaching. They find the specific ideas you’re missing, so you skip what you already know.'],
+  ['Learning', 'One question at a time on those gaps, weakest part first. A gap closes only when you answer a fresh question on it without help.'],
   ['Final check', 'A question on every part, one that ties them together, and a teach-back: explain the chapter to a teammate who hasn’t read it.'],
   ['Mastered', 'Every part at your goal, with a short note on where you were weakest.'],
 ] as const
 
 // A picture of a session in progress, drawn by the app's own skill map.
 const VIEW: LearnView = {
-  phase: 'learning', goal_level: 4, diagnostic_checks: 4, question_open: true, hint_used: false, next_action: 'answer',
+  phase: 'learning', goal_level: 4, diagnostic_checks: 10, question_open: true, hint_used: false, next_action: 'answer', results: [], reviews: [],
   subskills: [
-    { name: 'Tokens and context', level: 4, placed: true },
-    { name: 'Sampling', level: 3, placed: true },
-    { name: 'Prompting', level: 2, placed: true },
-    { name: 'Context windows', level: 1, placed: true },
+    { name: 'Tokens and context', level: 4, placed: true, gaps: [] },
+    { name: 'Sampling', level: 1, placed: true, gaps: ['Expects the same answer every time at temperature 0'] },
+    { name: 'Prompting', level: 2, placed: true, gaps: ['Can’t say when examples in a prompt are worth their tokens'] },
+    { name: 'Context windows', level: 3, placed: true, gaps: [] },
   ],
 }
 
