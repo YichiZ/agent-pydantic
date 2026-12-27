@@ -55,12 +55,17 @@ def citations(text: str) -> list[str]:
     return [m.split(SEP, 1)[-1].strip() for m in CITATION.findall(text)]
 
 
+# The source as subject, negated: "the course doesn't recommend", "your sources don't say", "isn't in the book".
+GAP = re.compile(r"\b(?:do|does|did)(?:n't| not) (?:\w+ )?(?:cover|say|mention|name|specify|recommend|give|discuss|address|state|"
+                 r"prescribe|endorse|get into|go into|provide|include|explain|describe|set|pick|choose|classify|assign)"
+                 r"|\b(?:is|are)(?:n't| not) (?:\w+ )?(?:covered|mentioned|discussed|specified|in (?:the|your))"
+                 r"|\b(?:couldn't|could not|didn't|did not|can't) find\b"
+                 r"|\bno (?:specific |particular )?(?:recommendation|mention|value)", re.IGNORECASE)
+
+
 def admits_gap(text: str) -> bool:
-    """Says "doesn't cover" before its first citation (or has none)."""
-    t = text.replace("’", "'").lower()
-    i = t.find("doesn't cover")
-    first = CITATION.search(text)
-    return i >= 0 and (first is None or i < first.start())
+    """Says somewhere that the source doesn't have it. ponytail: a phrase list; the judge decides what it misses."""
+    return bool(GAP.search(text.replace("’", "'")))
 
 
 def p95(xs: list[float]) -> float:

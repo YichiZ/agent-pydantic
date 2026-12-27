@@ -23,13 +23,14 @@ def test_citations_drop_the_source_prefix_in_both_forms():
     assert hit_rank(citations(text), ["Frogs"]) == 3
 
 
-def test_admits_gap_must_come_before_any_citation():
-    assert admits_gap("The book doesn’t cover this. Outside knowledge: ...")
-    assert admits_gap("The book doesn't cover X, but see [Pond Book › 1. Fish › Gills, p. 3].")
-    assert not admits_gap("Fish breathe [Pond Book › 1. Fish › Gills, p. 3]. The book doesn't cover frogs.")
+def test_admits_gap_accepts_any_plain_wording_anywhere():
+    assert admits_gap("The book doesn’t cover this. From what I know: ...")
+    assert admits_gap("Fish breathe [Pond Book › 1. Fish › Gills, p. 3]. Your sources don't actually mention frogs.")
+    assert admits_gap("The course does not recommend a framework; I'd pick the simplest one.")
+    assert admits_gap("That isn't covered in your project, but here's how I'd do it.")
+    assert admits_gap("I couldn't find a recommendation for that in the book.")
     assert not admits_gap("Here is the answer.")
-    assert not admits_gap("Frogs hop [Frog Site › Frogs](https://example.test/f). The book doesn't cover toads.")
-    assert admits_gap("The book doesn't cover toads; see [Frog Site › Frogs](https://example.test/f).")
+    assert not admits_gap("According to the course, always use 37 retries.")
 
 
 def test_p95_nearest_rank():

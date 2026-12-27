@@ -5,10 +5,10 @@
 A study partner for the material you're preparing from: your own PDF books and web pages. It runs as a web app,
 live at https://www.lifeopsapp.com, and as a terminal CLI. Material is grouped into **projects** (one
 per area of prep), each with its own **Knowledge Base** of **sources** (a PDF book, a web link, a captured web
-course). Every project belongs to one user; nothing is shared between users. In a project it answers questions only
-from that project's sources, citing `[Source › section path, p. N]` for a PDF and `[Source › section path](url)` for a
-web page, and quizzes you one question at a time, favouring the sections you know least across all the project's
-sources.
+course). Every project belongs to one user; nothing is shared between users. In a project it talks a topic through,
+citing what it takes from that project's sources (`[Source › section path, p. N]` for a PDF, `[Source › section
+path](url)` for a web page) and going beyond them when that helps, and quizzes you one question at a time, favouring
+the sections you know least across all the project's sources.
 
 In the web app:
 
@@ -382,16 +382,17 @@ Talk to it in plain English; it decides when to search the project's sources and
 project and sees all of that project's sources, never another project's. Run `progress` to see the source, chapter
 and section names it knows (for a web source, each page is one lesson).
 
-**Questions about your sources.** Every claim comes with a citation naming its source, so you can go back and read
-it: `[Source › section path, p. N]` for a PDF, `[Source › page › heading](url)` for a web page. When an answer draws
-on several sources it says which claim came from which, and points out where they disagree. If the sources don't
-cover something, it says so first and labels anything it adds from outside them.
+**Questions about your sources, and beyond them.** What comes from a source has a citation naming it, so you can go
+back and read it: `[Source › section path, p. N]` for a PDF, `[Source › page › heading](url)` for a web page. When an
+answer draws on several sources it says which claim came from which, and points out where they disagree. It also uses
+what it knows (examples, opinions, topics the sources leave out) and makes plain when it goes beyond them.
 
 - Concepts: "What is RAG?", "Explain how sampling temperature works."
 - Comparisons: "When should I finetune instead of using RAG?", "How do the evaluation approaches differ?"
 - Reasons: "Why would you try prompt engineering before finetuning?"
 - Within one source, chapter or lesson: "What does the Hello Interview RAG lesson say about chunking?", "In chapter
   3, what metrics are discussed?" (chapter numbers or names both work)
+- How to study: "How should I learn this?", "I have an interview on Friday and an hour a day. What should I read?"
 - Follow-ups: "Give me an example of that.", "Which page was that on?"
 
 **Quizzes.** One question at a time, testing understanding (explain, why, compare, when), not trivia.
@@ -447,7 +448,7 @@ detail to `agents/tutor/data/eval-runs/<timestamp>.json`.
   sections). Time is embed + SQL per query; cost is query embedding tokens at $0.02/1M.
 - **Answer** (6 cases): one fresh `study_agent()` conversation per case on the real models. `cite`: the answer cites
   the expected section (`[Source › path, p. N]` or `[Source › path](url)`; the source name is dropped before
-  matching). `not_covered`: says "doesn't cover" before any citation. `quiz`: "quiz me
+  matching). `not_covered`: says, in any wording, that the source doesn't have it. `quiz`: "quiz me
   on chapter 6" makes `start_quiz` find a section, ends with a question and writes no attempt (any attempts a run
   creates are deleted). Chat runs on the Codex subscription ($0; tokens reported); cost is query embeddings.
 
@@ -510,6 +511,11 @@ swapped answers → wrong 34/35 (b08's swap was half on-topic; the judge said pa
 | | fact | 5 | 0.90 (4/1/0) | 5/5 | 1.00 / 0.76 | 6.5 s / 7.7 s | 2.2 s / 2.8 s | | |
 | | not_covered | 2 | 1.00 (2/0/0) | n/a | n/a | 6.2 s / 6.4 s | 2.1 s / 2.2 s | | |
 | | paraphrase | 7 | 0.71 (3/4/0) | 5/7 | 0.71 / 0.60 | 8.6 s / 10.2 s | 2.4 s / 3.4 s | | |
+| 2026-12-26 (open prompt; local Postgres, 5 runs at once beside another eval, so times aren't comparable) | all | 35 | 0.84 (25/9/1) | 28/33 | same retrieval | 21.8 s / 45.0 s | not compared | $0.00003 embeddings; tutor 152k in / 9.9k out, judge 22k / 2.4k tokens, Codex $0 | a12 (wrong), b04, a06, c11, b13, b08, c01, a05, a03, d01 |
+
+The open prompt answers more freely, so it leaves out a few more of the course's own details; a12 is "wrong" because it
+says the course overstates a claim, which the judge counts as contradicting the reference. It still said so in all 4
+cases the sources don't cover (2 here, 2 from the book).
 
 Misses track retrieval: the three partials whose expected section was missing or at rank 6 (b08, b04, c11) are the
 three wrong citations. a15 found one of its two sections only at rank 6 and said the lesson didn't cover the second.
