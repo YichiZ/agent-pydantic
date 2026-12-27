@@ -27,7 +27,7 @@ export function AnswerHistory({ answers, onClose }: { answers: Answer[]; onClose
           ))}
         </div>
       </div>
-      <div className="border-t bg-white">
+      <div className="border-t bg-card">
         <div className="mx-auto flex w-full max-w-3xl justify-end px-4 py-3">
           <Button type="button" onClick={onClose}>Back to the chapter</Button>
         </div>

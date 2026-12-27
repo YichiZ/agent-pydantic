@@ -17,7 +17,7 @@ export function WorkedExample({ example: { title, situation, steps, takeaway }, 
         {steps.map((s, i) => (
           <div role="listitem" key={i}>
             {i > 0 && <ArrowDown aria-hidden="true" className="mx-auto my-1 size-4 text-pine/60" />}
-            <div className="rounded-lg border border-border bg-white px-3 py-2">
+            <div className="rounded-lg border border-border bg-card px-3 py-2">
               {s.who && <span className="block text-[0.85em] font-medium text-pine">{s.who}</span>}
               {md(s.what)}
             </div>

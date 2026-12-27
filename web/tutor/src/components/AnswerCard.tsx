@@ -6,7 +6,7 @@ import { cn } from '@/lib/utils'
 export function AnswerCard({ item, number }: { item: Answer; number: number }) {
   const { label, badge } = item.result ? GRADES[item.result] : { label: 'Graded after the round', badge: 'text-graphite' }
   return (
-    <article className="rounded-xl border bg-white p-4">
+    <article className="rounded-xl border bg-card p-4">
       <div className="flex items-start justify-between gap-3">
         <h4 className="text-[15px] leading-snug font-medium text-ink">{number}. {item.question}</h4>
         <span className={cn('shrink-0 rounded-full border px-2 py-px text-xs font-medium', badge)}>{label}</span>

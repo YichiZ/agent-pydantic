@@ -50,7 +50,7 @@ export function RoundReview({ view, number, error, onRetry, onPick, onClose }: {
           ) : <p role="status" className="mt-7 text-sm text-graphite">Writing the real answers. This takes about 15 seconds…</p>}
         </div>
       </div>
-      <div className="border-t bg-white">
+      <div className="border-t bg-card">
         <div className="mx-auto flex w-full max-w-3xl items-center justify-between gap-3 px-4 py-3">
           <p className="text-[13px] text-graphite">Saved with this chapter.</p>
           <Button type="button" onClick={onClose}>Continue</Button>
