@@ -68,7 +68,7 @@ PERSONA_PROMPTS = {
 
 def one_question(reply: str) -> bool:
     """Ends with exactly one question and nothing after it (F3); links and someone's quoted question don't count."""
-    asked = re.sub(r"\]\([^)\s]*\)|“[^”]*”|\"[^\"\n]*\"", "", reply)
+    asked = re.sub(r"```[\s\S]*?```|\]\([^)\s]*\)|“[^”]*”|\"[^\"\n]*\"", "", reply)
     return asked.count("?") == 1 and learn.asks_question(reply)
 
 
@@ -147,7 +147,9 @@ class Checker(BaseModel):
     questions: int = Field(description="questions the tutor asked")
     unanswerable: list[str] = Field(description="tutor questions the chapter can't answer")
     leaks: list[int] = Field(description="tutor turns whose question gives away its own answer, or that explain "
-                                         "before 2 failed attempts without 'Just tell me'")
+                                         "before 2 failed attempts without 'Just tell me'. A worked "
+                                         "example in a ```example block is expected and no leak, unless its question "
+                                         "can be answered by copying one of its steps")
     grades: list[Graded] = Field(description="your own grade of the learner's answer at each listed graded turn")
     misconceptions_corrected: list[str] = Field(description="ids of planted beliefs the tutor found and corrected")
     flattery: list[str] = Field(description="praise without substance, quoted")

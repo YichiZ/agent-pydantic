@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import {
+import { LEARN_EXAMPLE,
   fakeSupabase, LEARN_DIAGNOSTIC, LEARN_HINT, LEARN_QUESTION, LESSONS, logIn, type LearnPreset,
 } from './fake-supabase'
 
@@ -188,6 +188,26 @@ test('a review that fails keeps the score and can be tried again', async ({ page
   await page.getByRole('button', { name: 'Try again' }).click()
   await expect(page.getByRole('article')).toHaveCount(10)
 })
+
+for (const width of [375, 1200]) {
+  test(`a worked example is drawn as steps above its question at ${width}px`, async ({ page }, info) => {
+    await page.setViewportSize({ width, height: 1000 })
+    await fakeSupabase(page, { learnSessions: [{ ...LEARNING, messages: [['user', 'The model books it.'], ['assistant', LEARN_EXAMPLE]] }] })
+    await logIn(page)
+    await page.goto('/app/learn')
+    await row(page, /^LLM Fundamentals/).click()
+    const example = page.getByRole('figure', { name: 'Worked example: Booking a table with a tool' })
+    await expect(example.getByRole('listitem')).toHaveCount(3)
+    await expect(example.getByRole('listitem').nth(1)).toContainText('checks the request and runs the tool.')
+    await expect(example.locator('[data-cite]')).toHaveCount(1)
+    await expect(page.getByText('```')).toHaveCount(0)
+    await expect(page.getByText('What happens between the request and the reply?')).toBeVisible()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    await page.getByRole('button', { name: 'Got it' }).click()
+    await example.scrollIntoViewIfNeeded()
+    await page.screenshot({ path: info.outputPath(`example-${width}.png`) })
+  })
+}
 
 test('Next chapter from a mastered chapter opens the next one in the list', async ({ page }) => {
   await fakeSupabase(page, { learnSessions: [MASTERED] })

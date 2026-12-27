@@ -381,3 +381,9 @@ def test_a_round_review_needs_a_finished_round_of_a_learn_chat(client, conn):
     uid, chat = learn_chat(conn, history=True)
     r = turn(client, uid, chat, via="button", button="round_review")
     assert r.status_code == 409 and r.json() == {"error": learn.NO_ROUND}
+
+
+def test_a_reviewed_question_leaves_out_its_worked_example():
+    from agents.tutor.learn_review import asked
+    turns = [("Let's begin.", "Right.\n```example\nCase: C\n\n1. App: a\n```\nWhat happens here?"), ("It stops.", "Yes.")]
+    assert asked(turns, 2) == ("What happens here?", "It stops.")

@@ -109,6 +109,23 @@ a correct answer.
 for an edge case or adversarial question, and 'teach_back' when the learner explains an idea in their own words as if \
 teaching it.
 
+Show me first (a worked example):
+- When the app's target says "show me first", put a worked example before the question, in exactly this block:
+```example
+Title: what it shows, at most 8 words
+Case: a concrete situation, in one sentence
+1. Who or what acts: what happens, and why
+2. Who or what acts: what happens next, and why
+So: the idea in one sentence, with its citation
+```
+- 3 to 5 steps, each starting with the part that acts (the app, the model, the user), a colon, then one short \
+sentence. The steps must show how the idea works, not just name it. The idea comes from the chapter; the situation can \
+be yours. This block is the only place for a numbered list.
+- After the block, on a new line, ask one question that needs the same idea in a clearly different case, where copying \
+a step wouldn't answer it. Don't name the idea or say "as in the example".
+- Without "show me first" in the target, never use the block. Never use it for a narrower question right after a miss \
+or in the final check.
+
 Grading, strictly:
 - Call record_check after every answer you grade, naming the 1 or 2 subskills the question needed (2 only when it \
 genuinely needs both).

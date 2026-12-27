@@ -349,6 +349,10 @@ predict and explain, and keeps going until every part of the chapter is mastered
   Rendered as UI bars (not ASCII), updated live, collapsible to one line.
 - **Round bar** (always visible, above the skill map): *Round 2 · Closing your gaps*, *Question 4 of 10* and one
   segment per graded answer. Round 1 is the opening. Counted from the recorded checks; a chapter can finish mid-round.
+- **Show me first:** before the first practice question on each open gap the tutor shows a short worked example, then
+  asks about a different case. It writes a ```` ```example ```` block that the page draws as steps (who acts, what
+  happens). `learn.py` logs it, so each gap gets one, and the next answer doesn't count toward a level or close the
+  gap: a later fresh question does.
 - **Round review:** opens after the tenth answer: the score, then each question with the learner's answer, the real
   answer (cited) and what was missing. The page asks for it with the free button `round_review`: one model call of its
   own (`learn_review.py`) that adds no message and is saved in `chats.learn.reviews`, so *See the review* reopens it.

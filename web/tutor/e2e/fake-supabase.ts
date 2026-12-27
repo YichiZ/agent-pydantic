@@ -532,6 +532,18 @@ export const LEARN_DIAGNOSTIC = [
   'Why might adding more examples to a prompt make the answer worse?',
 ]
 export const LEARN_QUESTION = 'A long chat starts forgetting its first instructions. What is happening, and what would you change?'
+export const LEARN_EXAMPLE = `Right idea, but not how it gets there.
+
+\`\`\`example
+Title: Booking a table with a tool
+Case: Someone asks an assistant for a table for two tonight.
+1. Model: replies with a request for the booking tool, because it can't act itself.
+2. App: checks the request and runs the tool.
+3. App: adds the result to the conversation and calls the model again.
+So: the model asks, and the app acts. [LLM Fundamentals › Tool use](https://example.com/llm)
+\`\`\`
+
+An assistant is asked to cancel an order. What happens between the request and the reply?`
 export const LEARN_HINT = 'Hint: count what is in the window by the fortieth turn.'
 export const LEARN_TOLD = 'The window is full, so the oldest turns are cut. Now: how would you keep the instructions in?'
 export const LEARN_PDF = { name: 'My notes.pdf', chapters: ['1. Caching', '2. Queues'] }

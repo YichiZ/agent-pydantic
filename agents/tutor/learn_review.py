@@ -3,6 +3,7 @@ real answer from the chapter and what was missing. One model call of its own, ap
 decides what it may change and the server saves it in chats.learn."""
 
 import asyncio
+import re
 from functools import cache
 
 from pydantic import BaseModel, Field
@@ -59,7 +60,8 @@ def asked(turns: list[tuple[str, str]], turn: int) -> tuple[str, str]:
         before -= 1
     if before < 0 or turn > len(turns):
         raise ValueError(f"no question before turn {turn} of {len(turns)}")
-    return turns[before][1].strip().split("\n\n")[-1], turns[turn - 1][0]
+    reply = re.sub(r"```.*?```", "\n\n", turns[before][1], flags=re.S)  # without its worked example
+    return reply.strip().split("\n\n")[-1].strip(), turns[turn - 1][0]
 
 
 @cache

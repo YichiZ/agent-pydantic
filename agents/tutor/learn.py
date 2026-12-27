@@ -29,6 +29,8 @@ SPACING_TURNS = 3  # the 2 checks for 4 and 5 are at least this far apart, with 
 HELP = ("hint", "just_tell_me")  # buttons after which the next answer doesn't qualify
 ROUND = 10  # graded answers per round; each finished round gets a review with the real answers
 REVIEWED = "round_review"  # its button and event: the learner has just read answers, so the next one doesn't qualify
+EXAMPLE = "example"  # event: a gap's worked example was shown; the next answer leans on it, so it doesn't qualify
+EXAMPLE_BLOCK = "```example"  # how the reply marks one (the page draws it as steps)
 RETURN_AFTER = timedelta(days=1)
 
 MASTERED = "this chapter is mastered; press Review to practise it again"
@@ -59,7 +61,7 @@ def _names(state: State) -> list[str]:
 
 def _qualifies(i: int, checks: list[dict], events: list[dict]) -> bool:
     """Correct, not scaffolded (no wrong or partial on one of its subskills within SCAFFOLD_TURNS before it), and no
-    Hint, Just tell me or round review since the previous check."""
+    Hint, Just tell me, round review or worked example since the previous check."""
     c = checks[i]
     if c["result"] != "correct":
         return False
@@ -68,7 +70,7 @@ def _qualifies(i: int, checks: list[dict], events: list[dict]) -> bool:
            for p in checks[:i]):
         return False
     since = checks[i - 1]["turn"] if i else 0
-    return not any(e["kind"] in (*HELP, REVIEWED) and since < e["turn"] <= t for e in events)
+    return not any(e["kind"] in (*HELP, REVIEWED, EXAMPLE) and since < e["turn"] <= t for e in events)
 
 
 def _spaced(pending: list[int], checks: list[dict], name: str) -> bool:
@@ -167,23 +169,28 @@ def _next_diagnostic(state: State) -> str:
             f"difficulty {difficulty}.")
 
 
-def _next_practice(state: State) -> str | None:
+def _next_practice(state: State) -> tuple[str, int | None]:
+    """(what to ask next, the open gap it is about)."""
     lv, gaps = levels(state), open_gaps(state)
     first_gap = {g["subskill"]: g for g in reversed(gaps)}  # the oldest open gap of each
     last = state["checks"][-1]["subskills"] if state["checks"] else []
     todo = sorted((n for n in lv if n in first_gap or lv[n][0] < state["goal_level"]),
                   key=lambda n: (n not in first_gap, lv[n][0]))
     if not todo:
-        return "every subskill is at the goal and no gap is open: call set_phase('final')."
+        return "every subskill is at the goal and no gap is open: call set_phase('final').", None
     fresh = [n for n in todo if n not in last]
     ready = [n for n in fresh if _ready(state, n, lv[n][0])]
     known = sorted((n for n in lv if n not in todo and n not in last), key=lambda n: _last_turn(state, n) or 0)
     if not ready and known:
-        return f"a quick review of {known[0]} (kind 'review'), to space out {todo[0]}."
+        return f"a quick review of {known[0]} (kind 'review'), to space out {todo[0]}.", None
     name = (ready or fresh or todo)[0]
     gap = first_gap.get(name)
-    return (f"{name}, gap #{gap['id']} ({gap['text']}): a fresh question that tests exactly this idea." if gap
-            else f"{name} (level {lv[name][0]}, no open gap).")
+    if not gap:
+        return f"{name} (level {lv[name][0]}, no open gap).", None
+    shown = any(e["kind"] == EXAMPLE and e.get("gap") == gap["id"] for e in state["events"])
+    how = ("a fresh question that tests exactly this idea." if shown else
+           "show me first: a worked example of exactly this idea, then a question that needs it in a different case.")
+    return f"{name}, gap #{gap['id']} ({gap['text']}): {how}", gap["id"]
 
 
 def next_target(state: State) -> str | None:
@@ -191,7 +198,9 @@ def next_target(state: State) -> str | None:
     or a review."""
     if not state["subskills"]:
         return None
-    return {"diagnostic": _next_diagnostic, "learning": _next_practice}.get(state["phase"], lambda _: None)(state)
+    if state["phase"] == "diagnostic":
+        return _next_diagnostic(state)
+    return _next_practice(state)[0] if state["phase"] == "learning" else None
 
 
 def _with_levels(state: State) -> State:
@@ -298,7 +307,7 @@ def record_check(state: State, subskills: list[str], result: str, kind: str,
     new = {**state, "checks": [*state["checks"], check]}
     counts = _qualifies(len(new["checks"]) - 1, new["checks"], new["events"])
     note = "" if counts or result != "correct" else (
-        " It doesn't count toward a level (it came right after a wrong or partial answer, a hint, Just tell me or a review): "
+        " It doesn't count toward a level (it came right after a wrong or partial answer, a hint, Just tell me, a worked example or a review): "
         "come back to it later with a fresh question.")
     before, after = levels(state), levels(new)
     waiting = [n for n in subskills if counts and kind != "diagnostic" and after[n][0] == before[n][0] >= 3
@@ -434,8 +443,12 @@ def start_turn(state: State, button: str | None, now: datetime) -> State:
 
 
 def end_turn(state: State, reply: str, button: str | None) -> State:
-    """After the reply: is a question open, and was its hint used (a Hint keeps the same question open)."""
+    """After the reply: is a question open, was its hint used (a Hint keeps the same question open), and did it show a
+    worked example: logged for the gap the app had named, so each gap gets one."""
     open_ = asks_question(reply)
+    if EXAMPLE_BLOCK in reply and state["phase"] == "learning" and state["subskills"]:
+        shown = {"kind": EXAMPLE, "turn": state["turn"] + 1, "gap": _next_practice(state)[1]}
+        state = {**state, "events": [*state["events"], shown]}
     return {**state, "question_open": open_, "hint_used": open_ and button == "hint"}
 
 
