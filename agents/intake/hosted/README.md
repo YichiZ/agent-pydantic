@@ -44,7 +44,7 @@ A missing one stops the server at start, with a message that names it. A newline
 |---|---|---|
 | `DATABASE_URL` | Always | The login `intake_public_app`, never the owner. On Supabase use the **session** pooler (port 5432): the transaction pooler drops the timeouts we set. On Cloud Run it must end in `?sslmode=require` (or `verify-ca`, `verify-full`): by default Postgres goes on without encryption if TLS is refused |
 | `INTAKE_SECRET` | Always | At least 32 random characters: `openssl rand -hex 32`. Changing it gives every visitor a new day's limits |
-| `ALLOWED_ORIGIN` | Always | The page's address, such as `https://main.APP.amplifyapp.com` |
+| `ALLOWED_ORIGIN` | Always | The page's address, `https://priorclear.lifeopsapp.com`, with no trailing slash. Only one is accepted, so change it when the page moves |
 | `TEMPORAL_ADDRESS` | Always | `localhost:7233` locally |
 | `TEMPORAL_NAMESPACE`, `TEMPORAL_API_KEY` | Cloud Run | Without them: namespace `default`, no key and no TLS |
 | `OPENAI_API_KEY` | Cloud Run | Also locally if the model is `openai:…` |
@@ -121,7 +121,7 @@ docker build --platform linux/amd64 -f agents/intake/hosted/Dockerfile -t $IMAGE
 gcloud run deploy SERVICE --image=$IMAGE --region=us-central1 --service-account=$SA --no-invoker-iam-check \
   --min-instances=0 --max-instances=1 --concurrency=80 --cpu=1 --memory=1Gi --timeout=900 \
   --set-secrets=DATABASE_URL=DATABASE_URL:latest,OPENAI_API_KEY=OPENAI_API_KEY:latest,LOGFIRE_TOKEN=LOGFIRE_TOKEN:latest,TEMPORAL_API_KEY=TEMPORAL_API_KEY:latest,INTAKE_SECRET=INTAKE_SECRET:latest \
-  --set-env-vars=TEMPORAL_ADDRESS=ADDRESS:7233,TEMPORAL_NAMESPACE=NAMESPACE,GOOGLE_FHIR_STORE=https://healthcare.googleapis.com/v1/projects/PROJECT/locations/us-central1/datasets/DATASET/fhirStores/STORE/fhir,TASKS_QUEUE=projects/PROJECT/locations/us-central1/queues/QUEUE,PUBLIC_URL=https://SERVICE-PROJECT_NUMBER.us-central1.run.app,ALLOWED_ORIGIN=https://main.APP.amplifyapp.com
+  --set-env-vars=TEMPORAL_ADDRESS=ADDRESS:7233,TEMPORAL_NAMESPACE=NAMESPACE,GOOGLE_FHIR_STORE=https://healthcare.googleapis.com/v1/projects/PROJECT/locations/us-central1/datasets/DATASET/fhirStores/STORE/fhir,TASKS_QUEUE=projects/PROJECT/locations/us-central1/queues/QUEUE,PUBLIC_URL=https://SERVICE-PROJECT_NUMBER.us-central1.run.app,ALLOWED_ORIGIN=https://priorclear.lifeopsapp.com
 ```
 
 - `--timeout=900` matters: the call that holds a run open can take 12 minutes.

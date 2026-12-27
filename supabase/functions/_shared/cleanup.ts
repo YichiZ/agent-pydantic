@@ -75,7 +75,7 @@ const ALERT_AT = 0.8;
 const DAY_MS = 86_400_000;
 const DELETE_AFTER_DAYS = 45;
 const WARNING_DAYS = 7;
-const APP_URL = "https://main.d1bdtuu1pmh5v9.amplifyapp.com";
+const APP_URL = "https://www.lifeopsapp.com";
 const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
 const KB_PATH = new RegExp(`^(${UUID})/${UUID}\\.(pdf|md)$`);
 

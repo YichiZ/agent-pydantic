@@ -3,7 +3,7 @@
 (Formerly `book_study`.)
 
 A study partner for the material you're preparing from: your own PDF books and web pages. It runs as a web app,
-live at https://main.d1bdtuu1pmh5v9.amplifyapp.com, and as a terminal CLI. Material is grouped into **projects** (one
+live at https://www.lifeopsapp.com, and as a terminal CLI. Material is grouped into **projects** (one
 per area of prep), each with its own **Knowledge Base** of **sources** (a PDF book, a web link, a captured web
 course). Every project belongs to one user; nothing is shared between users. In a project it answers questions only
 from that project's sources, citing `[Source › section path, p. N]` for a PDF and `[Source › section path](url)` for a
@@ -134,7 +134,7 @@ gitignored `agents/tutor/data/`.
 
 ## Web app
 
-Live at https://main.d1bdtuu1pmh5v9.amplifyapp.com.
+Live at https://www.lifeopsapp.com.
 
 | Landing page | Chats: a cited answer with follow-up chips |
 |---|---|
@@ -274,7 +274,7 @@ A CLI on an older checkout breaks the same way.
    after `start` (measured 2026-12-19). `status|start|stop|delete [ID]` manage it. New code needs a new `create`;
    then update the `DAYTONA_SANDBOX_ID` secret below and `delete` the old sandbox.
 2. **Edge Functions.** Put `DAYTONA_API_KEY`, `DAYTONA_SANDBOX_ID`, `TUTOR_SECRET` (the server's value) and
-   `ALLOWED_ORIGIN` (the Amplify origin, `https://main.<app id>.amplifyapp.com`, no trailing slash) in a file, then
+   `ALLOWED_ORIGIN` (the web app's address, `https://www.lifeopsapp.com`, no trailing slash; only one is accepted) in a file, then
    `supabase secrets set --project-ref <ref> --env-file <file>` and
    `supabase functions deploy tutor-turn tutor-wake tutor-index otel-relay --project-ref <ref>`. Passing a file keeps the values out of your
    shell history. `otel-relay` carries traces to Logfire and takes its own secret (see Tracing). Supabase provides `SUPABASE_URL` and `SUPABASE_ANON_KEY` to functions itself.
@@ -285,12 +285,12 @@ A CLI on an older checkout breaks the same way.
    and redirects add the single-page-app rule: source
    `</^[^.]+$|\.(?!(css|gif|ico|jpg|js|png|txt|svg|woff|woff2|ttf|map|json|webp)$)([^.]+$)/>`, target `/index.html`,
    type `200 (Rewrite)`. Without it, opening `/login`, `/signup` or `/app` directly (or from an email link) is a 404.
-   The live app is https://main.d1bdtuu1pmh5v9.amplifyapp.com (app id `d1bdtuu1pmh5v9`, region `us-east-1`).
+   The live app is https://www.lifeopsapp.com (app id `d1bdtuu1pmh5v9`, region `us-east-1`).
    Every push to `main` builds and deploys. To check a deploy (after `aws login`):
    `aws amplify list-jobs --region us-east-1 --app-id <app id> --branch-name main --max-items 3` shows each job's
    commit and status; `aws amplify list-apps --region us-east-1` finds the app id.
-4. **Supabase Auth.** In Authentication → URL Configuration, set the Site URL to the Amplify origin and add the redirect
-   URLs `https://main.<app id>.amplifyapp.com/**` and `http://localhost:5173/**` (local dev). Without them,
+4. **Supabase Auth.** In Authentication → URL Configuration, set the Site URL to the web app's address and add the redirect
+   URLs `https://www.lifeopsapp.com/**` and `http://localhost:5173/**` (local dev). Without them,
    confirmation and reset emails fall back to the default `http://localhost:3000`.
 
 5. **Clean-up job (`tutor-cleanup`, step 7).** Daily: warns free accounts idle 38+ days, deletes those warned 7+
@@ -307,7 +307,7 @@ A CLI on an older checkout breaks the same way.
    3. Secrets, from a file as above: `CLEANUP_SECRET` (`openssl rand -hex 32`), `OWNER_EMAIL` (alerts), and for
       sending, once the Resend domain is verified (SPF, DKIM, DMARC): `RESEND_API_KEY`, `CLEANUP_FROM`
       (`Tutor <support@lifeopsapp.com>`) and `CLEANUP_SENDING=on`. `APP_URL` overrides the link in the email (default
-      the Amplify origin). Without `CLEANUP_SENDING=on` and both Resend values, a live run sends nothing and deletes
+      the web app's address). Without `CLEANUP_SENDING=on` and both Resend values, a live run sends nothing and deletes
       no inactive account; it lists who it would warn and delete, and still acts on deletion requests and files.
    4. `supabase functions deploy tutor-cleanup --project-ref <ref>` (`verify_jwt = false` in `supabase/config.toml`:
       the function checks the `x-cleanup-secret` header itself). Supabase provides `SUPABASE_SERVICE_ROLE_KEY`.
@@ -341,9 +341,9 @@ A CLI on an older checkout breaks the same way.
 
 **Checking a deploy.**
 
-- CORS: a preflight must echo only the Amplify origin.
-  `curl -si -X OPTIONS https://<ref>.supabase.co/functions/v1/tutor-turn -H 'Origin: https://main.<app id>.amplifyapp.com' -H 'Access-Control-Request-Method: POST'`
-  shows `access-control-allow-origin: https://main.<app id>.amplifyapp.com`; any other `Origin` gets the same value
+- CORS: a preflight must echo only the web app's address.
+  `curl -si -X OPTIONS https://<ref>.supabase.co/functions/v1/tutor-turn -H 'Origin: https://www.lifeopsapp.com' -H 'Access-Control-Request-Method: POST'`
+  shows `access-control-allow-origin: https://www.lifeopsapp.com`; any other `Origin` gets the same value
   back, so other sites' browsers refuse the reply.
 - Sleep and wake: run the deploy script's `stop`, then send a message on the site. While stopped, Daytona's proxy answers
   `400 SANDBOX_NOT_RUNNING`; `tutor-turn` reports that as asleep, the browser calls `tutor-wake` and resends once.
@@ -356,7 +356,7 @@ A CLI on an older checkout breaks the same way.
   `404 no such chat` means the server looked the chat up through the REST API, with no model call and nothing
   counted; `502 the tutor can't reach its database` means `SUPABASE_URL`, the anon key or the token
   is wrong (or `tutor migrate` hasn't run).
-- The site: open the Amplify origin, sign in, ask a question, and check the reply cites its source.
+- The site: open the web app, sign in, ask a question, and check the reply cites its source.
 
 ### Tracing
 

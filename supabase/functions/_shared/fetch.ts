@@ -17,8 +17,7 @@ export const TIMEOUT_MS = 15_000;
 export const MAX_REDIRECTS = 5;
 const TYPES = new Set(["text/html", "text/plain", "application/xhtml+xml"]);
 const REDIRECTS = new Set([301, 302, 303, 307, 308]);
-export const USER_AGENT =
-  "TutorBot/1.0 (fetches a page a user added to their notes; +https://main.d1bdtuu1pmh5v9.amplifyapp.com)";
+export const USER_AGENT = "TutorBot/1.0 (fetches a page a user added to their notes; +https://www.lifeopsapp.com)";
 
 /** Every address a name resolves to ([] if none). */
 export type Resolve = (host: string) => Promise<string[]>;

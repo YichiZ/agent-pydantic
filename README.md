@@ -27,7 +27,7 @@ for every trial, **accuracy**, **time** and **cost**, and the logs record the mi
 
 ### 📚 Tutor: a study partner for your own books, live on the web
 
-[Live app](https://main.d1bdtuu1pmh5v9.amplifyapp.com) · [README](agents/tutor/README.md)
+[Live app](https://www.lifeopsapp.com) · [README](agents/tutor/README.md)
 
 <img src="agents/tutor/docs/chat.png" alt="A tutor answer with citation chips" width="720">
 
@@ -92,7 +92,7 @@ uv run python -m agents.intake run agents/intake/events/
 ```
 
 The tutor needs Supabase and an OpenAI key for embeddings; [its README](agents/tutor/README.md) covers setup, or try
-the [live app](https://main.d1bdtuu1pmh5v9.amplifyapp.com).
+the [live app](https://www.lifeopsapp.com).
 
 ## How every agent is built
 
