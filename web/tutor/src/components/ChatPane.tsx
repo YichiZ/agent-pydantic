@@ -288,7 +288,7 @@ export function ChatPane({
       {aboveInput}
       {instead?.(sendOut) || (used ? <LimitReached hit={used} email={email} quiz={quizOpen} /> : <form onSubmit={send} className="mx-auto w-full max-w-3xl p-4 pt-0">
         {/* Never disabled while sending (that would drop focus): only the submit is blocked. */}
-        <div className={cn('flex items-end gap-2 rounded-2xl border border-input bg-white py-1.5 pr-1.5 pl-2',
+        <div className={cn('flex items-end gap-2 rounded-2xl border border-input bg-card py-1.5 pr-1.5 pl-2',
           'shadow-[0_1px_2px_rgb(24_34_43/0.05),0_6px_20px_-12px_rgb(24_34_43/0.18)] transition-[border-color,box-shadow]',
           'focus-within:border-pine/50 focus-within:ring-3 focus-within:ring-pine/12')}>
           <InputGroupTextarea ref={box} aria-label="Message" placeholder={placeholder ?? (quizOpen ? 'Type your answer…' : 'Ask the tutor…')} value={text} rows={1}
@@ -418,7 +418,7 @@ function LimitReached({ hit, email, quiz }: { hit: LimitHit; email: string; quiz
   )
 }
 
-const STARTER_BUTTON = cn('max-w-full rounded-full border border-border bg-white px-3.5 py-1.5 text-left text-sm text-ink',
+const STARTER_BUTTON = cn('max-w-full rounded-full border border-border bg-card px-3.5 py-1.5 text-left text-sm text-ink',
   'transition-colors hover:border-pine/40 hover:bg-accent', FOCUS)
 
 /** `prompts`: the project's own starters; null hides every starter (no messages left). */

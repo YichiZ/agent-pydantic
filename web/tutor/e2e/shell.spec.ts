@@ -195,6 +195,21 @@ test('rename and delete a project from the switcher; Start from brings the start
   expect(PROJECT_PROMPTS).toHaveLength(2)
 })
 
+test('the sidebar switch goes dark and back, and the choice outlives a reload', async ({ page }) => {
+  await fakeSupabase(page)
+  await logIn(page)
+  const html = page.locator('html')
+  await expect(html).not.toHaveClass(/dark/)
+  await page.getByRole('button', { name: 'Dark mode' }).click()
+  await expect(html).toHaveClass(/dark/)
+  await page.reload()
+  await expect(html).toHaveClass(/dark/)
+  await page.getByRole('button', { name: 'Collapse sidebar' }).click()
+  await page.getByRole('button', { name: 'Light mode' }).click()  // the icon rail names it too
+  await expect(page.getByRole('button', { name: 'Dark mode' })).toBeVisible()
+  await expect(html).not.toHaveClass(/dark/)
+})
+
 test.describe('phone', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
 
@@ -204,6 +219,8 @@ test.describe('phone', () => {
     await expect(mainNav(page)).toBeHidden()
     await page.getByRole('button', { name: 'Menu' }).click()
     const drawer = page.getByRole('dialog', { name: 'Menu' })
+    await drawer.getByRole('button', { name: 'Dark mode' }).click()
+    await expect(drawer.getByRole('button', { name: 'Light mode' })).toBeVisible()
     await drawer.getByRole('link', { name: 'Knowledge Base' }).click()
     await expect(drawer).toBeHidden()
     await expect(page).toHaveURL('/app/kb')

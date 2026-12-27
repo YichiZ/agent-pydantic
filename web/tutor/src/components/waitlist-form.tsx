@@ -30,12 +30,12 @@ export function WaitlistForm({ sb }: { sb: SupabaseClient }) {
     <form onSubmit={submit} className="flex flex-col gap-6">
       <AuthHeader title="Join the waitlist" subtitle="Leave your email and we’ll send you an invite when there’s room." />
       {joined ? (
-        <p role="status" className="rounded-lg border bg-white p-4 text-sm">You’re on the list. We’ll email your invite to {email.trim()}.</p>
+        <p role="status" className="rounded-lg border bg-card p-4 text-sm">You’re on the list. We’ll email your invite to {email.trim()}.</p>
       ) : (
         <>
           <div className="flex flex-col gap-2">
             <Label htmlFor="email">Email</Label>
-            <Input id="email" type="email" autoComplete="email" required maxLength={254} value={email} className="h-11 bg-white"
+            <Input id="email" type="email" autoComplete="email" required maxLength={254} value={email} className="h-11 bg-card"
               onChange={(e) => setEmail(e.target.value)} />
           </div>
           {error && <p role="alert" className="text-sm text-destructive">{error}</p>}

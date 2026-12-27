@@ -29,7 +29,7 @@ export function LearnActions({ view, onSend }: { view: LearnView; onSend: (out: 
       {/* aria-disabled, not disabled: it stays focusable and its title still explains why. */}
       <button type="button" aria-disabled={hintOff || undefined} title={hintOff ? 'Hint already used for this question' : undefined}
         onClick={() => { if (!hintOff) onSend(out('hint')) }}
-        className={cn(PILL, hintOff && 'cursor-not-allowed opacity-50 hover:border-border hover:bg-white')}>
+        className={cn(PILL, hintOff && 'cursor-not-allowed opacity-50 hover:border-border hover:bg-card')}>
         <Lightbulb aria-hidden="true" className="size-3.5 shrink-0 text-pine/70" />Hint
       </button>
       <button type="button" className={PILL} onClick={() => onSend(out('just_tell_me'))}>Just tell me</button>
@@ -71,7 +71,7 @@ export function Mastered({ onSend, next }: { onSend: (out: Outgoing) => void; ne
             <span className="text-graphite">Every part of this chapter is at your goal.</span></span>
         </p>
         <div className="flex flex-wrap gap-2">
-          <Button type="button" variant="outline" className="bg-white" onClick={() => onSend(out('review'))}>
+          <Button type="button" variant="outline" className="bg-card" onClick={() => onSend(out('review'))}>
             <RotateCcw />Review this chapter</Button>
           {next && <Button type="button" onClick={next}>Next chapter</Button>}
         </div>

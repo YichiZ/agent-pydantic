@@ -27,7 +27,7 @@ export function UpdatePasswordForm({ sb, onDone }: { sb: SupabaseClient; onDone:
       <div className="flex flex-col gap-2">
         <Label htmlFor="new-password">New password</Label>
         <Input id="new-password" type="password" autoComplete="new-password" required value={password}
-          className="h-11 bg-white" onChange={(e) => setPassword(e.target.value)} />
+          className="h-11 bg-card" onChange={(e) => setPassword(e.target.value)} />
       </div>
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
       <Button type="submit" disabled={busy} className="h-11 w-full">{busy ? 'Saving…' : 'Save new password'}</Button>

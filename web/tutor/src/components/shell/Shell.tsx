@@ -194,7 +194,7 @@ function Workspace({ sb, userId, email, project, switcher, usage, usageError, re
               onClick={() => setThreads(true)}><PanelLeft /></button>
             <button type="button" className={BAR_ICON} aria-label="New chat" onClick={() => open(null)}><SquarePen /></button>
           </> : (
-            <Button variant="outline" className="bg-white" aria-expanded={sheet} onClick={() => setSheet(true)}>
+            <Button variant="outline" className="bg-card" aria-expanded={sheet} onClick={() => setSheet(true)}>
               <MessageCircle />Chat</Button>
           )}
         </div>
@@ -202,7 +202,7 @@ function Workspace({ sb, userId, email, project, switcher, usage, usageError, re
         <div className="flex min-h-0 flex-1">
           {onChats
             ? <><h1 className="sr-only">Chats</h1><Threads key="threads" sb={sb} chat={chat} onOpen={open} /></>
-            : <main key="page" inert={covered} className="min-w-0 flex-1 overflow-y-auto bg-white">{page}</main>}
+            : <main key="page" inert={covered} className="min-w-0 flex-1 overflow-y-auto bg-card">{page}</main>}
           {/* Kept mounted (hidden) on Learn, so the thread and its draft are still there afterwards. */}
           <div className={onLearn ? 'hidden' : 'contents'}>
           <ChatColumn key="chat" sb={sb} chat={chat} docked={!onChats} sheetOpen={sheet} onCloseSheet={() => setSheet(false)}
@@ -216,7 +216,7 @@ function Workspace({ sb, userId, email, project, switcher, usage, usageError, re
           </div>
         </div>
       </div>
-      {sheet && !wide && <div aria-hidden="true" className="fixed inset-0 z-30 bg-ink/15" onClick={() => setSheet(false)} />}
+      {sheet && !wide && <div aria-hidden="true" className="fixed inset-0 z-30 bg-ink/15 dark:bg-black/50" onClick={() => setSheet(false)} />}
       {!onChats && !onLearn && dock.minimized && (
         <ChatPill title={chat.active?.title ?? 'New chat'} unread={unread}
           onOpen={() => { setUnread(false); dock.setMinimized(false) }} />

@@ -67,7 +67,7 @@ export function ChatColumn({ sb, chat, docked, sheetOpen, onCloseSheet, dock, on
     <section aria-label={docked ? 'Docked chat' : 'Chat'} style={style}
       role={docked && sheetOpen ? 'dialog' : undefined} aria-modal={docked && sheetOpen ? true : undefined}
       onKeyDown={(e) => { if (docked && sheetOpen && e.key === 'Escape') onCloseSheet() }}
-      className={cn('relative min-w-0 flex-col bg-white', !docked ? 'flex flex-1' : [
+      className={cn('relative min-w-0 flex-col bg-card', !docked ? 'flex flex-1' : [
         sheetOpen ? 'fixed inset-0 z-40 flex md:left-auto md:w-[min(26rem,85vw)] md:border-l md:shadow-2xl' : 'hidden',
         'lg:static lg:z-auto lg:w-(--dock-w) lg:shrink-0 lg:border-l lg:shadow-none',
         dock.minimized ? 'lg:hidden' : 'lg:flex',
@@ -163,11 +163,11 @@ export function ChatPill({ title, unread, onOpen }: { title: string; unread: boo
   return (
     <button type="button" onClick={onOpen} aria-label={`Open chat: ${title}${unread ? ' (new reply)' : ''}`}
       className={cn('fixed right-5 bottom-5 z-30 hidden max-w-72 items-center gap-2.5 rounded-full border border-border',
-        'bg-white py-2 pr-4 pl-3 text-sm text-ink shadow-[0_1px_2px_rgb(24_34_43/0.06),0_10px_28px_-10px_rgb(24_34_43/0.3)]',
+        'bg-card py-2 pr-4 pl-3 text-sm text-ink shadow-[0_1px_2px_rgb(24_34_43/0.06),0_10px_28px_-10px_rgb(24_34_43/0.3)]',
         'transition-colors hover:border-input lg:flex animate-in fade-in-0 slide-in-from-bottom-2 duration-200', FOCUS)}>
       <span className="relative">
         <MessageCircle aria-hidden="true" className="size-4 text-pine" />
-        {unread && <span aria-hidden="true" className="absolute -top-0.5 -right-0.5 size-2 rounded-full bg-pine ring-2 ring-white" />}
+        {unread && <span aria-hidden="true" className="absolute -top-0.5 -right-0.5 size-2 rounded-full bg-pine ring-2 ring-card" />}
       </span>
       <span className="truncate">{title}</span>
     </button>

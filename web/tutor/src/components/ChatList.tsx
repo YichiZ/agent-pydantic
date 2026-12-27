@@ -28,7 +28,7 @@ export function ChatList({ sb, chats, error, selectedId, onSelect, onChanged }: 
   const [edit, setEdit] = useState<ChatEdit>(null)
   return (
     <nav aria-label="Threads" className="flex flex-col gap-2">
-      <Button variant="outline" className="justify-start bg-white" onClick={() => onSelect(null)}><Plus />New chat</Button>
+      <Button variant="outline" className="justify-start bg-card" onClick={() => onSelect(null)}><Plus />New chat</Button>
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
       {!error && chats.length === 0 && <p className="px-2.5 py-1 text-sm text-muted-foreground">Your chats will appear here.</p>}
       <ul className="flex flex-col gap-1">
@@ -39,7 +39,7 @@ export function ChatList({ sb, chats, error, selectedId, onSelect, onChanged }: 
             '[@media(hover:none)]:opacity-100', selected && 'opacity-100')
           return (
             <li key={chat.id} className={cn('group flex items-center gap-0.5 rounded-md border pr-0.5 transition-colors',
-              selected ? 'border-border bg-white shadow-xs' : 'border-transparent hover:bg-muted/70')}>
+              selected ? 'border-border bg-card shadow-xs' : 'border-transparent hover:bg-muted/70')}>
               <button type="button" onClick={() => onSelect(chat.id)} aria-current={selected}
                 className={cn('min-w-0 flex-1 truncate rounded-md px-2 py-1.5 text-left text-sm text-ink',
                   'outline-none focus-visible:ring-2 focus-visible:ring-ring', selected && 'font-medium')}>
