@@ -49,21 +49,21 @@ test('start a chapter: goal, Start, a diagnostic question with buttons and a ski
   await expect(page).toHaveURL(/\/app\/learn\/learn-\d+$/)
   await expect(page.getByText(LEARN_DIAGNOSTIC[0])).toBeVisible()
   await expect(actions(page).getByRole('button')).toHaveText(["I don't know", 'Hint', 'Just tell me', ''])
-  await expect(skillMap(page)).toContainText('Diagnostic · 0 answered')
+  await expect(skillMap(page)).toContainText('Question 1 of 10')
   await expect(skillMap(page).getByRole('listitem')).toHaveCount(4)
-  await expect(skillMap(page).getByRole('listitem', { name: 'Sampling: not placed yet' })).toBeVisible()
+  await expect(skillMap(page).getByRole('img', { name: 'Sampling: not placed yet' })).toBeVisible()
   expect(store.bodies[0]).toEqual({ chat_id: expect.any(String), text: "Let's begin.", via: 'starter' })
 
   await box(page).fill('Roughly four characters; you pay per token.')
   await box(page).press('Enter')
   await expect(page.getByText(LEARN_DIAGNOSTIC[1])).toBeVisible()
-  await expect(skillMap(page)).toContainText('Diagnostic · 1 answered')
-  await expect(skillMap(page).getByRole('listitem', { name: 'Tokens and context: level 2 of 5, can follow along' })).toBeVisible()
+  await expect(skillMap(page)).toContainText('Question 2 of 10')
+  await expect(skillMap(page).getByRole('img', { name: 'Tokens and context: level 2 of 5, can follow along' })).toBeVisible()
   await expect(row(page, /^Tool Use, \d+% to goal$/)).toBeVisible()
 
   await page.reload()
   await expect(page.getByText(LEARN_DIAGNOSTIC[1])).toBeVisible()
-  await expect(skillMap(page)).toContainText('Diagnostic · 1 answered')
+  await expect(skillMap(page)).toContainText('Question 2 of 10')
   await expect(actions(page)).toBeVisible()
   await expect(row(page, 'Tool Use, 10% to goal')).toHaveAttribute('aria-current', 'true')  // 2 / (4 × 5)
 })
@@ -93,7 +93,7 @@ test('Hint once per question, I don\'t know, and Start over back to the Start st
   await expect(page.getByText(LEARN_QUESTION)).toHaveCount(0)
   await page.getByRole('button', { name: 'Start', exact: true }).click()
   await expect(page.getByText(LEARN_DIAGNOSTIC[0])).toBeVisible()
-  await expect(skillMap(page)).toContainText('Diagnostic · 0 answered')
+  await expect(skillMap(page)).toContainText('Question 1 of 10')
 })
 
 test('a mastered chapter: no input, and Review brings it back', async ({ page }) => {
@@ -112,6 +112,28 @@ test('a mastered chapter: no input, and Review brings it back', async ({ page })
   await expect(note).toHaveCount(0)
 
 })
+
+for (const width of [375, 1200]) {
+  test(`a session lists its open gaps under their subskill at ${width}px, and hides them during the opening`, async ({ page }, info) => {
+    await page.setViewportSize({ width, height: 800 })
+    const gaps = [[], ['Expects the same answer every time at temperature 0'], [], ['Thinks the model remembers earlier chats']]
+    await fakeSupabase(page, { learnSessions: [{ ...LEARNING, gaps }, { ...LEARNING, lesson: 'Introduction', phase: 'diagnostic', gaps }] })
+    await logIn(page)
+    await page.goto('/app/learn')
+    await row(page, /^LLM Fundamentals/).click()
+    const toggle = skillMap(page).getByRole('button', { name: /Skill map/ })
+    if (await toggle.getAttribute('aria-expanded') === 'false') await toggle.click()
+    await expect(skillMap(page).getByRole('list', { name: 'Gaps in Sampling' })).toHaveText(gaps[1][0])
+    await expect(skillMap(page).getByRole('list', { name: /^Gaps in/ })).toHaveCount(2)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    await page.screenshot({ path: info.outputPath(`gaps-${width}.png`) })
+
+    await page.goto('/app/learn')
+    await row(page, /^Introduction/).click()
+    await expect(skillMap(page)).toContainText('Question 4 of 10')
+    await expect(skillMap(page).getByRole('list', { name: /^Gaps in/ })).toHaveCount(0)
+  })
+}
 
 test('Next chapter from a mastered chapter opens the next one in the list', async ({ page }) => {
   await fakeSupabase(page, { learnSessions: [MASTERED] })

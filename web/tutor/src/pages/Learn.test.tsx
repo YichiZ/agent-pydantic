@@ -26,7 +26,7 @@ const sb = {} as SupabaseClient
 const PROJECT = { id: 'p1', name: 'Agentic system design' }
 const view = (over: Partial<LearnView> = {}): LearnView => ({
   phase: 'learning', goal_level: 5, diagnostic_checks: 3, question_open: true, hint_used: false, next_action: 'answer',
-  subskills: [{ name: 'Tokens', level: 3, placed: true }], ...over,
+  subskills: [{ name: 'Tokens', level: 3, placed: true, gaps: [] }], ...over,
 })
 const chapter = (name: string, session: Chapter['session'] = null): Chapter => ({
   source_id: `src-${name}`, source: name, kind: 'web', collection: 'Hello Interview', sort_order: 1, chapter: null, words: 900, session,

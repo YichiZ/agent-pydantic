@@ -4,7 +4,8 @@ import { listMessages, oneLine } from './chats'
 /** Learn mode (design doc §3.7, §5.9): one chapter mastered through questions, tracked on a skill map. */
 export type Phase = 'diagnostic' | 'learning' | 'final' | 'mastered'
 export type Goal = 4 | 5
-export type Subskill = { name: string; level: number; placed: boolean }
+/** `gaps`: the specific ideas the learner is still missing, in plain text. */
+export type Subskill = { name: string; level: number; placed: boolean; gaps: string[] }
 export type NextAction = 'start' | 'answer' | 'review' | null
 /** What a Learn chat shows: the /turn reply's `learn`, or the same derived from `chats.learn` on open. */
 export type LearnView = {
@@ -14,12 +15,14 @@ export type LearnView = {
 export type Chapter = {
   source_id: string; source: string; kind: 'pdf' | 'web'; collection: string | null; sort_order: number | null
   chapter: string | null; words: number
-  session: null | { chat_id: string; phase: Phase; goal_level: Goal; subskills: Subskill[]; updated_at: string }
+  session: null | { chat_id: string; phase: Phase; goal_level: Goal; subskills: Omit<Subskill, 'gaps'>[]; updated_at: string }
 }
 
 /** 0–5, what each level means (§3.7.1). */
 export const LEVELS = ['unaware', 'heard of it', 'can follow along', 'can do with help', 'can do on their own', 'can teach it']
 export const MAX_LEVEL = 5
+/** How many questions open a chapter, before any teaching. */
+export const DIAGNOSTIC_QUESTIONS = 10
 export const START_TEXT = "Let's begin."
 
 const PHASES: readonly unknown[] = ['diagnostic', 'learning', 'final', 'mastered']
@@ -31,6 +34,7 @@ function subskills(raw: unknown): Subskill[] {
     name: String(s.name ?? ''),
     level: Math.max(0, Math.min(MAX_LEVEL, Number(s.level) || 0)),
     placed: s.placed !== false,
+    gaps: Array.isArray(s.gaps) ? s.gaps.filter((g): g is string => typeof g === 'string' && g.trim() !== '') : [],
   }))
 }
 
@@ -58,7 +62,7 @@ export function viewFromChat(learn: unknown, hasMessages: boolean): LearnView | 
 }
 
 /** How far toward the goal: sum(min(level, goal)) / (n × goal), 0 to 1. */
-export function progress(skills: Subskill[], goal: Goal): number {
+export function progress(skills: Pick<Subskill, 'level'>[], goal: Goal): number {
   if (skills.length === 0) return 0
   return skills.reduce((sum, s) => sum + Math.min(s.level, goal), 0) / (skills.length * goal)
 }
@@ -66,7 +70,9 @@ export function progress(skills: Subskill[], goal: Goal): number {
 export const percent = (p: number) => `${Math.round(p * 100)}%`
 
 export function phaseLabel(v: Pick<LearnView, 'phase' | 'diagnostic_checks'>): string {
-  if (v.phase === 'diagnostic') return `Diagnostic · ${v.diagnostic_checks} answered`
+  if (v.phase === 'diagnostic') {
+    return `Question ${Math.min(v.diagnostic_checks + 1, DIAGNOSTIC_QUESTIONS)} of ${DIAGNOSTIC_QUESTIONS}`
+  }
   return { learning: 'Learning', final: 'Final check', mastered: 'Mastered' }[v.phase]
 }
 

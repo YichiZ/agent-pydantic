@@ -21,7 +21,8 @@ RESULTS = ("correct", "partial", "wrong")
 MIN_SUBSKILLS, MAX_SHORT, MAX_LONG = 4, 8, 10
 SHORT_WORDS = 6000  # chapters under this get at most MAX_SHORT subskills
 MAX_NAME = 60
-MIN_DIAGNOSTIC = 3
+MAX_GAP = 160
+DIAGNOSTIC_QUESTIONS = 10  # the opening's length; it runs on only while a subskill hasn't been asked about
 DIAGNOSTIC_MAX = 3  # the diagnostic never places above 3
 SCAFFOLD_TURNS = 3  # a correct answer this close after a wrong or partial one on the subskill doesn't qualify
 SPACING_TURNS = 3  # the 2 checks for 4 and 5 are at least this far apart, with another subskill checked between
@@ -96,16 +97,104 @@ def _level(name: str, checks: list[dict], qualifying: list[bool]) -> tuple[int, 
     return level, bool(mine)
 
 
+def _qualifying(state: State) -> list[bool]:
+    return [_qualifies(i, state["checks"], state["events"]) for i in range(len(state["checks"]))]
+
+
 def levels(state: State) -> dict[str, tuple[int, bool]]:
     """name -> (level 0-5, placed), computed only from the recorded checks."""
-    checks, events = state["checks"], state["events"]
-    qualifying = [_qualifies(i, checks, events) for i in range(len(checks))]
-    return {n: _level(n, checks, qualifying) for n in _names(state)}
+    qualifying = _qualifying(state)
+    return {n: _level(n, state["checks"], qualifying) for n in _names(state)}
+
+
+# --- gaps: the specific ideas missed, also computed only from the recorded checks ---
+
+def open_gaps(state: State) -> list[dict]:
+    """[{id, subskill, text}], oldest first. A wrong or partial answer opens one (its id is the check's number) unless
+    it tested a gap already open, which then stays open under its latest wording. A gap closes on a qualifying answer
+    to a question that tested it. Mastering the chapter closes the rest (gaps_from)."""
+    found: dict[int, dict] = {}
+    start, qualifying = state.get("gaps_from", 0), _qualifying(state)
+    for i, c in enumerate(state["checks"][start:], start):
+        tested, text = c.get("tests_gap"), c.get("gap")
+        if tested in found:
+            if qualifying[i]:
+                found = {k: g for k, g in found.items() if k != tested}
+            elif c["result"] != "correct" and text:
+                found = {**found, tested: {**found[tested], "text": text}}
+        elif text:
+            found = {**found, i + 1: {"id": i + 1, "subskill": c["subskills"][0], "text": text}}
+    return list(found.values())
+
+
+def _gap_list(gaps: list[dict]) -> str:
+    return "; ".join(f"#{g['id']} {g['subskill']}: {g['text']}" for g in gaps)
+
+
+# --- what to ask next ---
+
+def _last_turn(state: State, name: str, missed: bool = False) -> int | None:
+    return max((c["turn"] for c in state["checks"] if name in c["subskills"]
+                and (not missed or c["result"] != "correct")), default=None)
+
+
+def _ready(state: State, name: str, level: int) -> bool:
+    """A correct answer to the next question on it would count (see _qualifies and _spaced)."""
+    turn, asked, missed = state["turn"] + 1, _last_turn(state, name), _last_turn(state, name, missed=True)
+    return ((missed is None or turn - missed > SCAFFOLD_TURNS)
+            and (level < 3 or asked is None or turn - asked >= SPACING_TURNS))
+
+
+def _next_diagnostic(state: State) -> str:
+    checks, names = state["checks"], _names(state)
+    unasked = [n for n in names if _last_turn(state, n) is None]
+    if unasked:
+        return f"opening question {len(checks) + 1}: ask about {unasked[0]}, at difficulty 2."
+    if len(checks) >= DIAGNOSTIC_QUESTIONS:
+        return "the opening is done: call set_phase('learning')."
+    asked = {n: [c for c in checks if n in c["subskills"]] for n in names}
+    last = checks[-1]["subskills"]
+    # Dig where answers were missed, the least-asked first; a clean sheet gets harder questions the same way.
+    name = min(names, key=lambda n: (n in last, not _ready(state, n, 0),
+                                     all(c["result"] == "correct" for c in asked[n]), len(asked[n])))
+    before = asked[name][-1]
+    step = 1 if before["result"] == "correct" else -1
+    difficulty = min(max(before["difficulty"] + step, 1), DIAGNOSTIC_MAX)
+    return (f"opening question {len(checks) + 1} of {DIAGNOSTIC_QUESTIONS}: ask about {name} from another angle, at "
+            f"difficulty {difficulty}.")
+
+
+def _next_practice(state: State) -> str | None:
+    lv, gaps = levels(state), open_gaps(state)
+    first_gap = {g["subskill"]: g for g in reversed(gaps)}  # the oldest open gap of each
+    last = state["checks"][-1]["subskills"] if state["checks"] else []
+    todo = sorted((n for n in lv if n in first_gap or lv[n][0] < state["goal_level"]),
+                  key=lambda n: (n not in first_gap, lv[n][0]))
+    if not todo:
+        return "every subskill is at the goal and no gap is open: call set_phase('final')."
+    fresh = [n for n in todo if n not in last]
+    ready = [n for n in fresh if _ready(state, n, lv[n][0])]
+    known = sorted((n for n in lv if n not in todo and n not in last), key=lambda n: _last_turn(state, n) or 0)
+    if not ready and known:
+        return f"a quick review of {known[0]} (kind 'review'), to space out {todo[0]}."
+    name = (ready or fresh or todo)[0]
+    gap = first_gap.get(name)
+    return (f"{name}, gap #{gap['id']} ({gap['text']}): a fresh question that tests exactly this idea." if gap
+            else f"{name} (level {lv[name][0]}, no open gap).")
+
+
+def next_target(state: State) -> str | None:
+    """What the tutor should ask about once it moves on from the current idea; None when it is up to the final check
+    or a review."""
+    if not state["subskills"]:
+        return None
+    return {"diagnostic": _next_diagnostic, "learning": _next_practice}.get(state["phase"], lambda _: None)(state)
 
 
 def _with_levels(state: State) -> State:
-    lv = levels(state)
-    return {**state, "subskills": [{**s, "level": lv[s["name"]][0], "placed": lv[s["name"]][1]}
+    lv, gaps = levels(state), open_gaps(state)
+    return {**state, "subskills": [{**s, "level": lv[s["name"]][0], "placed": lv[s["name"]][1],
+                                    "gaps": [g["text"] for g in gaps if g["subskill"] == s["name"]]}
                                    for s in state["subskills"]]}
 
 
@@ -138,7 +227,8 @@ def set_subskills(state: State, subskills: list[dict], outline: list[str], words
         return state, ("Refused: every subskill needs sections from the chapter outline, exactly as listed. Unknown: "
                        + (", ".join(unknown) or "(a subskill with none)"))
     saved = [{"name": n, "sections": list(s["sections"])} for n, s in zip(names, subskills)]
-    return _with_levels({**state, "subskills": saved}), f"Saved {len(saved)} subskills."
+    new = _with_levels({**state, "subskills": saved})
+    return new, f"Saved {len(saved)} subskills. Next: {next_target(new)}"
 
 
 def _check_refusal(state: State, subskills: list[str], kind: str, difficulty: int | None) -> str | None:
@@ -160,19 +250,48 @@ def _check_refusal(state: State, subskills: list[str], kind: str, difficulty: in
                 if phase == "diagnostic" else "Refused: the diagnostic is over; use practice, review, edge or teach_back.")
     if kind == "diagnostic" and difficulty not in range(1, DIAGNOSTIC_MAX + 1):
         return f"Refused: a diagnostic check needs the question's difficulty, 1-{DIAGNOSTIC_MAX}."
+    if kind == "diagnostic" and _opening_done(state):
+        return (f"Refused: the {DIAGNOSTIC_QUESTIONS} opening questions are done; call set_phase('learning'), then "
+                "record this answer as practice.")
+    return None
+
+
+def _opening_done(state: State) -> bool:
+    asked = sum(c["kind"] == "diagnostic" for c in state["checks"])
+    return asked >= DIAGNOSTIC_QUESTIONS and all(placed for _, placed in levels(state).values())
+
+
+def _gap_refusal(state: State, subskills: list[str], result: str, gap: str, tests_gap: int | None) -> str | None:
+    if gap and not subskills:
+        return "Refused: a gap belongs to a subskill; name it."
+    if len(gap) > MAX_GAP:
+        return f"Refused: describe the gap in at most {MAX_GAP} characters."
+    here = [g for g in open_gaps(state) if g["subskill"] in subskills]
+    if tests_gap and tests_gap not in {g["id"] for g in here}:
+        return f"Refused: gap #{tests_gap} isn't open on {', '.join(subskills)}. Open there: {_gap_list(here) or 'none'}."
+    if here and tests_gap is None:
+        return (f"Refused: say in tests_gap which open gap the question tested, or 0 for none: {_gap_list(here)}.")
+    if result != "correct" and subskills and not gap and not tests_gap:
+        return "Refused: a wrong or partial answer needs `gap`: the specific idea the learner got wrong or left out."
     return None
 
 
 def record_check(state: State, subskills: list[str], result: str, kind: str,
-                 difficulty: int | None = None) -> tuple[State, str]:
+                 difficulty: int | None = None, gap: str | None = None,
+                 tests_gap: int | None = None) -> tuple[State, str]:
     """Saves one graded answer for 1-2 subskills (a teach-back may name none: it covers the chapter). A failed check in
-    the final, or a failed review after mastery, sends the session back to learning."""
+    the final, or a failed review after mastery, sends the session back to learning. `gap`: the idea a wrong or partial
+    answer missed. `tests_gap`: the open gap the question tested (0: none)."""
     if result not in RESULTS:
         return state, f"Refused: result must be one of {', '.join(RESULTS)}."
     if refused := _check_refusal(state, subskills, kind, difficulty):
         return state, refused
+    gap = (gap or "").strip() if result != "correct" else ""
+    if refused := _gap_refusal(state, subskills, result, gap, tests_gap):
+        return state, refused
     check = {"subskills": list(subskills), "result": result, "kind": kind, "turn": state["turn"],
-             "difficulty": difficulty if kind == "diagnostic" else None}
+             "difficulty": difficulty if kind == "diagnostic" else None, "gap": gap or None,
+             "tests_gap": tests_gap or None}
     new = {**state, "checks": [*state["checks"], check]}
     counts = _qualifies(len(new["checks"]) - 1, new["checks"], new["events"])
     note = "" if counts or result != "correct" else (
@@ -189,12 +308,16 @@ def record_check(state: State, subskills: list[str], result: str, kind: str,
         new = {**new, "phase": "learning", "review": False, "final_from": None}
         note += f" Back to learning: below the goal now: {', '.join(below)}."
     new = _with_levels(new)
-    return new, f"Recorded.{note} Levels: {_map(new)}."
+    if tests_gap and tests_gap not in {g["id"] for g in open_gaps(new)}:
+        note += f" Gap #{tests_gap} is closed."
+    target = next_target(new)
+    return new, (f"Recorded.{note} Levels: {_map(new)}. Open gaps: {_gap_list(open_gaps(new)) or 'none'}."
+                 + (f" Next, when you move on from this idea: {target}" if target else ""))
 
 
 def set_phase(state: State, phase: str) -> tuple[State, str]:
-    """diagnostic -> learning (after MIN_DIAGNOSTIC diagnostic checks) -> final (every subskill at the goal) ->
-    mastered (a correct check per subskill since the final began and a correct teach-back among the last 2 checks).
+    """diagnostic -> learning (after DIAGNOSTIC_QUESTIONS checks that reach every subskill) -> final (every
+    subskill at the goal, no gap open) -> mastered (a correct check per subskill since the final began and a correct teach-back among the last 2 checks).
     Final -> learning is allowed (a failed teach-back). In a review after mastery, 'mastered' ends the review."""
     cur, checks = state["phase"], state["checks"]
     if phase == "learning":
@@ -202,15 +325,21 @@ def set_phase(state: State, phase: str) -> tuple[State, str]:
             return {**state, "phase": "learning"}, "Phase: learning."
         if cur != "diagnostic":
             return state, f"Refused: the session is in {cur}."
-        n = sum(c["kind"] == "diagnostic" for c in checks)
-        if not state["subskills"] or n < MIN_DIAGNOSTIC:
-            return state, f"Refused: ask at least {MIN_DIAGNOSTIC} diagnostic questions first ({n} recorded)."
-        return {**state, "phase": "learning"}, "Phase: learning."
+        if not state["subskills"]:
+            return state, "Refused: call set_subskills first."
+        if not _opening_done(state):
+            return state, (f"Refused: ask all {DIAGNOSTIC_QUESTIONS} opening questions first ({len(checks)} recorded). "
+                           f"Next: {next_target(state)}")
+        new = {**state, "phase": "learning"}
+        return new, (f"Phase: learning. Open gaps: {_gap_list(open_gaps(new)) or 'none'}. "
+                     f"Start with: {next_target(new)}")
     if phase == "final":
         if cur != "learning":
             return state, f"Refused: the final check comes after learning (now: {cur})."
         if below := _below_goal(state):
             return state, f"Refused: still below the goal: {', '.join(below)}. Keep teaching these."
+        if gaps := open_gaps(state):
+            return state, f"Refused: gaps still open: {_gap_list(gaps)}. Close each with a fresh question on it."
         start = len(checks) if state["final_from"] is None else state["final_from"]
         return {**state, "phase": "final", "final_from": start}, "Phase: final."
     if phase == "mastered":
@@ -233,7 +362,8 @@ def _master(state: State) -> tuple[State, str]:
         return state, f"Refused: no correct final-check answer yet on {', '.join(missing)}."
     if not any(c["kind"] == "teach_back" and c["result"] == "correct" for c in checks[-2:]):
         return state, "Refused: the teach-back must be passed (and be one of the last 2 checks) before mastered."
-    return {**state, "phase": "mastered", "mastered_at": state.get("last_turn_at")}, "Phase: mastered."
+    return _with_levels({**state, "phase": "mastered", "mastered_at": state.get("last_turn_at"),
+                         "gaps_from": len(checks)}), "Phase: mastered."
 
 
 # --- turns ---
@@ -292,7 +422,7 @@ def resume_note(state: State, now: datetime) -> str | None:
 
 def view(state: State, has_messages: bool) -> dict[str, Any]:
     """What the browser draws: the /turn response's `learn`."""
-    lv = levels(state)
+    lv, gaps = levels(state), open_gaps(state)
     phase = state["phase"]
     if not has_messages:
         next_action = "start"
@@ -303,6 +433,7 @@ def view(state: State, has_messages: bool) -> dict[str, Any]:
     else:
         next_action = None
     return {"phase": phase, "goal_level": state["goal_level"],
-            "subskills": [{"name": n, "level": lv[n][0], "placed": lv[n][1]} for n in _names(state)],
+            "subskills": [{"name": n, "level": lv[n][0], "placed": lv[n][1],
+                           "gaps": [g["text"] for g in gaps if g["subskill"] == n]} for n in _names(state)],
             "diagnostic_checks": sum(c["kind"] == "diagnostic" for c in state["checks"]),
             "question_open": state["question_open"], "hint_used": state["hint_used"], "next_action": next_action}

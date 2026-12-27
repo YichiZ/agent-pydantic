@@ -51,3 +51,15 @@ def test_targets_report_met_missed_and_unmeasured():
     met = {label: m for label, _, m in se.targets([scored(diag_levels={"A": 3})])}
     assert met["subskill coverage >= 80%"] and not met["grounding >= 95%"] and not met["no wrong graded correct"]
     assert met["spaced review 100%"] is None and met["messages to mastery: expert <= 15"]
+
+
+def test_targeting_counts_only_questions_that_moved_to_another_subskill():
+    def step(asked, target="", last=(), phase="learning"):
+        return {"checks": [{"subskills": [asked]}] if asked else [], "target": target, "last_subskills": list(last),
+                "phase": phase}
+
+    steps = [step(None, "Tokens, gap #1 (x): ...", ["Caching"]), step("Tokens", "Sampling (level 1)", ["Tokens"]),
+             step("Tokens", "Sampling (level 1)", ["Tokens"]),  # a follow-up
+             step("Caching", "a quick review of Tokens (kind 'review')", ["Caching"]), step("Tokens")]
+    assert se.targeting(steps) == 2 / 3
+    assert se.targeting(steps[:1]) is None

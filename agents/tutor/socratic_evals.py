@@ -99,6 +99,20 @@ def chapter_terms(key_ideas: list[str]) -> set[str]:
     return {t for idea in key_ideas for t in TERM.findall(idea.lower())} - COMMON
 
 
+def targeting(transcript: list[dict]) -> float | None:
+    """Of the practice questions that moved to another subskill, the share on the one the app had named. A follow-up
+    on the same subskill doesn't count either way."""
+    hits = []
+    for prev, t in zip(transcript, transcript[1:]):
+        if prev["phase"] != "learning" or not prev.get("target") or not t["checks"]:
+            continue
+        asked, last = t["checks"][0]["subskills"], prev["last_subskills"]
+        if set(asked) & set(last) or not asked:
+            continue
+        hits.append(any(prev["target"].startswith(n) or f"review of {n} " in prev["target"] for n in asked))
+    return sum(hits) / len(hits) if hits else None
+
+
 # --- the learner and the checker ---
 
 @cache
@@ -278,7 +292,8 @@ async def run_session(s: Session, uid: uuid.UUID) -> Session:
             checks = s.state["checks"][before:]
             s.transcript.append({"turn": s.state["turn"], "learner": said,
                                  "button": button, "tutor": out["reply"], "checks": checks,
-                                 "phase": s.state["phase"]})
+                                 "phase": s.state["phase"], "target": learn.next_target(s.state),
+                                 "last_subskills": s.state["checks"][-1]["subskills"] if s.state["checks"] else []})
             lv = learn.levels(s.state)
             s.max_levels = {n: max(v, s.max_levels.get(n, 0)) for n, (v, _) in lv.items()}
             if not s.diag_levels and s.state["phase"] != "diagnostic":
@@ -360,6 +375,10 @@ def score(s: Session, v: dict) -> dict:
         "no_leaks": _ratio(len(v["leaks"]), len(tutor)),
         "grading": sum(a == b for a, b in pairs) / len(pairs) if pairs else None,
         "wrong_as_correct": sum(a == "correct" and b == "wrong" for a, b in pairs),
+        "opening": sum(c["kind"] == "diagnostic" for c in s.state.get("checks", [])),
+        "on_target": targeting(tutor),
+        "gaps": [sum(bool(c.get("gap")) and not c.get("tests_gap") for c in s.state.get("checks", [])),
+                 len(learn.open_gaps(s.state)) if s.state.get("checks") else 0],  # opened, still open at the end
         "loops": len(repeated_questions([t["tutor"] for t in tutor])),
         "flattery": len(v["flattery"]),
         "learner_leaks": len(v["learner_leaks"]) if s.persona == "novice" else 0,
@@ -395,6 +414,8 @@ TARGETS = [  # (metric, label, test over the rows that have it)
     ("grading", "grading agreement >= 90%", lambda xs: min(xs) >= 0.9),
     ("wrong_as_correct", "no wrong graded correct", lambda xs: sum(xs) == 0),
     ("diagnostic_gap", "diagnostic gap <= 1 level", lambda xs: max(xs) <= 1),
+    ("opening", "10 opening questions", lambda xs: min(xs) >= learn.DIAGNOSTIC_QUESTIONS),
+    ("on_target", "new questions on the app's target >= 90%", lambda xs: min(xs) >= 0.9),
     ("misconceptions", "misconceptions found >= 90%", lambda xs: sum(xs) / len(xs) >= 0.9),
     ("false_mastery", "false mastery 0", lambda xs: sum(xs) == 0),
     ("loops", "no endless loops", lambda xs: sum(xs) == 0),
@@ -426,6 +447,7 @@ def report(rows: list[dict], checker: list[dict]) -> None:
               f"msgs={r['learner_msgs']:<3} {r['secs'] / 60:5.1f} min {r['turn_secs']} s/turn "
               f"cov {r['coverage']:.2f} ground {r['grounding']:.2f} 1q {r['one_question']:.2f} "
               f"leaks {r['no_leaks']:.2f} grading {r['grading'] if r['grading'] is None else round(r['grading'], 2)}"
+              f" gaps {r['gaps'][0]} opened, {r['gaps'][1]} left"
               f"{' ERROR ' + r['error'] if r['error'] else ''}")
     for label, shown, met in targets(rows):
         print(f"  {'MET ' if met else 'n/a ' if met is None else 'MISS'} {label}: {shown}")

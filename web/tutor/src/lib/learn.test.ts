@@ -3,7 +3,7 @@ import {
   groupChapters, nextChapter, parseLearnView, phaseLabel, progress, viewFromChat, type Chapter, type Phase,
 } from './learn'
 
-const skill = (level: number, placed = true) => ({ name: `s${level}`, level, placed })
+const skill = (level: number, placed = true) => ({ name: `s${level}`, level, placed, gaps: [] })
 
 function chapter(name: string, collection: string | null, phase?: Phase): Chapter {
   return {
@@ -21,8 +21,10 @@ describe('progress', () => {
 })
 
 describe('phaseLabel', () => {
-  it('names each phase; the diagnostic says how many were answered', () => {
-    expect(phaseLabel({ phase: 'diagnostic', diagnostic_checks: 2 })).toBe('Diagnostic · 2 answered')
+  it('names each phase; the diagnostic says which question you are on, never past the last', () => {
+    expect(phaseLabel({ phase: 'diagnostic', diagnostic_checks: 0 })).toBe('Question 1 of 10')
+    expect(phaseLabel({ phase: 'diagnostic', diagnostic_checks: 3 })).toBe('Question 4 of 10')
+    expect(phaseLabel({ phase: 'diagnostic', diagnostic_checks: 10 })).toBe('Question 10 of 10')
     expect(phaseLabel({ phase: 'learning', diagnostic_checks: 4 })).toBe('Learning')
     expect(phaseLabel({ phase: 'final', diagnostic_checks: 4 })).toBe('Final check')
     expect(phaseLabel({ phase: 'mastered', diagnostic_checks: 4 })).toBe('Mastered')
@@ -32,7 +34,7 @@ describe('phaseLabel', () => {
 describe('viewFromChat', () => {
   const learn = {
     chapter: null, goal_level: 5, phase: 'learning', turn: 6, review: false, mastered_at: null,
-    subskills: [{ name: 'Tokens', sections: ['a'], level: 3, placed: true }, { name: 'Sampling', sections: [], level: 0, placed: false }],
+    subskills: [{ name: 'Tokens', sections: ['a'], level: 3, placed: true, gaps: ['Mixes up tokens and words'] }, { name: 'Sampling', sections: [], level: 0, placed: false }],
     checks: [{ kind: 'diagnostic', result: 'pass' }, { kind: 'diagnostic', result: 'fail' }, { kind: 'learn', result: 'pass' }],
     events: [], question_open: true, hint_used: true,
   }
@@ -40,7 +42,7 @@ describe('viewFromChat', () => {
   it('derives the same view /turn returns', () => {
     expect(viewFromChat(learn, true)).toEqual({
       phase: 'learning', goal_level: 5, diagnostic_checks: 2, question_open: true, hint_used: true, next_action: 'answer',
-      subskills: [{ name: 'Tokens', level: 3, placed: true }, { name: 'Sampling', level: 0, placed: false }],
+      subskills: [{ name: 'Tokens', level: 3, placed: true, gaps: ['Mixes up tokens and words'] }, { name: 'Sampling', level: 0, placed: false, gaps: [] }],
     })
   })
 
@@ -62,9 +64,16 @@ describe('parseLearnView', () => {
     expect(parseLearnView(null)).toBeNull()
     expect(parseLearnView({ phase: 'nope' })).toBeNull()
     expect(parseLearnView({ phase: 'final', goal_level: 7, subskills: [{ name: 'a', level: 9 }], next_action: 'x' })).toEqual({
-      phase: 'final', goal_level: 4, subskills: [{ name: 'a', level: 5, placed: true }], diagnostic_checks: 0,
+      phase: 'final', goal_level: 4, subskills: [{ name: 'a', level: 5, placed: true, gaps: [] }], diagnostic_checks: 0,
       question_open: false, hint_used: false, next_action: null,
     })
+  })
+
+  it('keeps only non-empty strings as gaps', () => {
+    const gaps = (raw: unknown) => parseLearnView({ phase: 'learning', subskills: [{ name: 'a', gaps: raw }] })?.subskills[0].gaps
+    expect(gaps(['one', '', '  ', 3, null, { a: 1 }, 'two'])).toEqual(['one', 'two'])
+    expect(gaps('one')).toEqual([])
+    expect(gaps(null)).toEqual([])
   })
 })
 

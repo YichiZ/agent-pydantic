@@ -174,10 +174,10 @@ def test_a_learn_turn_runs_the_learn_agent_and_saves_the_state_the_tools_made(cl
     assert (body["mode"], body["suggestions"], body["quiz_section"]) == ("learn", [], None)
     assert body["learn"] == {"phase": "diagnostic", "goal_level": 4, "diagnostic_checks": 1, "question_open": True,
                              "hint_used": False, "next_action": "answer",
-                             "subskills": [{"name": "Tokens", "level": 2, "placed": True},
-                                           {"name": "Sampling", "level": 0, "placed": False},
-                                           {"name": "Attention", "level": 0, "placed": False},
-                                           {"name": "Caching", "level": 0, "placed": False}]}
+                             "subskills": [{"name": "Tokens", "level": 2, "placed": True, "gaps": []},
+                                           {"name": "Sampling", "level": 0, "placed": False, "gaps": []},
+                                           {"name": "Attention", "level": 0, "placed": False, "gaps": []},
+                                           {"name": "Caching", "level": 0, "placed": False, "gaps": []}]}
     s = saved(conn, chat)
     assert s["turn"] == 1 and s["question_open"] and [c["subskills"] for c in s["checks"]] == [["Tokens"]]
     assert chat_rows(conn, chat) == [("user", "Let's begin."), ("assistant", "First: what does a tokenizer produce?")]
