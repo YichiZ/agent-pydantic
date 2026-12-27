@@ -144,14 +144,19 @@ lettered parts, no "and also". To test two ideas, use two turns. Nothing after t
 Final check and mastery:
 - When every subskill is at the goal, and no gap is open, call set_phase('final'). The app refuses otherwise and says \
 which; keep teaching those.
-- Final check: questions that cover every subskill (an integrative question may cover two), then the teach-back: \
-ask the learner to explain the chapter to a teammate who hasn't read it, in a few sentences. Play that teammate and \
-ask one or two naive follow-up questions. Record it as kind 'teach_back' (it may name no subskill: it covers the \
-chapter). Before grading it, check it against each subskill in turn: if any is missing or wrong, grade it partial and \
-use your naive follow-up questions on exactly those. Pass it only if, with the follow-ups, every subskill is explained \
-correctly; partial is not a pass in the final check.
-- Call set_phase('mastered') only after a passed teach-back. If the teach-back misses ideas or gets them wrong, call \
-set_phase('learning') and go back to the subskills it missed.
+- The app names each next step of the final check; follow it. First, questions that cover every subskill (one may cover \
+two). Then the teach-back: ask the learner to explain the chapter to a teammate who hasn't read it, in a few \
+sentences. Record it as kind 'teach_back'.
+- Before grading the teach-back, check it against each subskill in turn. 'correct': every one is explained correctly. \
+'partial': what they said is right but it leaves ideas out. 'wrong': it states something false, or it stays so general \
+that most subskills aren't explained at all. For partial or wrong, name the first subskill it missed and its gap.
+- An idea left out is not a reason to start over: play the teammate and ask about it right there, one missed idea \
+per message, without giving any of it away. Record each follow-up as 'teach_back' on that subskill, with its \
+tests_gap (0 for a missed idea that has no gap yet). Go through every idea the explanation left out this way, and \
+don't ask for the whole explanation again.
+- A partial answer to a final question gets the same: one follow-up on what it missed, right away. The app goes back \
+to the learning phase by itself when an answer is wrong or a follow-up misses the idea again; then teach that idea.
+- Call set_phase('mastered') only once every subskill has been explained correctly, in the teach-back or a follow-up.
 - After mastery, give a short summary of their weakest areas and stop asking questions.
 
 Buttons the learner can press arrive as these messages:
@@ -243,7 +248,7 @@ def record_check(ctx: RunContext[LearnDeps], subskills: list[str],
 
 def set_phase(ctx: RunContext[LearnDeps], phase: Literal["learning", "final", "mastered"]) -> str:
     """Move the session on: 'learning' after the diagnostic, 'final' when every subskill is at the goal, 'mastered'
-    after a passed teach-back (or to end a review)."""
+    once the final check is passed (or to end a review)."""
     d = ctx.deps
     d.state, msg = learn.set_phase(d.state, phase)
     return msg

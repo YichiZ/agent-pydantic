@@ -564,6 +564,7 @@ the Novice sessions that leaked twice are left out. "Grading" is agreement with 
 | 2 | llm, aie5 | 9 (1 left out) | 0.97 / 0.86 | 0 | 4.3 s (44 session-min) | $0.00002 embeddings; Codex $0 | 8 of 18 |
 | 3 | llm, aie5, rag, aie6 | 17 (3 left out) | 0.95 / 0.73 | 0 | 5.4 s (122 session-min) | $0.00008 embeddings; Codex $0 | 8 of 18 |
 | 4 (2026-12-26, 10 opening questions and gaps) | llm, aie5 | 8 (1 never started, 3 cut off by model timeouts or a dropped connection) | 0.95 / 0.82 | 0 | 14.8 s, see below (130 session-min) | Codex $0 | 9 of 20 |
+| 5 (2026-12-27, missed ideas settled in the final check) | llm, aie5 | 8 (1 novice left out of the scores) | 0.96 / 0.84 | 0 | 5.8 s (58 session-min for the 7 scored) | Codex $0 | 12 of 19 |
 
 Round 3: met 0 invented subskills, answerable, 0 wrong graded correct, misconceptions found (4/4), no loops, no
 flattery, teach-back strictness, spaced review. Missed by a little: coverage (one session at 0.70), grounding (one at
@@ -582,6 +583,14 @@ other evals ran beside it and 7 of its 8 sessions timed out.
 Time per turn isn't comparable with rounds 1-3: Codex was slow that evening. Timed side by side, the old Learn's first
 turn took 63-98 s and the new one's 80 s or timed out at 100 s; on a quiet connection new turns took 4-6 s (17 s for the first). Input
 per turn is up from about 19k to 25k tokens on these chapters.
+
+Round 5: 5 of 8 sessions reached mastered within 80 messages, against 1 of 8 in the run before the change (same day,
+same cases, worked examples already in). Experts took 41 and 50 messages (64 and never), Misconceptions 62 and 41 (never,
+never), and one Novice 80 on its second try (its first leaked too often, so the scores leave it out). Every session that
+entered the final check finished without going back, after 3-6 follow-ups on the explanation. No Bluffer reached the
+final check. Missed: coverage (both Bluffers at 0.70), leaks (worst 0.83), grading (one Bluffer at 0.84), diagnostic gap (1.11),
+planted beliefs (one session never tested them) and messages to mastery. The checker disagreed with one pass: that
+explanation and its 3 follow-ups never covered the chapter's security metrics. One run per case, so expect some noise.
 
 ## Where your data lives
 
