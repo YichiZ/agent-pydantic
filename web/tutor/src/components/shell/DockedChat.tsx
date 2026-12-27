@@ -69,7 +69,7 @@ export function ChatColumn({ sb, chat, docked, sheetOpen, onCloseSheet, dock, on
       onKeyDown={(e) => { if (docked && sheetOpen && e.key === 'Escape') onCloseSheet() }}
       className={cn('relative min-w-0 flex-col bg-card', !docked ? 'flex flex-1' : [
         sheetOpen ? 'fixed inset-0 z-40 flex md:left-auto md:w-[min(26rem,85vw)] md:border-l md:shadow-2xl' : 'hidden',
-        'lg:static lg:z-auto lg:w-(--dock-w) lg:shrink-0 lg:border-l lg:shadow-none',
+        'lg:relative lg:z-auto lg:w-(--dock-w) lg:shrink-0 lg:border-l lg:shadow-none',
         dock.minimized ? 'lg:hidden' : 'lg:flex',
       ])}>
       {docked && <ResizeHandle width={dock.width} onWidth={dock.setWidth} />}

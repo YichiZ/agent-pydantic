@@ -92,6 +92,18 @@ test('the docked chat on KB shares the thread with Chats, and Expand carries the
   await expect(mainNav(page).getByRole('link', { name: 'Chats' })).toHaveAttribute('aria-current', 'page')
 })
 
+test('dragging the docked chat\'s left edge resizes it', async ({ page }) => {
+  await fakeSupabase(page)
+  await logIn(page)
+  await page.goto('/app/kb')
+  const before = (await dock(page).boundingBox())!
+  await page.mouse.move(before.x, 400)
+  await page.mouse.down()
+  await page.mouse.move(before.x - 80, 400)
+  await page.mouse.up()
+  expect((await dock(page).boundingBox())!.width).toBe(before.width + 80)
+})
+
 test('after a reload the docked chat reopens the last thread, not a new chat', async ({ page }) => {
   await fakeSupabase(page, { chats: [
     { id: 'c1', title: 'Caching basics', messages: [['user', 'hi'], ['assistant', 'hello there']] },
