@@ -223,7 +223,8 @@ event "In progress" until it is run again.
 [hosted/](hosted/README.md), and shows only the synthetic referrals in `events/`. The page is published as the built
 files only, on AWS Amplify (app `d24iglyoig5tyc`, `us-east-1`). They hold no referral, summary or fax image: the page
 asks the server for those, and the server answers only members of staff. How to publish it is in the server's README.
-Until that is done, https://main.d24iglyoig5tyc.amplifyapp.com still shows the older copy, open to anyone.
+Until that is done, https://priorclear.lifeopsapp.com still shows the older copy, open to anyone. The app's first rule
+redirects its old address, `https://main.d24iglyoig5tyc.amplifyapp.com`, to the new one (302): keep it.
 
 For page development: `serve` in one terminal, `cd web/intake && npm run dev` in another.
 

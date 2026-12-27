@@ -122,6 +122,6 @@ Hiding pages isn't enough, because the data behind them is open today:
 ## Known limits
 
 - The published samples were all loaded together, so ages and "last 7 days" mean little until referrals arrive over time.
-- Before going live, Supabase needs `https://main.d24iglyoig5tyc.amplifyapp.com/dashboard/` in its list. Real patient data still needs
+- Before going live, Supabase needs `https://priorclear.lifeopsapp.com/dashboard/` in its list. Real patient data still needs
   everything listed in
   the queue's design.
