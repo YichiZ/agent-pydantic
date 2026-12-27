@@ -1,15 +1,10 @@
-import { AnswerMarkdown } from '@/components/ChatPane'
+import { AnswerCard } from '@/components/AnswerCard'
 import { Button } from '@/components/ui/button'
-import { ROUND, roundCount, type LearnView, type ReviewItem } from '@/lib/learn'
+import { GRADES, ROUND, roundCount, type Grade, type LearnView } from '@/lib/learn'
 import { cn } from '@/lib/utils'
 import { FOCUS } from '@/pages/landing/styles'
 
-const GRADES: Record<ReviewItem['result'], { label: string; dot: string; badge: string }> = {
-  correct: { label: 'Right', dot: 'bg-pine', badge: 'border-pine/35 bg-pine/[0.06] text-pine' },
-  partial: { label: 'Partly right', dot: 'bg-highlighter', badge: 'border-graphite/40 text-ink' },
-  wrong: { label: 'Missed', dot: 'bg-red-pencil', badge: 'border-red-pencil/40 bg-red-pencil/[0.06] text-red-pencil' },
-}
-const grade = (result: string) => GRADES[result as ReviewItem['result']] ?? GRADES.wrong
+const grade = (result: string) => GRADES[result as Grade] ?? GRADES.wrong
 
 /** How a finished round went: the score at once, then each question with the learner's answer and the real one, as soon
  * as the review is written. */
@@ -45,7 +40,7 @@ export function RoundReview({ view, number, error, onRetry, onPick, onClose }: {
             {count('correct')} right, {count('partial')} partly right, {count('wrong')} missed</p>
           {review ? (
             <ol className="mt-7 flex flex-col gap-4">
-              {review.items.map((item, i) => <li key={i}><Item item={item} number={i + 1} /></li>)}
+              {review.items.map((item, i) => <li key={i}><AnswerCard item={item} number={i + 1} /></li>)}
             </ol>
           ) : error ? (
             <div className="mt-7">
@@ -62,26 +57,5 @@ export function RoundReview({ view, number, error, onRetry, onPick, onClose }: {
         </div>
       </div>
     </section>
-  )
-}
-
-function Item({ item, number }: { item: ReviewItem; number: number }) {
-  const { label, badge } = grade(item.result)
-  return (
-    <article className="rounded-xl border bg-white p-4">
-      <div className="flex items-start justify-between gap-3">
-        <h4 className="text-[15px] leading-snug font-medium text-ink">{number}. {item.question}</h4>
-        <span className={cn('shrink-0 rounded-full border px-2 py-px text-xs font-medium', badge)}>{label}</span>
-      </div>
-      <dl className="mt-3 grid gap-3 text-sm leading-relaxed">
-        <div><dt className="text-xs text-graphite">Your answer</dt>
-          <dd className="whitespace-pre-wrap text-ink">{item.reply}</dd></div>
-        <div className="border-l-2 border-pine pl-3"><dt className="text-xs text-graphite">Real answer</dt>
-          <dd className="text-ink"><AnswerMarkdown text={item.answer} /></dd></div>
-        {item.missing && <div><dt className="text-xs text-graphite">What was missing</dt><dd className="text-ink">{item.missing}</dd></div>}
-      </dl>
-      {item.raised && <p className="mt-3 text-[13px] text-pine">
-        Marked partly right at first. On a second look, your answer was complete.</p>}
-    </article>
   )
 }

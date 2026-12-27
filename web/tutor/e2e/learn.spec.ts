@@ -209,6 +209,34 @@ for (const width of [375, 1200]) {
   })
 }
 
+for (const width of [375, 1200]) {
+  test(`Your answers lists every answer and keeps a half-typed one at ${width}px`, async ({ page }, info) => {
+    await page.setViewportSize({ width, height: 800 })
+    const results = [...Array<string>(8).fill('correct'), 'partial', 'wrong', 'partial']
+    const messages = results.flatMap((_, i): ['user' | 'assistant', string][] =>
+      [['user', i ? `My answer ${i}` : "Let's begin."], ['assistant', `Okay.\n\nWhat is idea ${i + 1}?`]])
+    await fakeSupabase(page, { learnSessions: [{ ...LEARNING, results, messages: [...messages, ['user', 'My answer 11'], ['assistant', 'Not quite. Why?']] }] })
+    await logIn(page)
+    await page.goto('/app/learn')
+    await row(page, /^LLM Fundamentals/).click()
+    await box(page).fill('Half an answer')
+    await page.getByRole('button', { name: 'Your answers' }).click()
+    const history = page.getByRole('region', { name: 'Your answers' })
+    await expect(history.getByRole('article')).toHaveCount(11)
+    await expect(history.getByRole('article').first()).toContainText('What is idea 11?')  // the latest round comes first
+    await expect(history.getByRole('article').first()).toContainText('Partly right')
+    await expect(history).toContainText('8 of 10 right')
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    await page.screenshot({ path: info.outputPath(`history-${width}.png`) })
+    await history.getByRole('button', { name: 'Back to the chapter' }).click()
+    await expect(box(page)).toHaveValue('Half an answer')
+
+    await page.reload()
+    await page.getByRole('button', { name: 'Your answers' }).click()
+    await expect(history.getByRole('article')).toHaveCount(11)
+  })
+}
+
 test('Next chapter from a mastered chapter opens the next one in the list', async ({ page }) => {
   await fakeSupabase(page, { learnSessions: [MASTERED] })
   await logIn(page)

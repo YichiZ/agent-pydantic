@@ -1,5 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { listMessages, oneLine } from './chats'
+import { HINT_TEXT, listMessages, oneLine, type Message } from './chats'
 
 /** Learn mode (design doc §3.7, §5.9): one chapter mastered through questions, tracked on a skill map. */
 export type Phase = 'diagnostic' | 'learning' | 'final' | 'mastered'
@@ -17,9 +17,11 @@ export type LearnView = {
   reviews: RoundReview[]
 }
 /** A question of a finished round: `raised`, the review found a partial answer complete after all. */
-export type ReviewItem = {
-  question: string; reply: string; result: 'correct' | 'partial' | 'wrong'; answer: string; missing: string; raised: boolean
-}
+export type Grade = 'correct' | 'partial' | 'wrong'
+export type ReviewItem = { question: string; reply: string; result: Grade; answer: string; missing: string; raised: boolean }
+/** An answer in the history: `answer` is empty until its round is reviewed. `result` null: an opening answer, whose
+ * grade waits for the end of the round, as in the chat. */
+export type Answer = Omit<ReviewItem, 'result'> & { result: Grade | null }
 export type RoundReview = { round: number; items: ReviewItem[] }
 export type Chapter = {
   source_id: string; source: string; kind: 'pdf' | 'web'; collection: string | null; sort_order: number | null
@@ -32,6 +34,11 @@ export const LEVELS = ['unaware', 'heard of it', 'can follow along', 'can do wit
 export const MAX_LEVEL = 5
 /** Questions in a round. The first round is the opening, before any teaching (learn.py DIAGNOSTIC_QUESTIONS). */
 export const ROUND = 10
+export const GRADES: Record<Grade, { label: string; dot: string; badge: string }> = {
+  correct: { label: 'Right', dot: 'bg-pine', badge: 'border-pine/35 bg-pine/[0.06] text-pine' },
+  partial: { label: 'Partly right', dot: 'bg-highlighter', badge: 'border-graphite/40 text-ink' },
+  wrong: { label: 'Missed', dot: 'bg-red-pencil', badge: 'border-red-pencil/40 bg-red-pencil/[0.06] text-red-pencil' },
+}
 export const START_TEXT = "Let's begin."
 
 const PHASES: readonly unknown[] = ['diagnostic', 'learning', 'final', 'mastered']
@@ -142,7 +149,31 @@ export async function startLearn(sb: SupabaseClient, sourceId: string, chapter: 
   return must(await tutor(sb).rpc('start_learn_session', { source: sourceId, chapter, goal_level: goal }))
 }
 
-export type LearnChat = { id: string; title: string; view: LearnView | null }
+/** Every graded answer, oldest first: from its round's review, else from the conversation. Turn n is the n-th message
+ * the learner sent; its question is the last paragraph of the reply before it, past any hint and worked example
+ * (learn_review.py `asked`). */
+export function answerHistory(learn: unknown, rows: Message[]): Answer[] {
+  if (!isObject(learn) || !Array.isArray(learn.checks)) return []
+  const reviewed = new Map(reviews(learn.reviews).map((r) => [r.round, r.items]))
+  const sent = rows.flatMap((r, i) => (r.role === 'user' ? [i] : []))
+  const checks = learn.checks.filter(isObject)
+  return checks.map((c, i) => {
+    const item = reviewed.get(Math.floor(i / ROUND) + 1)?.[i % ROUND]
+    if (item) return item
+    const turn = Number(c.turn) - 1
+    let from = turn
+    while (from > 1 && rows[sent[from - 1]]?.text === HINT_TEXT) from--
+    const before = rows[(sent[from] ?? 0) - 1]?.text.replace(/```[\s\S]*?```/g, '\n\n').trim()
+    const opening = c.kind === 'diagnostic' && i >= roundCount(checks.map(() => '')) * ROUND
+    return {
+      question: before?.split('\n\n').at(-1)?.trim() || 'Question not saved', reply: rows[sent[turn]]?.text ?? '',
+      result: opening ? null : c.result === 'correct' || c.result === 'partial' ? c.result : 'wrong',
+      answer: '', missing: '', raised: false,
+    }
+  })
+}
+
+export type LearnChat = { id: string; title: string; view: LearnView | null; answers: Answer[] }
 
 /** A Learn chat as opened or reloaded: its row and whether it has messages yet. */
 export async function getLearnChat(sb: SupabaseClient, chatId: string): Promise<LearnChat> {
@@ -151,5 +182,5 @@ export async function getLearnChat(sb: SupabaseClient, chatId: string): Promise<
       .then((r) => must(r as Result<{ id: string; title: string; learn: unknown }>)),
     listMessages(sb, chatId),
   ])
-  return { id: row.id, title: row.title, view: viewFromChat(row.learn, rows.length > 0) }
+  return { id: row.id, title: row.title, view: viewFromChat(row.learn, rows.length > 0), answers: answerHistory(row.learn, rows) }
 }

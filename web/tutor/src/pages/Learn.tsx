@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { Check, ChevronLeft, GraduationCap } from 'lucide-react'
+import { Check, ChevronLeft, GraduationCap, History } from 'lucide-react'
+import { AnswerHistory } from '@/components/AnswerHistory'
 import { ChatPane } from '@/components/ChatPane'
 import { LearnActions, Mastered } from '@/components/LearnActions'
 import { RoundBar } from '@/components/RoundBar'
@@ -37,6 +38,7 @@ export function Learn({ sb, project, userId, email, usage, chatId, onTurnDone }:
   const [starting, setStarting] = useState(false)
   const [startError, setStartError] = useState('')
   const [opened, setOpened] = useState<{ chat: string; round: number } | null>(null)  // a review picked by hand
+  const [historyOf, setHistoryOf] = useState<string | null>(null)  // the session whose answers are shown
   const [closed, setClosed] = useState('')  // the just-finished round whose review was closed, as `${chat}:${round}`
   const [reviewError, setReviewError] = useState('')
   const writing = useRef('')  // the review asked for, so it is asked for once
@@ -85,7 +87,7 @@ export function Learn({ sb, project, userId, email, usage, chatId, onTurnDone }:
         id = await startLearn(sb, current.source_id, current.chapter, goal)
       }
       const out = await sendMessage({ chatId: id, projectId: project.id, userId, text: START_TEXT, via: 'starter' }, { sb })
-      if (out.learn) setChat({ id, title: chat?.title ?? '', view: out.learn })
+      if (out.learn) setChat({ id, title: chat?.title ?? '', view: out.learn, answers: [] })
     } catch (e) {
       setStartError(`The tutor didn't start: ${(e as Error).message}`)
     }
@@ -128,6 +130,7 @@ export function Learn({ sb, project, userId, email, usage, chatId, onTurnDone }:
     setClosed(`${chatId}:${finished}`)
   }
 
+  const history = !!open?.answers.length && historyOf === chatId
   const title = current ? chapterTitle(current) : open?.title ?? ''
   const next = current && chapters ? nextChapter(chapters, current) : null
   let body: React.ReactNode
@@ -140,11 +143,13 @@ export function Learn({ sb, project, userId, email, usage, chatId, onTurnDone }:
     startShown = true
     body = <Start title={title} source={current?.chapter ? current.source : null} goal={view?.goal_level ?? null}
       busy={starting} error={startError} onStart={(g) => void start(g)} />
-  } else if (chatId && showing !== null) {
-    body = <RoundReview view={view} number={showing} error={reviewError} onRetry={() => setReviewError('')}
-      onPick={(n) => setOpened({ chat: chatId, round: n })} onClose={closeReview} />
   } else {
-    body = <>
+    const over = history ? <AnswerHistory answers={open!.answers} onClose={() => setHistoryOf(null)} />
+      : chatId && showing !== null ? <RoundReview view={view} number={showing} error={reviewError}
+        onRetry={() => setReviewError('')} onPick={(n) => setOpened({ chat: chatId, round: n })} onClose={closeReview} />
+        : null
+    // The conversation stays mounted under them: a half-typed answer or a reply on its way isn't lost.
+    body = <>{over}<div className={cn('flex min-h-0 flex-1 flex-col', over && 'hidden')}>
       <RoundBar view={view} onReview={(n) => { if (chatId) setOpened({ chat: chatId, round: n }) }} />
       <SkillMap view={view} className="hidden md:block" />
       <ChatPane key={chatId} sb={sb} projectId={project.id} userId={userId} chatId={chatId} email={email}
@@ -154,7 +159,7 @@ export function Learn({ sb, project, userId, email, usage, chatId, onTurnDone }:
         instead={(send) => view.next_action === 'review'
           ? <Mastered onSend={send} next={next ? () => openChapter(next) : null} /> : null}
         aboveInput={<SkillMap view={view} open={false} className="border-t md:hidden" />} />
-    </>
+    </div></>
   }
 
   return (
@@ -169,6 +174,11 @@ export function Learn({ sb, project, userId, email, usage, chatId, onTurnDone }:
               className={cn('grid size-9 shrink-0 place-items-center rounded-lg text-graphite hover:bg-ink/[0.05] hover:text-ink lg:hidden', FOCUS)}>
               <ChevronLeft className="size-[18px]" /></button>
             <h2 className="min-w-0 flex-1 truncate px-1 font-serif text-[1.15rem] font-medium text-ink">{title}</h2>
+            {!!open?.answers.length && !history && (
+              <button type="button" onClick={() => setHistoryOf(chatId)}
+                className={cn('flex h-9 shrink-0 items-center gap-1.5 rounded-lg px-2 text-sm text-graphite hover:bg-ink/[0.05] hover:text-ink', FOCUS)}>
+                <History aria-hidden="true" className="size-4" />Your answers</button>
+            )}
           </header>
         )}
         {body}

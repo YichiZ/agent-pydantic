@@ -519,7 +519,7 @@ export type LearnPreset = { lesson: string; phase: LearnPhase; levels: number[];
 type LearnState = {
   chapter: string | null; goal_level: 4 | 5; phase: LearnPhase; turn: number
   subskills: { name: string; sections: string[]; level: number; placed: boolean; gaps: string[] }[]
-  checks: { subskills: string[]; result: string; kind: string }[]; events: unknown[]
+  checks: { subskills: string[]; result: string; kind: string; turn: number }[]; events: unknown[]
   question_open: boolean; hint_used: boolean; mastered_at: string | null; review: boolean
   reviews?: { round: number; items: Record<string, unknown>[] }[]
 }
@@ -610,7 +610,7 @@ function learnTurn(s: LearnState, body: { text?: string; button?: string }): str
     if (s.turn === 1) return { reply: LEARN_DIAGNOSTIC[0] }  // "Let's begin."
     const skill = s.subskills[diag]
     Object.assign(skill, { placed: true, level: b === 'idk' ? 0 : DIAGNOSTIC_LEVELS[diag] })
-    s.checks.push({ subskills: [skill.name], result: b === 'idk' ? 'wrong' : 'correct', kind: 'diagnostic' })
+    s.checks.push({ subskills: [skill.name], result: b === 'idk' ? 'wrong' : 'correct', kind: 'diagnostic', turn: s.turn })
     if (diag + 1 < LEARN_DIAGNOSTIC.length) return { reply: LEARN_DIAGNOSTIC[diag + 1] }
     s.phase = 'learning'
     s.subskills.forEach((x) => { x.placed = true })
@@ -620,7 +620,7 @@ function learnTurn(s: LearnState, body: { text?: string; button?: string }): str
   const low = s.subskills.find((x) => x.level < s.goal_level)
   if (low && b !== 'idk') {
     low.level++
-    s.checks.push({ subskills: [low.name], result: 'correct', kind: 'practice' })
+    s.checks.push({ subskills: [low.name], result: 'correct', kind: 'practice', turn: s.turn })
   }
   if (s.subskills.every((x) => x.level >= s.goal_level)) {
     Object.assign(s, { phase: 'mastered', question_open: false, mastered_at: 'now', review: false })
@@ -655,7 +655,7 @@ function fakeLearn({ chats, messages, sources, now, store, presets }: LearnCtx) 
     Object.assign(chat.learn, {
       phase: p.phase, question_open: p.phase !== 'mastered', mastered_at: p.phase === 'mastered' ? now() : null,
       checks: (p.results ?? LEARN_DIAGNOSTIC.map(() => 'correct')).map((result, j) => ({
-        subskills: [LEARN_SUBSKILLS[j % LEARN_SUBSKILLS.length]], result, kind: j < 10 ? 'diagnostic' : 'practice' })),
+        subskills: [LEARN_SUBSKILLS[j % LEARN_SUBSKILLS.length]], result, kind: j < 10 ? 'diagnostic' : 'practice', turn: j + 2 })),
     })
     p.messages?.forEach(([role, text], ord) => messages.push({ chat_id: chat.id, ord, role, text }))
   }

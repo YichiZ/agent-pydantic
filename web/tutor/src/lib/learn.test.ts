@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import {
+import { answerHistory,
   groupChapters, nextChapter, parseLearnView, phaseLabel, progress, round, viewFromChat, type Chapter, type Phase,
 } from './learn'
 
@@ -104,4 +104,24 @@ describe('nextChapter', () => {
     expect(nextChapter(rows, rows[3])?.source).toBe('A')
     expect(nextChapter([rows[1], rows[3]], rows[1])).toBeNull()
   })
+})
+
+describe('answerHistory', () => {
+  const said = (...texts: string[]) => texts.map((text, ord) => ({ ord, role: ord % 2 ? 'assistant' as const : 'user' as const, text }))
+  const rows = said("Let's begin.", 'Ten questions.\n\nWhat is a token?', 'A word.', 'Noted.\n\nWhy sample?',
+    'Give me a hint.', 'Think of dice.', 'For variety.', 'Right.\n\n```example\nCase: C\n\n1. App: a\n```\nWhat happens here?', 'It stops.', 'Yes.')
+  const checks = [{ turn: 2, result: 'partial', kind: 'diagnostic' }, { turn: 4, result: 'correct', kind: 'diagnostic' },
+    { turn: 5, result: 'wrong', kind: 'practice' }]
+
+  it('pairs each graded answer with its question, past hints and worked examples', () => {
+    expect(answerHistory({ checks }, rows).map((a) => [a.question, a.reply, a.result])).toEqual([
+      ['What is a token?', 'A word.', null], ['Why sample?', 'For variety.', null], ['What happens here?', 'It stops.', 'wrong']])
+  })
+  it('takes a reviewed round from its review and shows an unreviewed finished round with its grades', () => {
+    const ten = Array.from({ length: 11 }, () => checks[0])
+    const item = { question: 'Q', reply: 'R', result: 'correct', answer: 'Real', missing: '', raised: true }
+    expect(answerHistory({ checks: ten, reviews: [{ round: 1, items: Array(10).fill(item) }] }, rows)[9]).toEqual(item)
+    expect(answerHistory({ checks: ten }, rows)[9].result).toBe('partial')
+  })
+  it('is empty for a plain chat', () => expect(answerHistory(null, rows)).toEqual([]))
 })
