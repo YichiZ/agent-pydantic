@@ -34,7 +34,13 @@ def trace_to_logfire() -> None:
 
 
 def event_files(paths: list[Path]) -> list[Path]:
-    return [file for path in paths for file in (sorted(path.glob('*.json')) if path.is_dir() else [path])]
+    return [file for path in paths for file in (folder_events(path) if path.is_dir() else [path])]
+
+
+def folder_events(folder: Path) -> list[Path]:
+    """One file per event: its JSON, or its PDF if it has no JSON, which is then reported as an error."""
+    files = [file for suffix in ('.pdf', '.json') for file in folder.iterdir() if file.suffix.lower() == suffix]
+    return sorted({file.with_suffix(''): file for file in files}.values())
 
 
 def one_line(error: Exception) -> str:
@@ -141,7 +147,7 @@ def main(argv: list[str] | None = None, deps: Deps | None = None, model=None,
     """`connect` opens the jobs database. Given `deps` but no `connect` (offline tests), no job is recorded."""
     parser = argparse.ArgumentParser(prog='python -m agents.intake', description='Run the referral intake agent.')
     commands = parser.add_subparsers(dest='command', required=True)
-    run = commands.add_parser('run', help='run each event (its .json or .pdf), or every *.json in a folder')
+    run = commands.add_parser('run', help='run each event (its .json or .pdf), or every event in a folder')
     run.add_argument('paths', nargs='+', type=Path)
     serve = commands.add_parser('serve', help='serve the viewer on this machine')
     serve.add_argument('--port', type=int, default=PORT)
@@ -171,7 +177,7 @@ def main(argv: list[str] | None = None, deps: Deps | None = None, model=None,
     with owned, closing(Recorder(connect)) as recorder:
         results = [run_file(file, deps, model, recorder) for file in files]
     print(totals(results))
-    return 0 if all(results) else 1
+    return 0 if results and all(results) else 1
 
 
 if __name__ == '__main__':

@@ -12,16 +12,29 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e  # v6.8.0
         with:
           python-version: "3.13"
-      - run: uv sync
+      - run: uv sync --locked
       - run: uv run ruff check agents
       - run: uv run playwright install --with-deps chromium
       - run: sudo apt-get install -y tesseract-ocr  # reads the intake agent's PDFs
       # Offline suite: scripted models, no API keys. Tests that need Postgres skip without it.
-      - run: uv run pytest -q
+      # The two slowest files, mostly OCR, run beside the rest. Each `|| failed=1` keeps bash's -e from ending the step
+      # before every result is printed.
+      - name: Offline tests
+        env:
+          OMP_THREAD_LIMIT: 1  # one thread per Tesseract, so the three don't fight over the cores
+        run: |
+          uv run pytest -q agents/intake/tests/test_pdf.py > pdf.log 2>&1 & pdf=$!
+          uv run pytest -q agents/intake/tests/test_criteria.py > criteria.log 2>&1 & criteria=$!
+          failed=0
+          uv run pytest -q --ignore=agents/intake/tests/test_pdf.py --ignore=agents/intake/tests/test_criteria.py || failed=1
+          wait $pdf || failed=1
+          wait $criteria || failed=1
+          cat pdf.log criteria.log
+          exit $failed
 
   intake:
     # The intake tests that skip above: they need Postgres and Temporal's dev server.
@@ -38,11 +51,11 @@ jobs:
       TEMPORAL_VERSION: 1.11.0
       TEMPORAL_SHA256: aa4f18975ef08c367052549568e06f94038a6c3755c4581fa1556f5eb62fa24f
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e  # v6.8.0
         with:
           python-version: "3.13"
-      - run: uv sync --frozen
+      - run: uv sync --locked
       - run: sudo apt-get install -y tesseract-ocr
       - name: Install Temporal's dev server
         run: |
@@ -51,7 +64,12 @@ jobs:
           echo "$TEMPORAL_SHA256  $file" | sha256sum --check
           sudo tar -xzf "$file" -C /usr/local/bin temporal
           temporal --version
-      - run: uv run pytest -q -rs agents/intake
+      # Left out: three files that need neither Postgres nor Temporal, so `test` runs them completely.
+      - run: >-
+          uv run pytest -q -rs agents/intake
+          --ignore=agents/intake/tests/test_pdf.py
+          --ignore=agents/intake/tests/test_criteria.py
+          --ignore=agents/intake/tests/test_run_cost.py
 
   web:
     runs-on: ubuntu-latest
@@ -63,8 +81,8 @@ jobs:
       run:
         working-directory: web/${{ matrix.app }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020  # v4.4.0
         with:
           node-version: 22
           cache: npm

@@ -832,3 +832,67 @@ input[type='date'] {
 .card input {
   min-height: 2.75rem;
 }
+
+/* Windows high contrast drops backgrounds and shadows, so what they mark gets a border. */
+@media (forced-colors: active) {
+  .box {
+    forced-color-adjust: none; /* the page image under it stays white */
+    outline: 1px solid var(--carbon); /* around the words, not over them */
+    outline-offset: 1px;
+    background: none;
+  }
+  .box.active {
+    outline-width: 3px;
+    background: none;
+    box-shadow: none;
+  }
+  .cite {
+    border: 1px solid;
+  }
+  .primary {
+    border: 2px solid;
+  }
+  .menu a[aria-current],
+  .jobs a[aria-current],
+  .tabs [aria-current],
+  [aria-pressed='true']:is(.plain, .cite, .cite.missing) {
+    border: 3px solid Highlight;
+  }
+}
+
+/* On paper nothing scrolls, so everything gets its full height. */
+@media print {
+  :root {
+    color-scheme: light;
+  }
+  .site,
+  .app,
+  .parts,
+  .pane,
+  .list,
+  .referral,
+  .fax,
+  .scroller,
+  .outcome {
+    display: block;
+    position: static;
+    height: auto;
+    min-height: 0;
+    overflow: visible;
+  }
+  .menu,
+  .chat,
+  .chat.open,
+  .opener:not([hidden]) {
+    display: none;
+  }
+  /* Small enough to share the first sheet with the heading. */
+  .paper,
+  .paper.zoomed {
+    width: auto;
+    max-width: 36rem;
+  }
+  .decision {
+    break-inside: avoid;
+  }
+}

@@ -269,11 +269,30 @@ def test_every_referral(client, public_database):
 def test_a_referral_and_its_page(client, root):
     path = f'/api/{root}/{PUBLISHED["id"]}'
     job = client.get(path, headers=signed_in('ana')).json()
-    job.pop('steps', None)  # of a run
+    for name in ('steps', 'queue_state', 'review'):  # of a run; of a referral, below
+        job.pop(name, None)
     assert job == TypeAdapter(dict).dump_python(detailed(PUBLISHED, f'/api/{root}'), mode='json')
     response = client.get(job['pages'][0]['image_url'], headers=signed_in('ana'))
     assert response.content.startswith(b'\x89PNG')
     assert response.headers['cache-control'] == 'private, no-store'
+
+
+def test_a_referral_says_what_people_decided(client, ana, public_database):
+    def shown(job_id=PUBLISHED['id']) -> tuple:
+        job = client.get(f'/api/referrals/{job_id}', headers=signed_in('ben')).json()
+        return job['queue_state'], job['review']
+
+    def queued() -> dict:
+        return client.get('/api/queue', headers=signed_in('ben')).json()['tasks'][0]
+
+    assert shown() == ('todo', None)
+    ana('POST', '/take', RUN)
+    assert shown() == ('taken', queued()['review']) and shown()[1]['by']['name'] == 'Ana'
+    ana('POST', '/decide', RUN | {'decision': 'rejected', 'note': 'Wrong clinic.', 'agent': 'right'})
+    assert shown() == ('done', queued()['review']) and shown()[1]['decision'] == 'rejected'
+    ready = PUBLISHED | {'id': uuid4(), 'event_id': 'fax-ready', 'decision': 'ready'}
+    store.publish(public_database, ready)
+    assert shown(ready['id']) == (None, None)
 
 
 def test_the_list_has_no_limit(client, public_database):

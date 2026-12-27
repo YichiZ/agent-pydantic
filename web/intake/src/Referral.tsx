@@ -14,8 +14,8 @@ const WAITING: Partial<Record<JobDetail['status'], string>> = {
 }
 
 const NO_RESULT: Partial<Record<JobDetail['status'], string>> = {
-  failed: "This run failed, so it has no outcome. The published result hasn't changed.",
-  cancelled: "This run was cancelled, so it has no outcome. The published result hasn't changed.",
+  failed: "This run failed, so it has no outcome. The result in the list hasn't changed.",
+  cancelled: "This run was cancelled, so it has no outcome. The result in the list hasn't changed.",
   completed: 'This run has no summary.',
 }
 

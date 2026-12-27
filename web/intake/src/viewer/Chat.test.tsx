@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import type { Answer } from '../api.ts'
-import { ANA, BEN, fakeFetch, fakeSupabase, job, published, run, session, type Call, type Reply } from '../fixtures.ts'
+import { ANA, BEN, fakeFetch, fakeSupabase, fakeTimeLimits, job, published, run, session, type Call, type Reply } from '../fixtures.ts'
 import { SignedIn } from '../SignedIn.tsx'
 import { Viewer } from './Viewer.tsx'
 
@@ -294,4 +294,27 @@ test('a question refused because the session ended is still there after signing 
   act(() => fake.emit('SIGNED_IN', session()))
   await pass(10)
   expect(box().value).toBe('Which referrals?')
+})
+
+test('an empty question says what is missing, until something is typed', async () => {
+  await show()
+  fireEvent.click(screen.getByRole('button', { name: 'Ask' }))
+  expect(screen.getByRole('alert').textContent).toBe('Write a question first.')
+  expect(box()).toBe(document.activeElement)
+  type('Why')
+  expect(screen.queryByRole('alert')).toBeNull()
+  expect(asked()).toEqual([])
+})
+
+test('an answer gets more time than other requests, but not for ever', async () => {
+  const limits = fakeTimeLimits()
+  await show()
+  chat = new Promise(() => {})
+  await ask('Why?')
+  await pass(170_000)
+  expect(log().textContent).not.toContain('too long')
+  await pass(10_000)
+  expect(log().textContent).toContain('The answer took too long.')
+  expect(box().value).toBe('Why?')
+  limits.mockRestore()
 })

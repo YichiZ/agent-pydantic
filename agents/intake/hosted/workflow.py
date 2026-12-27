@@ -16,9 +16,10 @@ OPTIONS = {
     # The longest fax takes 11 s on a Mac. Cloud Run has one slower CPU, which up to 3 runs share.
     'read': {'start_to_close_timeout': timedelta(minutes=3), 'heartbeat_timeout': HEARTBEAT,
              'retry_policy': RetryPolicy(maximum_attempts=3)},
-    # An overloaded model needs a moment before the second try.
+    # An overloaded model needs a moment: 10 s before the second try, 30 s before the third.
     'agent': {'start_to_close_timeout': timedelta(minutes=4), 'heartbeat_timeout': HEARTBEAT,
-              'retry_policy': RetryPolicy(initial_interval=timedelta(seconds=5), maximum_attempts=2)},
+              'retry_policy': RetryPolicy(initial_interval=timedelta(seconds=10), backoff_coefficient=3,
+                                          maximum_attempts=3)},
     'finish': SAVE,
     'fail': SAVE,
 }

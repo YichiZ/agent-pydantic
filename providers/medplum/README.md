@@ -27,7 +27,7 @@ docker compose -f providers/medplum/docker-compose.yml up -d --wait
 ```
 
 Data lives in the `medplum_medplum-postgres-data` Docker volume, so it survives restarts. `down -v` wipes it,
-including the project: remove the `MEDPLUM_*` lines from `.env` and start again from step 3.
+including the project: remove the `MEDPLUM_*` lines from `.env` and start again from step 1; the download can stay.
 
 ## 2. Download the data
 
@@ -50,6 +50,7 @@ Creates the `EHR Sandbox` project, a dev login and an API client, and adds their
 which holds `.env`; it stops if `.env` already has them):
 
 ```bash
+cp -n .env.example .env      # only if there is no .env yet; -n never replaces one
 uv run python -m providers.medplum.bootstrap
 ```
 
@@ -111,6 +112,6 @@ name, so re-downloading a newer zip means updating those tests.
 
 - Known gaps: the clinical note text (base64 in `DocumentReference`) and the mother's-maiden-name extension still
   carry Synthea's digits (`Aron520`).
-- If `bootstrap` fails partway, its dev user already exists: `down -v` and start again.
+- If `bootstrap` fails partway, its dev user already exists: `down -v` and start again from step 1; the download can stay.
 - `docker-compose.yml` raises the default per-minute FHIR quota, because one patient bundle is thousands of writes.
   Hosted Medplum's free tier can't raise it.

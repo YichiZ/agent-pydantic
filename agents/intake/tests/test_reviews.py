@@ -9,6 +9,7 @@ import psycopg
 import pytest
 
 from agents.intake.hosted import reviews, store
+from agents.intake.hosted.dashboard import dashboard
 from agents.intake.tests.fakes import ANA, BEN, MIA, add_staff
 from agents.intake.tests.test_store import count, in_parallel, new_run, result
 
@@ -95,6 +96,20 @@ def test_maybe_urgent_first_then_oldest(owner, conn):
         published(owner, name, text=text, day=day)
     assert [(t['event_id'], t['maybe_urgent']) for t in reviews.list_tasks(conn)] == [
         ('urgent-old', True), ('urgent-new', True), ('old', False), ('new', False)]
+
+
+def test_the_agents_title_can_be_the_only_urgent_thing(owner, conn):
+    """The fax may say it in words the pattern doesn't know, or badly read."""
+    titles = {'by-title': '# Referral: Urgent clinical escalation, lumbar MRI — NEEDS REVIEW: call the clinic',
+              'by-action': '# Referral: Maria Garcia, lumbar MRI — NEEDS REVIEW: arrange the STAT exam',
+              'in-body': '# Referral: Maria Garcia, lumbar MRI — NEEDS REVIEW: call the clinic\n\nNot urgent.',
+              'no-title': 'No title'}
+    for name, markdown in titles.items():
+        store.publish(owner, result(owner, name, 'NEEDS REVIEW', f'\n{markdown}\n\nbody', day=22))
+    published(owner, 'old', day=21)
+    assert [(t['event_id'], t['maybe_urgent']) for t in reviews.list_tasks(conn)] == [
+        ('by-action', True), ('by-title', True), ('old', False), ('in-body', False), ('no-title', False)]
+    assert dashboard(conn, {'id': ANA, 'role': 'employee'})['now']['urgent'] == 2
 
 
 def test_take_decide_reopen(conn, job):

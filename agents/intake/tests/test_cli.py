@@ -4,7 +4,6 @@ from contextlib import nullcontext
 from pathlib import Path
 
 import psycopg
-import pypdfium2
 import pytest
 import uvicorn
 from opentelemetry.instrumentation.httpx import HTTPXClientInstrumentor
@@ -43,8 +42,8 @@ def quiet_logfire(monkeypatch, tmp_path):
 @pytest.fixture(autouse=True)
 def fake_ocr(monkeypatch):
     """Every PDF reads as one page, without pdfium or Tesseract."""
-    monkeypatch.setattr(pypdfium2, 'PdfDocument', lambda path: nullcontext([path]))
-    monkeypatch.setattr(pdf, 'read_page', lambda _page, n: Page(page=n, text='Patient: Maria Garcia  DOB: 04/07/1961'))
+    monkeypatch.setattr(pdf, 'draw_page', lambda _pdf, n, *_dpis: [n] if n == 1 else None)
+    monkeypatch.setattr(pdf, 'read_page', lambda _drawings, n: Page(page=n, text='Patient: Maria Garcia  DOB: 04/07/1961'))
 
 
 def write_event(folder, name: str, event_id: str) -> None:
@@ -153,6 +152,25 @@ def test_missing_partner_file(tmp_path, capsys, given, missing):
 
     [error] = [line for line in capsys.readouterr().out.splitlines() if '  ERROR  ' in line]
     assert missing in error
+
+
+@pytest.mark.parametrize('name', ['b.pdf', 'b.PDF'])
+def test_a_folder_reports_a_pdf_without_its_json(tmp_path, capsys, name):
+    write_event(tmp_path, 'a', 'fax-1')
+    (tmp_path / name).touch()
+
+    assert main(['run', str(tmp_path)], deps=deps(), model=scripted_model([], REVIEW)) == 1
+
+    lines = capsys.readouterr().out.splitlines()
+    [error] = [line for line in lines if '  ERROR  ' in line]
+    assert error.startswith(str(tmp_path / name)) and 'b.json' in error
+    assert lines[-1].startswith('2 events  NEEDS REVIEW 1  ERROR 1')  # a.json and a.pdf are one
+
+
+def test_a_folder_without_events_is_not_a_success(tmp_path, capsys):
+    assert main(['run', str(tmp_path)], deps=deps(), model=scripted_model([], REVIEW)) == 1
+
+    assert capsys.readouterr().out.startswith('0 events')
 
 
 def test_run_skips_invalid_event(tmp_path, capsys):

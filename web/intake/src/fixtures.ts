@@ -83,6 +83,18 @@ export const newRun = (over: Partial<Run> = {}): Run =>
 export type Reply = { status?: number; body: unknown }
 export type Call = { method: string; url: string; body: unknown; token: string | null }
 
+/** For a fake `fetch` to race against. */
+export const untilAborted = (signal?: AbortSignal | null) =>
+  new Promise<never>((_, reject) => signal?.addEventListener('abort', () => reject(signal.reason as Error)))
+
+/** Lets the fake timers run the time limit of a request too. */
+export const fakeTimeLimits = () =>
+  vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => {
+    const controller = new AbortController()
+    setTimeout(() => controller.abort(new DOMException('Too late', 'TimeoutError')), ms)
+    return controller.signal
+  })
+
 /** Stands in for `fetch`. `answer` gets each call; undefined means the network failed. */
 export function fakeFetch(answer: (call: Call) => Reply | Promise<Reply> | undefined) {
   const calls: Call[] = []
@@ -92,7 +104,7 @@ export function fakeFetch(answer: (call: Call) => Reply | Promise<Reply> | undef
     calls.push(call)
     const reply = answer(call)
     if (!reply) throw new TypeError('Failed to fetch')
-    const { status = 200, body } = await reply
+    const { status = 200, body } = await Promise.race([reply, untilAborted(init.signal)])
     return new Response(JSON.stringify(body), { status })
   }
   return { fetch, calls }

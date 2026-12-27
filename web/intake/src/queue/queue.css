@@ -170,17 +170,17 @@
 /* On a phone the pages stay in view, so what gets the focus must not end up under them. */
 @media (width < 45em) {
   .review,
-  .review textarea,
+  .review .alert,
   .review button {
-    scroll-margin-top: calc(50dvh + 2.5rem); /* the note's label stays visible too */
+    scroll-margin-top: calc(50dvh + 2.5rem); /* some of what is above it stays visible too */
   }
-  .review input {
-    scroll-margin-top: calc(50dvh + 8rem); /* and so do the question and the error above an answer */
+  .review :is(textarea, input) {
+    scroll-margin-top: calc(50dvh + 8rem); /* and so do the question and the error above it */
   }
 }
 @media (width < 45em) and (height < 32em) {
   .review,
-  .review :is(textarea, button, input) {
+  .review :is(textarea, button, input, .alert) {
     scroll-margin-top: 0.5rem;
   }
 }

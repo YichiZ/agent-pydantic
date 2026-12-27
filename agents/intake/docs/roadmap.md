@@ -45,7 +45,14 @@ ordering doctor's office, which normally requests it. No sample has a number yet
 ### Work queue (first, user, 2026-12-25)
 Design: [review-queue-design.md](review-queue-design.md).
 
-Code sends each held referral to a queue by its reason:
+**Built:** one shared queue of the NEEDS REVIEW referrals in the [staff app](staff-app-design.md), possibly urgent ones first. Staff
+sign in, take a referral, decide with a note, and say whether the agent was right. A question to the doctor's office comes back on
+its follow-up date. Every decision is kept.
+
+**Still to do:** the rest of this section. Sort referrals by reason, alert someone about urgent ones, add deadlines with a backup
+person, review READY referrals too, and turn corrections into eval cases.
+
+Code will send each held referral to a queue by its reason:
 
 | Reason | Goes to |
 |---|---|
@@ -54,15 +61,14 @@ Code sends each held referral to a queue by its reason:
 | STAT, red-flag symptoms, implants, wrong exam | Nurse or radiologist, alerted at once |
 | Missing documents | The chaser above |
 
-A reviewer claims a referral, then approves, corrects or rejects it with a reason. Corrections become candidate eval cases.
+Corrections become candidate eval cases.
 
 - **Wrong READYs never reach a queue of held referrals.** Review every READY at first, then a sample.
 - **Rubber-stamping.** Ask reviewers to confirm the fact in doubt, and mix in known-wrong cases.
 - **Nobody answers.** Every queue has a deadline and a backup person.
 - **Reviewers disagree.** Give some cases to two people and measure it.
 
-*Start with:* one shared queue with a reason label, claim, approve or correct, and a deadline. Add routing once there are several
-reviewers. *Needs:* logins, a record of who decided what, and one or two people who do this job.
+*Next:* a reason label and a deadline. Add routing once there are several reviewers. *Needs:* one or two people who do this job.
 
 ## 2. Handle real faxes
 

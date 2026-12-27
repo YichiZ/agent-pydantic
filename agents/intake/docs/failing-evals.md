@@ -245,8 +245,12 @@ the therapy was done and failed.
 
 ## What is still uncertain
 
-- **Who decides for Aetna.** eviCore reviews these requests and has its own guidelines, which were not found. The 3, 4
-  and 6 weeks come from Aetna's published policies, so meeting them does not promise approval.
+- **Who decides for Aetna.** eviCore reviews these requests and publishes its own guidelines, for the
+  [spine](https://www.evicore.com/sites/default/files/clinical-guidelines/2026-04/EviCore_Spine%20Imaging_V2.0.2026_Eff09.01.2026_Pub04.14.2026.pdf)
+  and for [joints and muscles](https://www.evicore.com/sites/default/files/clinical-guidelines/2026-04/EviCore_MSK%20Imaging_V2.0.2026_Eff09.01.2026_pub04.17.2026.pdf).
+  They usually ask for 6 weeks of treatment that failed, then a new contact with the doctor's office, and for the knee also
+  X-rays. That is stricter than our check: the 3, 4 and 6 weeks come from Aetna's published policies. We found no source that
+  says which text wins for an Aetna member, so meeting Aetna's does not promise approval.
 - **The sample rules are wrong about CT.** `rules.py` says Aetna and UnitedHealthcare need no approval for 71250 and 74176.
   Both insurers' lists say they do. The seven cases above are the ones it makes fail. Two
   passing cases repeat it as well: [1502](../events/email-2026-12-21-1502.pdf), not scored on approval because the patient

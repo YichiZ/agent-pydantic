@@ -5,14 +5,23 @@ import asyncio
 import json
 import threading
 from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from uuid import UUID, uuid4
 
+import httpx
+import psycopg
 import pytest
+from fastapi.testclient import TestClient
+from pydantic_ai.exceptions import ModelHTTPError, ModelRequestTimeout
 from pydantic_ai.models.function import FunctionModel
 
+from agents.intake.hosted import app as api
 from agents.intake.hosted import store
-from agents.intake.tests.fakes import ANA, scripted_model, signed_in
-from agents.intake.tests.test_app import GET, PUBLISHED, QUOTED, client, hosted, said  # noqa: F401 (fixtures)
+from agents.intake.hosted.settings import load
+from agents.intake.tests.fakes import ANA, FakeEhr, FakeSupabase, price_of_one, priced_model, scripted_model, signed_in
+from agents.intake.tests.test_agent import PATIENT
+from agents.intake.tests.test_app import ENV, GET, PUBLISHED, QUOTED, client, hosted, said  # noqa: F401 (fixtures)
 from agents.intake.tests.test_budget import spend
 
 BY_PATIENT = ('find_patient', {'name': 'Maria Garcia', 'birthdate': '1961-04-07'})
@@ -114,6 +123,13 @@ def test_a_question_waits_until_the_open_fax_is_read(hosted, client, public_data
     assert public_database.execute('SELECT count(*) FROM intake_public.usage').fetchone()[0] == 0
 
 
+def test_a_lost_run_is_not_still_being_read(hosted, client):
+    run = hosted.run(created_at=datetime.now(UTC) - timedelta(minutes=6))
+    assert client.get(f'/api/runs/{run}').json()['status'] == 'failed'
+    assert ask(client, run_id=str(run)).status_code == 200
+    assert store.get_run(hosted.conn, run)['status'] == 'failed'  # so the chat's tools say the same
+
+
 def test_the_31st_question_and_the_days_budget(hosted, client):
     hosted.conn.execute("""INSERT INTO intake_public.usage (day, visitor, kind, reserved_usd)
         SELECT (now() AT TIME ZONE 'utc')::date, %s, 'chat', 0 FROM generate_series(1, 30)""",
@@ -153,6 +169,82 @@ def test_a_failed_question_keeps_its_reservation(hosted, caplog):
     assert 'secret' not in response.text + caplog.text
     assert hosted.rows('SELECT reserved_usd > 0, actual_usd FROM intake_public.usage') == [(True, None)]
     assert hosted.rows('SELECT * FROM intake_public.chats') == []
+
+
+def test_a_failed_question_is_charged_what_it_used_when_that_is_known(hosted):
+    def spent(*answers, calls=(GET,), **body) -> list:
+        hosted.conn.execute('DELETE FROM intake_public.usage')
+        with hosted.client(priced_model(list(calls), *answers)) as client:
+            assert ask(client, **body).status_code == 503
+        return [actual for actual, in hosted.rows('SELECT actual_usd FROM intake_public.usage')]
+
+    one = [pytest.approx(Decimal(str(price_of_one())))]
+    assert spent(ModelHTTPError(503, 'm')) == one
+    with hosted.client(priced_model([GET], said(QUOTED))) as client:
+        chat_id = ask(client).json()['chat_id']
+    # The model counts the earlier answer as a turn. Its cost isn't charged again.
+    assert spent(ModelHTTPError(503, 'm'), calls=[GET, GET], chat_id=chat_id) == one
+    assert spent(ModelRequestTimeout('m', 90)) == [None]
+
+
+@pytest.fixture
+def quick_saves(monkeypatch):
+    monkeypatch.setattr(api, 'SAVE_PAUSES_S', (0, 0, 0))
+
+
+def away(hosted, monkeypatch, times: int) -> None:
+    """The database is away for the first tries to save an answer."""
+    real, calls = store.settle, []
+
+    def settle(*args):
+        calls.append(1)
+        if len(calls) <= times:
+            raise psycopg.OperationalError('gone')
+        return real(*args)
+
+    monkeypatch.setattr(store, 'settle', settle)
+
+
+def test_an_answer_is_saved_when_the_database_is_back(hosted, client, monkeypatch, quick_saves):
+    away(hosted, monkeypatch, 3)
+    response = ask(client)
+    assert response.status_code == 200
+    assert store.count_turns(hosted.conn, UUID(response.json()['chat_id'])) == 1
+
+
+def test_an_answer_that_cannot_be_saved_is_still_shown(hosted, client, monkeypatch, quick_saves, caplog):
+    chat_id = ask(client).json()['chat_id']
+    away(hosted, monkeypatch, 99)
+    for asked_in in (chat_id, None):
+        response = ask(client, chat_id=asked_in)
+        assert (response.status_code, response.json()['chat_id']) == (200, asked_in)
+        assert response.json()['answer']['paragraphs']
+    assert 'An answer was not saved: Unavailable' in caplog.text
+
+
+def test_slow_lookups_hold_up_nobody_else(hosted):
+    looking, release = threading.Semaphore(0), threading.Event()
+
+    class Slow(FakeEhr):
+        def search_patients(self, *args):
+            looking.release()
+            release.wait(20)
+            return super().search_patients(*args)
+
+    model = scripted_model([[BY_PATIENT] * 10, GET], said(QUOTED))
+    app = api.create_app(load(ENV), Slow([PATIENT], {}), model, httpx.MockTransport(FakeSupabase()))
+    with (TestClient(app, headers=signed_in('ana')) as client, ThreadPoolExecutor() as pool):
+        try:
+            answer = pool.submit(ask, client)
+            assert all(looking.acquire(timeout=10) for _ in range(api.LOOKUPS))
+            other = pool.submit(client.get, '/api/dashboard', headers=signed_in('ben'))
+            assert other.result(5).status_code == 200
+            assert not looking.acquire(blocking=False)  # no more than that at once
+        finally:
+            release.set()
+        assert answer.result(10).status_code == 200
+    with pytest.raises(RuntimeError, match='after shutdown'):
+        app.state.service.lookups.submit(print)
 
 
 def test_a_second_question_is_refused_until_the_first_is_answered(hosted):

@@ -10,6 +10,7 @@ type Reply = { status?: number; body: unknown }
 let replies: Record<string, Reply | Promise<Reply>>
 
 beforeEach(() => {
+  vi.useFakeTimers({ now: Date.UTC(2026, 11, 23), toFake: ['Date'] })
   history.replaceState(null, '', '/viewer/')
   Element.prototype.scrollTo = vi.fn() as never
   replies = {}
@@ -22,6 +23,7 @@ beforeEach(() => {
 })
 afterEach(() => {
   cleanup()
+  vi.useRealTimers()
   vi.unstubAllGlobals()
 })
 
@@ -54,6 +56,12 @@ test('lists referrals with their outcome or status, and counts them', async () =
     '0 Missing documents',
     '1 Failed',
   ])
+})
+
+test('a date in another year says which', async () => {
+  replies['/api/jobs'] = { body: [job({ received_at: '2025-12-31T23:30:00-05:00' })] }
+  render(<Viewer />)
+  expect((await screen.findByRole('link', { name: /Ann Able/ })).textContent).toContain('Dec 31, 2025, 11:30')
 })
 
 test('opens the referral in the URL and shows its outcome, action and first page', async () => {

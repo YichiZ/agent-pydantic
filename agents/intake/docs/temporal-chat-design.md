@@ -87,7 +87,7 @@ ReferralWorkflow(job_id)
 | Step | Time limit | Attempts | If it runs twice |
 |---|---|---|---|
 | read | 3 min, with the same heartbeat as below | 3 | Overwrites the same event |
-| agent | 4 min; 2 min for each model request, not repeated by the OpenAI library; heartbeat every 10 s, lost after 30 s | 2 | If its result is saved, returns it without calling the model |
+| agent | 4 min; 2 min for each model request, not repeated by the OpenAI library; 150 s for all of them; heartbeat every 10 s, lost after 30 s | 3 (first 2, raised 2026-12-27) | If its result is saved, returns it without calling the model |
 | finish | 15 s | 5 | Same update; only a job that isn't finished can change |
 
 - **Temporal only sees job ids, step names and error types.** Activities take a job id and return nothing else. Errors
@@ -96,7 +96,7 @@ ReferralWorkflow(job_id)
   that Cloud Run has paused.
 - **If the server dies,** the open request fails, Cloud Tasks calls again, and the new worker continues after the last
   saved step. The whole workflow has 12 minutes and each call 15, so a call never ends before its workflow.
-- **The agent can be paid for twice, never more.** That happens if the process dies after the model answers and before
+- **The agent can be paid for three times, never more.** That happens if the process dies after the model answers and before
   the result is saved, or if it loses contact with Temporal but keeps running. Each attempt makes its own reservation,
   so the daily cap still holds.
 - **Starting twice is safe.** The workflow id comes from the job id, and Temporal is told to refuse an id it has seen,
@@ -171,9 +171,10 @@ Limits: 500 characters a question, 20 questions a chat.
 
 - **$5 a day for OpenAI, for everyone together** (user). Before each model run, the server reserves its worst likely
   cost in one transaction, and refuses when the day's total would pass $5. Afterwards the real cost replaces it. If a
-  request failed, timed out or has no known cost, the reservation stands, because OpenAI may still have billed it.
+  request timed out or has no known cost, the reservation stands, because OpenAI may still have billed it. A request that
+  OpenAI refused is not charged (since 2026-12-27).
 - **Per visitor, a day:** 100 runs (first 5, raised 2026-12-23), 30 questions and $1.50 of those $5, reserved or spent
-  (*my call*). A failed request keeps its reservation, so without this one visitor could close the page for the day with
+  (*my call*). A request that times out keeps its reservation, so without this one visitor could close the page for the day with
   15 failing questions. At about $0.01 a run, $1.50 covers the 100 runs, but not with all 30 questions as well.
 - **Busy is not used up.** A reservation under 5 minutes old that has no cost yet is probably still in progress. If the
   money would fit without those, the message says to try again in a minute. The agent step first waits up to a minute

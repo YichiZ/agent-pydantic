@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { App } from './App.tsx'
 import type { Review, Task } from './api.ts'
 import type { Me } from '../api.ts'
-import { ANA, BEN, fakeSupabase, session } from '../fixtures.ts'
+import { ANA, BEN, fakeSupabase, fakeTimeLimits, session, untilAborted } from '../fixtures.ts'
 import { SITE_NAME } from '../name.ts'
 import { review, RUN, task, taskDetail } from './fixtures.ts'
 
@@ -35,7 +35,7 @@ beforeEach(() => {
     calls.push({ method, path, body, token: new Headers(init.headers).get('Authorization'), signal: init.signal })
     const reply = path.endsWith('.png') && !(path in replies) ? { body: 'image' } : replies[method === 'GET' ? path : `${method} ${path}`]
     if (!reply) throw new TypeError('Failed to fetch')
-    const { status = 200, body: answer } = await reply
+    const { status = 200, body: answer } = await Promise.race([reply, untilAborted(init.signal)])
     if (init.signal?.aborted) throw new DOMException('aborted', 'AbortError')
     return new Response(JSON.stringify(answer), { status })
   })
@@ -159,7 +159,7 @@ test('a decision needs a note, says what it means, and is recorded once', async 
   serve(mine())
   await show('job-a')
   expect(panel().textContent).toMatch(/only recorded here/)
-  expect(document.getElementById(button('Approve').getAttribute('aria-describedby')!)?.textContent).toMatch(/can go ahead/)
+  expect(document.getElementById(button('Approve').getAttribute('aria-describedby')!)?.textContent).toMatch(/isn't the insurer's approval/)
   expect(button("Ask the doctor's office")).toBeTruthy()
   write('  ')
   await click('Approve')
@@ -473,8 +473,8 @@ test('Waiting lists the soonest follow-up first, with its date and who asked, an
   )
   expect(screen.getByText(/Nothing to do/).textContent).toMatch(/waiting/)
   await click('Waiting 2')
-  expect(rows()[0]).toMatch(/Knee MRI.*Mon, Dec 28.*asked by Ben/)
-  expect(rows()[1]).toMatch(/Hip MRI.*Mon, Jan 4.*asked by you/)
+  expect(rows()[0]).toMatch(/Knee MRI.*Mon, Dec 28.*marked by Ben/)
+  expect(rows()[1]).toMatch(/Hip MRI.*Mon, Jan 4, 2027.*marked by you/)
   expect(screen.queryByRole('button', { name: /^Take/ })).toBeNull()
 })
 
@@ -1012,4 +1012,94 @@ test('a note on a referral that has left the queue can still be found, read and 
   expect(leaving()).toBe(false)
   await go('')
   expect(screen.queryByRole('region', { name: 'Notes not saved' })).toBeNull()
+})
+
+test('going back moves the focus to the row that was open, or to the heading if it has left this list', async () => {
+  serve(task(), task({ id: 'b', title: 'Knee MRI' }))
+  await show()
+  await go('b')
+  expect(screen.getByRole('region', { name: 'Referral' })).toBe(document.activeElement)
+  await go('')
+  expect(screen.getByRole('link', { name: /Knee MRI/ })).toBe(document.activeElement)
+  await go('b')
+  serve(task())
+  await pass(30_000)
+  await go('')
+  expect(screen.getByRole('heading', { name: 'Work queue' })).toBe(document.activeElement)
+})
+
+test('an action without an answer ends, says that it may have been saved, and holds up no other referral', async () => {
+  fakeTimeLimits()
+  serve(mine(), mine({ id: 'b', title: 'Knee MRI' }))
+  await show('job-a')
+  replies['POST /api/queue/job-a/release'] = new Promise(() => {})
+  await click('Release')
+  const status = () => within(panel()).getByRole('status').textContent
+  expect(status()).toBe('Saving')
+  await go('b')
+  expect(status()).toBe('')
+  replies['POST /api/queue/b/release'] = { body: { task: task({ id: 'b', title: 'Knee MRI' }) } }
+  await click('Release')
+  expect(posts()).toHaveLength(2)
+  await go('job-a')
+  expect(status()).toBe('Saving')
+  await pass(30_000)
+  expect(status()).toBe('')
+  expect(screen.getByRole('alert').textContent).toMatch(/Chest CT: .*may have been saved.*refresh before you try again/)
+  expect(button('Release').getAttribute('aria-disabled')).toBe('false')
+})
+
+test('a list or a referral that never loads says so', async () => {
+  fakeTimeLimits()
+  replies['/api/queue'] = new Promise(() => {})
+  await show()
+  await pass(30_000)
+  expect(screen.getByRole('alert').textContent).toMatch(/took too long.*Try again/)
+})
+
+test("after asking the doctor's office the page says that the call is still to be made", async () => {
+  serve(mine())
+  await show('job-a')
+  fill()
+  const waiting = task({ state: 'waiting', review: asked({ by: ANA, taken_at: review().taken_at }) })
+  serve(waiting)
+  replies['POST /api/queue/job-a/decide'] = { body: { task: waiting } }
+  await click(ASK)
+  expect(within(panel()).getByRole('status').textContent).toBe('Recorded. Now call or fax the office yourself.')
+})
+
+test('what was said about an action goes when somebody else changes the referral', async () => {
+  serve(mine())
+  await show('job-a')
+  replies['POST /api/queue/job-a/release'] = { body: { task: task() } }
+  serve(task())
+  await click('Release')
+  const status = () => within(panel()).getByRole('status').textContent
+  await pass(30_000)
+  expect(status()).toMatch(/Anyone can take it/)
+  serve(task({ state: 'taken', review: review({ by: BEN }) }))
+  await pass(30_000)
+  await pass()
+  expect(panel().textContent).toMatch(/Ben has held this/)
+  expect(status()).toBe('')
+})
+
+test('an error beside the buttons, and a field with one, are scrolled into view', async () => {
+  const scrolled: Element[] = []
+  Element.prototype.scrollIntoView = function (this: Element) {
+    scrolled.push(this)
+  }
+  serve(mine())
+  await show('job-a')
+  replies['POST /api/queue/job-a/release'] = { status: 503, body: { error: 'Try again soon.' } }
+  await click('Release')
+  expect(scrolled).toEqual([screen.getByRole('alert')])
+  await click('Approve')
+  expect(scrolled[1]).toBe(note())
+  await go('')
+  await click('Mine 1')
+  await go('job-a')
+  await go('')
+  expect(scrolled.at(-1)).toBe(screen.getByRole('link', { name: /Chest CT/ }))
+  Reflect.deleteProperty(Element.prototype, 'scrollIntoView')
 })

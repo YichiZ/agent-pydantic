@@ -36,7 +36,7 @@ services:
       retries: 10
 
   medplum-server:
-    image: medplum/medplum-server:latest
+    image: medplum/medplum-server@sha256:90aec6ebe8199689dfd79889ede3b2b8a62488230a949e9d14801739d77cf3b4  # 5.3.1
     restart: unless-stopped
     depends_on:
       postgres: { condition: service_healthy }
@@ -75,7 +75,7 @@ services:
       retries: 30
 
   medplum-app:
-    image: medplum/medplum-app:latest
+    image: medplum/medplum-app@sha256:458257bd0d6b99cbf64cfc0dece47cef33c23cff451062c3ea710d9002fac3af  # 5.3.1
     restart: unless-stopped
     depends_on:
       medplum-server: { condition: service_healthy }

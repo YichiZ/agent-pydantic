@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import type { Review, Task } from './queue/api.ts'
 import { apiUrl } from './site.ts'
 import type { StaffApi } from './staffApi.ts'
 
@@ -32,6 +33,9 @@ export type JobDetail = Job & {
   markdown: string | null
   citations: Citation[]
   pages: Page[]
+  /** Who holds or decided it, and where it is in the work queue. Missing for a run and in the local viewer. */
+  review?: Review | null
+  queue_state?: Task['state'] | null
 }
 
 export type Step = {
@@ -78,14 +82,50 @@ export class RequestError extends Error {
 const NO_FILES = "Can't reach the referral server. Check that it is running, then refresh."
 export const NO_API = "Can't reach the server. Check your connection, then try again."
 
-export async function getJson<T>(url: string, init: RequestInit, unreachable = NO_FILES): Promise<T> {
-  let response: Response
-  try {
-    response = await fetch(url, init)
-  } catch {
-    throw new RequestError(unreachable)
+/** How long a request may take, and what to say when it takes longer. A server that is starting needs about 20 s. */
+type Limit = { ms: number; late: string }
+const TO_LOAD: Limit = { ms: 30_000, late: 'The server took too long to answer. Try again in a minute.' }
+const TO_ACT: Limit = {
+  ms: 30_000,
+  late: 'The server took too long to answer. This may have been saved all the same, so refresh before you try again.',
+}
+/** The server itself gives up on an answer after 150 s, and may have to start first. */
+export const TO_ANSWER: Limit = { ms: 180_000, late: 'The answer took too long. Ask again, or ask something simpler.' }
+
+/** `AbortSignal.any`, which Safari has only since 17.4. */
+function either(...signals: AbortSignal[]): AbortSignal {
+  if (AbortSignal.any) return AbortSignal.any(signals)
+  const both = new AbortController()
+  for (const signal of signals) {
+    if (signal.aborted) both.abort(signal.reason)
+    signal.addEventListener('abort', () => both.abort(signal.reason), { once: true })
   }
-  const body = await response.json().catch(() => null)
+  return both.signal
+}
+
+/** Without an answer, also a half one, it throws an error that has no status. */
+export async function fetchInTime<T>(
+  url: string,
+  init: RequestInit,
+  read: (response: Response) => Promise<T>,
+  unreachable = NO_API,
+  { ms, late } = TO_LOAD,
+): Promise<T> {
+  const clock = AbortSignal.timeout(ms)
+  const signal = init.signal ? either(init.signal, clock) : clock
+  try {
+    return await read(await fetch(url, { ...init, signal }))
+  } catch (error) {
+    if (error instanceof RequestError) throw error
+    throw new RequestError(clock.aborted ? late : unreachable)
+  }
+}
+
+async function readJson<T>(response: Response): Promise<T> {
+  const body = await response.json().catch((error: Error) => {
+    if (error.name === 'SyntaxError') return null
+    throw error
+  })
   if (response.ok && body !== null) return body as T
   throw new RequestError(
     typeof body?.error === 'string' ? body.error : `The referral server didn't answer properly (${response.status}). Try again in a minute.`,
@@ -93,12 +133,14 @@ export async function getJson<T>(url: string, init: RequestInit, unreachable = N
   )
 }
 
+export const getJson = <T>(url: string, init: RequestInit): Promise<T> => fetchInTime<T>(url, init, readJson, NO_FILES)
+
 const STAYS_AWAKE_MS = 5 * 60_000 // Cloud Run may stop an idle server some minutes after its last request
 let lastAnswer = -Infinity
 
-export async function callApi<T>(path: string, init: RequestInit): Promise<T> {
+export async function callApi<T>(path: string, init: RequestInit, limit = init.method === 'POST' ? TO_ACT : TO_LOAD): Promise<T> {
   try {
-    const body = await getJson<T>(`${apiUrl()}${path}`, init, NO_API)
+    const body = await fetchInTime<T>(`${apiUrl()}${path}`, init, readJson, NO_API, limit)
     lastAnswer = Date.now()
     return body
   } catch (error) {

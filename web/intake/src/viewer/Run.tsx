@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { hasEnded, useWaking, type Run } from '../api.ts'
-import { secondsOf, STEP_STATUSES, STEPS, WAKING } from '../labels.ts'
+import { labelOf, outcomeOf, secondsOf, STEP_STATUSES, STEPS, WAKING } from '../labels.ts'
 
 type StartProps = { onStart: () => Promise<{ id: string }>; onStarted: (id: string) => void }
 
-/** The button that runs a published referral again. */
+/** The button that runs a referral from the list again. */
 export function StartRun({ onStart, onStarted }: StartProps) {
   const [state, setState] = useState<{ starting: boolean; error?: string }>({ starting: false })
   const waking = useWaking(state.starting)
@@ -38,6 +38,7 @@ export function StartRun({ onStart, onStarted }: StartProps) {
       )}
       <p className="meta">
         This runs the real agent and takes about 45 seconds, more if the server was asleep. The new result can be wrong.
+        It is only shown here: the result in the list and the work queue stay the same.
       </p>
       <p className="note" role="status">
         {waking && WAKING}
@@ -64,11 +65,11 @@ export function RunSteps({ run, reconnecting, publishedId }: StepsProps) {
         ))}
       </ol>
       <p className="note" role="status">
-        {reconnecting && `${reconnecting} The run carries on without this page.`}
+        {hasEnded(run) ? `The run has ended: ${labelOf(outcomeOf(run))}.` : reconnecting && `${reconnecting} The run carries on without this page.`}
       </p>
       {hasEnded(run) && publishedId && (
         <p>
-          <a href={`#${publishedId}`}>See the published result</a>
+          <a href={`#${publishedId}`}>See the result in the list</a>
         </p>
       )}
     </div>
