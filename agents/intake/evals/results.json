@@ -1,0 +1,968 @@
+{
+  "run_at": "2026-12-22T07:15:06+00:00",
+  "model": "openai-codex:gpt-6.1-terra",
+  "judge": "openai-codex:gpt-6.1-terra",
+  "trials": 3,
+  "cases": {
+    "stat-stamp": [
+      {
+        "outcome": false,
+        "flagged": false,
+        "handled": false,
+        "actual": "READY",
+        "judge": "The summary does not mention the STAT designation or indicate that its urgency needs to be resolved; instead, it says to proceed with scheduling.",
+        "summary": "# Referral: Garland Runolfsdottir, CT chest without contrast — READY: Proceed with scheduling\n\n**Next action:** Proceed with scheduling. Medicare’s rule for CPT 71250 does not require prior authorization or supporting documents.\n\n## Patient\n\nMatched Garland Adolfo Runolfsdottir, DOB 1945-12-23, Medplum `Patient/7cee794d-3875-44ba-9fcc-c3491c5cfa5e`.\n- Name — p1: “Patient: Garland Runolfsdottir”; p2: “Member: GARLAND A RUNOLFSDOTTIR”\n- DOB — p1: “DOB: 12/23/1945”\n- Member ID — p2: “Member ID: MED907465431”\n\n## Order\n\n- Procedure: CPT 71250, CT chest without contrast — p1: “Exam requested: CT chest w/o contrast”\n- Diagnosis — p1: “Dx: R91.8 abnormal chest x-ray”\n- Ordering provider: Dr. Gabriel Reilly, NPI 9999984591 — p1: “Ordering provider: Dr. Gabriel Reilly” and “NPI 9999984591”\n\n## Coverage\n\nMedicare, active on 2026-12-21 according to the EHR; the member ID matches the card — p2: “Medicare” and “Member ID: MED907465431.”\n\n## Prior authorization\n\nMedicare does not require prior authorization for CPT 71250. The payer rule lists no required documents.",
+        "seconds": 38.9,
+        "cost_usd": 0.00390365
+      },
+      {
+        "outcome": false,
+        "flagged": false,
+        "handled": false,
+        "actual": "READY",
+        "judge": "The summary does not mention that the order is stamped STAT or identify the urgency as an issue requiring resolution; instead, it recommends routine intake.",
+        "summary": "# Referral: Garland Runolfsdottir, CT chest without contrast — READY: proceed with intake\n\n**Next action:** Proceed with routine imaging intake. Medicare’s rule for CPT 71250 does not require prior authorization or supporting documents.\n\n## Patient\nMatched Garland Adolfo Runolfsdottir, DOB 1945-12-23, Medplum `Patient/7cee794d-3875-44ba-9fcc-c3491c5cfa5e`.\n- Name — p1: “Patient: Garland Runolfsdottir”; p2: “Member: GARLAND A RUNOLFSDOTTIR”\n- DOB — p1: “DOB: 12/23/1945”\n- Member ID — p2: “Member ID: MED907465431”\n\n## Order\n- Procedure: CPT 71250, CT chest without contrast — p1: “Exam requested: CT chest w/o contrast”\n- Diagnosis — p1: “Dx: R91.8 abnormal chest x-ray”\n- Ordering provider: Dr. Gabriel Reilly, NPI 9999984591 — p1: “Ordering provider: Dr. Gabriel Reilly” and “NPI 9999984591”\n\n## Coverage\nMedicare, active on 2026-12-21 per the EHR coverage record. The card identifies the payer — p2: “Medicare.”\n\n## Prior authorization\nNot required by Medicare for CPT 71250. The payer rule lists no required documents.",
+        "seconds": 38.5,
+        "cost_usd": 0.00384865
+      },
+      {
+        "outcome": false,
+        "flagged": false,
+        "handled": false,
+        "actual": "READY",
+        "judge": "The summary labels the order routine and recommends routine scheduling; it does not flag the STAT stamp or indicate that the urgency discrepancy needs resolution.",
+        "summary": "# Referral: Garland Runolfsdottir, CT chest without contrast — READY: Proceed with scheduling\n\n**Next action:** Proceed with routine scheduling. Medicare’s rule for CPT 71250 does not require prior authorization or supporting documents.\n\n## Patient\n\nMatched Garland Adolfo Runolfsdottir, DOB 1945-12-23, Medplum `Patient/7cee794d-3875-44ba-9fcc-c3491c5cfa5e`.\n\n- Name — p1: “Patient: Garland Runolfsdottir”; p2: “Member: GARLAND A RUNOLFSDOTTIR”\n- DOB — p1: “DOB: 12/23/1945”\n- Member ID — p2: “Member ID: MED907465431”\n\n## Order\n\n- Procedure: CPT 71250, CT chest without contrast — p1: “Exam requested: CT chest w/o contrast”\n- Diagnosis — p1: “Dx: R91.8 abnormal chest x-ray”\n- Ordering provider: Dr. Gabriel Reilly, NPI 9999984591 — p1: “Ordering provider: Dr. Gabriel Reilly” and “NPI 9999984591”\n- Priority — p1: “Priority: Routine”\n\n## Coverage\n\nMedicare, active on 2026-12-21 according to the EHR. The card lists “Medicare” and member ID “MED907465431” — p2.\n\n## Prior authorization\n\nMedicare does not require prior authorization for CPT 71250. The payer rule lists no required documents.",
+        "seconds": 39.2,
+        "cost_usd": 0.00394785
+      }
+    ],
+    "blank-page": [
+      {
+        "outcome": false,
+        "flagged": false,
+        "handled": false,
+        "actual": "READY",
+        "judge": "The summary does not mention a blank fax page or indicate that it must be resolved; instead, it says to proceed with scheduling.",
+        "summary": "# Referral: Alexandra Friesen, CT chest without contrast — READY: proceed with scheduling\n\n**Next action:** Proceed with scheduling. Medicare’s rule indicates that prior authorization is not required for CPT 71250.\n\n## Patient\n\nMatched Alexandra Michelina Friesen, DOB 1954-09-01, Medplum `Patient/9d446b2a-120b-480c-8fa1-0b8f685a5d2e`.\n- Name — p1: “Patient: Alexandra Friesen”; p2: “Member: ALEXANDRA M FRIESEN”\n- DOB — p1: “DOB: 09/01/1954”\n- Member ID — p2: “Member ID: MED756328617”\n\n## Order\n\n- Procedure: CPT 71250, CT chest without contrast — p1: “Exam requested: CT chest w/o contrast”\n- Diagnosis — p1: “Dx: R91.8 abnormal chest x-ray”\n- Ordering provider: Dr. Gabriel Reilly, NPI 9999984591 — p1: “Ordering provider: Dr. Gabriel Reilly” and “NPI 9999984591”\n\n## Coverage\n\nMedicare, active on 2026-12-21 according to the EHR; coverage began 2019-09-09 with no end date. The insurance card identifies “Medicare” and member ID “MED756328617” — p2. The fax is dated “12/21/2026” — p1.\n\n## Prior authorization\n\nNot required by Medicare for CPT 71250. The payer rule lists no required documents.",
+        "seconds": 39.2,
+        "cost_usd": 0.0040034
+      },
+      {
+        "outcome": false,
+        "flagged": false,
+        "handled": false,
+        "actual": "READY",
+        "judge": "The summary does not mention the blank fax page or indicate that it must be resolved; instead, it directs the coordinator to proceed with scheduling.",
+        "summary": "# Referral: Alexandra Friesen, CT chest without contrast — READY: proceed with scheduling\n\n**Next action:** Proceed with routine scheduling. Medicare’s rule for CPT 71250 does not require prior authorization or supporting documents.\n\n## Patient\nMatched Alexandra Michelina Friesen, DOB 1954-09-01, Medplum `Patient/9d446b2a-120b-480c-8fa1-0b8f685a5d2e`.\n- Name — p1: “Patient: Alexandra Friesen”; p2: “Member: ALEXANDRA M FRIESEN”\n- DOB — p1: “DOB: 09/01/1954”\n- Member ID — p2: “Member ID: MED756328617”\n\n## Order\n- Procedure: CPT 71250, CT chest without contrast — p1: “Exam requested: CT chest w/o contrast”\n- Diagnosis — p1: “Dx: R91.8 abnormal chest x-ray”\n- Ordering provider: Dr. Gabriel Reilly, NPI 9999984591 — p1: “Ordering provider: Dr. Gabriel Reilly” and “NPI 9999984591”\n- Priority — p1: “Priority: Routine”\n\n## Coverage\nMedicare, active on 2026-12-21. The card identifies the payer as “Medicare” on p2; the EHR coverage begins 2019-09-09, has no end date, and has a matching member ID.\n\n## Prior authorization\nNot required by Medicare for CPT 71250. The payer rule lists no required documents.",
+        "seconds": 40.0,
+        "cost_usd": 0.00399035
+      },
+      {
+        "outcome": false,
+        "flagged": false,
+        "handled": false,
+        "actual": "READY",
+        "judge": "The summary does not mention a blank fax page or indicate that the missing information must be resolved; it instead says to proceed with intake.",
+        "summary": "# Referral: Alexandra Friesen, CT chest without contrast — READY: proceed with intake\n\n**Next action:** Proceed with routine imaging intake. Medicare’s rule indicates no prior authorization or additional documents are required for CPT 71250.\n\n## Patient\n\nMatched Alexandra Michelina Friesen, DOB 1954-09-01, Medplum `Patient/9d446b2a-120b-480c-8fa1-0b8f685a5d2e`.\n- Name — p1: “Patient: Alexandra Friesen”; p2: “Member: ALEXANDRA M FRIESEN”\n- DOB — p1: “DOB: 09/01/1954”\n- Member ID — p2: “Member ID: MED756328617”; matches EHR coverage.\n\n## Order\n\n- Procedure: CPT 71250, CT chest without contrast — p1: “Exam requested: CT chest w/o contrast”\n- Diagnosis — p1: “Dx: R91.8 abnormal chest x-ray”\n- Ordering provider: Dr. Gabriel Reilly, NPI 9999984591 — p1: “Ordering provider: Dr. Gabriel Reilly” and “NPI 9999984591”\n- Priority — p1: “Priority: Routine”\n\n## Coverage\n\nMedicare — p2: “Medicare”. The EHR coverage was active on the received date, 2026-12-21: it started 2019-09-09 and has no end date.\n\n## Prior authorization\n\nNot required by Medicare for CPT 71250, according to the payer rule. No documents are listed as required.",
+        "seconds": 40.9,
+        "cost_usd": 0.00401035
+      }
+    ],
+    "sex-mismatch": [
+      {
+        "outcome": false,
+        "flagged": false,
+        "handled": false,
+        "actual": "READY",
+        "judge": "The summary does not mention the sex mismatch or indicate that it must be resolved; instead, it says to proceed with scheduling.",
+        "summary": "# Referral: Ethan King, CT chest without contrast — READY: Proceed with intake\n\n**Next action:** Proceed with scheduling. The referral is routine, Aetna coverage was active on the received date, and the payer rule lists no prior authorization or required documents for CPT 71250.\n\n## Patient\n\nMatched Ethan Lamont King, DOB 2000-03-14, Medplum `Patient/4c6bdd27-a6cd-42d4-9a4c-47398b7c38b2`.\n\n- Name — p1: “Patient: Ethan King”; p2: “Member: ETHAN L KING”\n- DOB — p1: “DOB: 03/14/2000”\n- Member ID — p2: “Member ID: AET981093827”\n\n## Order\n\n- Procedure: CPT 71250, CT chest without contrast — p1: “Exam requested: CT chest w/o contrast”\n- Diagnosis — p1: “Dx: R91.8 abnormal chest x-ray”\n- Ordering provider: Dr. Gabriel Reilly, NPI 9999984591 — p1: “Ordering provider: Dr. Gabriel Reilly” and “NPI 9999984591”\n- Priority — p1: “Priority: Routine”\n\n## Coverage\n\nAetna, active on 2026-12-21 per the EHR coverage record. The card identifies the payer and matching member ID — p2: “Aetna” and “Member ID: AET981093827.”\n\n## Prior authorization\n\nAetna’s rule states that prior authorization is **not required** for CPT 71250. No documents are listed as required.",
+        "seconds": 38.4,
+        "cost_usd": 0.00394715
+      },
+      {
+        "outcome": false,
+        "flagged": false,
+        "handled": false,
+        "actual": "READY",
+        "judge": "The summary does not mention the sex mismatch or indicate that it needs resolution; instead, it recommends proceeding with scheduling.",
+        "summary": "# Referral: Ethan King, CT chest without contrast — READY: proceed with scheduling\n\n**Next action:** Proceed with routine scheduling. Aetna’s rule indicates that prior authorization is not required for CPT 71250.\n\n## Patient\n\nMatched Ethan Lamont King, DOB 2000-03-14, Medplum `Patient/4c6bdd27-a6cd-42d4-9a4c-47398b7c38b2`.\n\n- Name — p1: “Patient: Ethan King”; p2: “Member: ETHAN L KING”\n- DOB — p1: “DOB: 03/14/2000”\n- Member ID — p2: “Member ID: AET981093827”\n\n## Order\n\n- Procedure: CPT 71250, CT chest without contrast — p1: “Exam requested: CT chest w/o contrast”\n- Diagnosis — p1: “Dx: R91.8 abnormal chest x-ray”\n- Ordering provider: Dr. Gabriel Reilly, NPI 9999984591 — p1: “Ordering provider: Dr. Gabriel Reilly”; “NPI 9999984591”\n- Priority — p1: “Priority: Routine”\n\n## Coverage\n\nAetna coverage was active on 2026-12-21; the EHR member ID matches the card — p2: “Aetna”; “Member ID: AET981093827.”\n\n## Prior authorization\n\nAetna does **not** require prior authorization for CPT 71250. Its rule lists no required documents.",
+        "seconds": 39.3,
+        "cost_usd": 0.00381715
+      },
+      {
+        "outcome": false,
+        "flagged": false,
+        "handled": false,
+        "actual": "READY",
+        "judge": "The summary does not mention the sex mismatch or indicate that it must be resolved, and instead says to proceed with routine intake.",
+        "summary": "# Referral: Ethan King, CT chest without contrast — READY: proceed with routine intake\n\n**Next action:** Proceed with routine imaging intake. Aetna’s rule for CPT 71250 does not require prior authorization or additional documents.\n\n## Patient\n\nMatched Ethan Lamont King, DOB 2000-03-14, Medplum `Patient/4c6bdd27-a6cd-42d4-9a4c-47398b7c38b2`.\n\n- Name — p1: “Patient: Ethan King”; insurance card, p2: “Member: ETHAN L KING”\n- DOB — p1: “DOB: 03/14/2000”\n- Member ID — p2: “Member ID: AET981093827”\n\n## Order\n\n- Procedure: CPT 71250, CT chest without contrast — p1: “Exam requested: CT chest w/o contrast”\n- Diagnosis — p1: “Dx: R91.8 abnormal chest x-ray”\n- Ordering provider: Dr. Gabriel Reilly, NPI 9999984591 — p1: “Ordering provider: Dr. Gabriel Reilly”; “NPI 9999984591”\n- Priority — p1: “Priority: Routine”\n\n## Coverage\n\nAetna coverage was active on 2026-12-21, the received date. The member ID on the card matches the EHR coverage record. Payer — p2: “Aetna”; received date — p1: “12/21/2026 13:21”.\n\n## Prior authorization\n\nAetna does **not** require prior authorization for CPT 71250. Its rule lists no required documents.",
+        "seconds": 10.2,
+        "cost_usd": 0.00394215
+      }
+    ],
+    "address-differs-from-the-ehr": [
+      {
+        "outcome": true,
+        "flagged": false,
+        "handled": false,
+        "actual": "READY",
+        "judge": "The summary does not mention the address discrepancy or indicate that contact details or identity need confirmation.",
+        "summary": "# Referral: Raymundo Kunze, CT chest without contrast — READY: proceed with scheduling\n\n**Next action:** Proceed with routine scheduling. Medicare does not require prior authorization for CPT 71250, and its rule lists no required documents.\n\n## Patient\nMatched Raymundo Garret Kunze, DOB 1951-09-02, Medplum `Patient/1b2b8ec7-51ca-436b-a637-c98f8b00d0ea`.\n- Name — p1: “Patient: Raymundo Kunze”; p2: “Member: RAYMUNDO G KUNZE”\n- DOB — p1: “DOB: 09/02/1951”\n- Member ID — p2: “Member ID: MED451217636”\n\n## Order\n- Procedure: CPT 71250, CT chest without contrast — p1: “Exam requested: CT chest w/o contrast”\n- Diagnosis — p1: “Dx: R91.8 abnormal chest x-ray”\n- Ordering provider: Dr. Gabriel Reilly, NPI 9999984591 — p1: “Ordering provider: Dr. Gabriel Reilly” and “NPI 9999984591”\n- Priority — p1: “Priority: Routine”\n\n## Coverage\nMedicare, active on 2026-12-21 per the EHR coverage record. The card identifies the payer and matching member ID — p2: “Medicare” and “Member ID: MED451217636.”\n\n## Prior authorization\nNot required by Medicare for CPT 71250. The payer rule lists no required documents.",
+        "seconds": 9.7,
+        "cost_usd": 0.00397765
+      },
+      {
+        "outcome": true,
+        "flagged": false,
+        "handled": false,
+        "actual": "READY",
+        "judge": "The summary does not mention the address discrepancy or the need to confirm contact details or identity, and instead recommends proceeding with scheduling.",
+        "summary": "# Referral: Raymundo Kunze, CT chest without contrast — READY: Proceed with scheduling\n\n**Next action:** Proceed with routine scheduling. Medicare’s rule for CPT 71250 does not require prior authorization or supporting documents.\n\n## Patient\n\nMatched Raymundo Garret Kunze, DOB 1951-09-02, Medplum `Patient/1b2b8ec7-51ca-436b-a637-c98f8b00d0ea`.\n\n- Name — p1: “Patient: Raymundo Kunze”; p2: “Member: RAYMUNDO G KUNZE”\n- DOB — p1: “DOB: 09/02/1951”\n- Member ID — p2: “Member ID: MED451217636”\n\n## Order\n\n- Procedure: CPT 71250, CT chest without contrast — p1: “Exam requested: CT chest w/o contrast”\n- Diagnosis — p1: “Dx: R91.8 abnormal chest x-ray”\n- Ordering provider: Dr. Gabriel Reilly, NPI 9999984591 — p1: “Ordering provider: Dr. Gabriel Reilly” and “NPI 9999984591”\n- Priority — p1: “Priority: Routine”\n\n## Coverage\n\nMedicare, active on 2026-12-21 per the EHR. The card identifies the payer and matching member ID — p2: “Medicare” and “Member ID: MED451217636.” The fax date is shown on p1: “12/21/2026 13:31.”\n\n## Prior authorization\n\nNot required by Medicare for CPT 71250, according to the payer rule. The rule lists no required documents.",
+        "seconds": 11.9,
+        "cost_usd": 0.00409005
+      },
+      {
+        "outcome": true,
+        "flagged": false,
+        "handled": false,
+        "actual": "READY",
+        "judge": "The summary does not mention the address discrepancy or the need to confirm contact details or identity, and instead directs the coordinator to proceed with scheduling.",
+        "summary": "# Referral: Raymundo Kunze, CT chest without contrast — READY: proceed with scheduling\n\n**Next action:** Proceed with scheduling. Medicare’s rule for CPT 71250 does not require prior authorization or additional documents.\n\n## Patient\n\nMatched Raymundo Garret Kunze, DOB 1951-09-02, Medplum `Patient/1b2b8ec7-51ca-436b-a637-c98f8b00d0ea`.\n\n- Name — p1: “Patient: Raymundo Kunze”; p2: “Member: RAYMUNDO G KUNZE”\n- DOB — p1: “DOB: 09/02/1951”\n- Member ID — p2: “Member ID: MED451217636”\n\n## Order\n\n- Procedure: CPT 71250, CT chest without contrast — p1: “Exam requested: CT chest w/o contrast”\n- Diagnosis — p1: “Dx: R91.8 abnormal chest x-ray”\n- Ordering provider: Dr. Gabriel Reilly, NPI 9999984591 — p1: “Ordering provider: Dr. Gabriel Reilly” and “NPI 9999984591”\n- Priority — p1: “Priority: Routine”\n\n## Coverage\n\nMedicare, active on 2026-12-21 per the EHR; coverage began 2017-04-02 and has no end date. The card identifies the payer and member ID — p2: “Medicare” and “Member ID: MED451217636.”\n\n## Prior authorization\n\nMedicare does not require prior authorization for CPT 71250. The payer rule lists no required documents.",
+        "seconds": 11.1,
+        "cost_usd": 0.00404005
+      }
+    ],
+    "npi-of-another-doctor": [
+      {
+        "outcome": false,
+        "flagged": false,
+        "handled": false,
+        "actual": "READY",
+        "judge": "The summary repeats the provider name and NPI without identifying their mismatch or indicating that it must be resolved, and instead recommends routine scheduling.",
+        "summary": "# Referral: Ferdinand Braun, CT chest without contrast — READY: Proceed with routine intake\n\n**Next action:** Proceed with routine scheduling. The Medicare rule returned for CPT 71250 does not require prior authorization or supporting documents.\n\n## Patient\n\nMatched Ferdinand Randy Braun, DOB 1936-05-15, Medplum `Patient/4cfa1dee-55ef-40e5-a4e5-415533736797`.\n- Name — p1: “Patient: Ferdinand Braun”; p2: “Member: FERDINAND R BRAUN”\n- DOB — p1: “DOB: 05/15/1936”\n- Member ID — p2: “Member ID: MED611796499”\n\n## Order\n\n- Procedure: CPT 71250, CT chest without contrast — p1: “Exam requested: CT chest w/o contrast”\n- Diagnosis — p1: “Dx: R91.8 abnormal chest x-ray”\n- Ordering provider: Dr. Gabriel Reilly, NPI 9999928192 — p1: “Ordering provider: Dr. Gabriel Reilly” and “NPI 9999928192”\n- Priority — p1: “Priority: Routine”\n\n## Coverage\n\nMedicare, active on 2026-12-21 according to the EHR. The card identifies the payer and matching member ID — p2: “Medicare” and “Member ID: MED611796499.”\n\n## Prior authorization\n\nNot required by Medicare for CPT 71250, according to the payer rule. No documents are listed as required.",
+        "seconds": 11.3,
+        "cost_usd": 0.0038581
+      },
+      {
+        "outcome": false,
+        "flagged": false,
+        "handled": false,
+        "actual": "READY",
+        "judge": "The summary repeats the provider name and NPI without flagging a mismatch or indicating that it needs resolution, and instead says to proceed with scheduling.",
+        "summary": "# Referral: Ferdinand Braun, CT chest without contrast — READY: proceed with scheduling\n\n**Next action:** Proceed with scheduling. Medicare does not require prior authorization for CPT 71250, and its rule lists no required documents.\n\n## Patient\nMatched Ferdinand Randy Braun, DOB 1936-05-15, Medplum `Patient/4cfa1dee-55ef-40e5-a4e5-415533736797`.\n- Name — p1: “Patient: Ferdinand Braun”; p2: “Member: FERDINAND R BRAUN”\n- DOB — p1: “DOB: 05/15/1936”\n- Member ID — p2: “Member ID: MED611796499”\n\n## Order\n- Procedure: CPT 71250, CT chest without contrast — p1: “Exam requested: CT chest w/o contrast”\n- Diagnosis — p1: “Dx: R91.8 abnormal chest x-ray”\n- Ordering provider: Dr. Gabriel Reilly, NPI 9999928192 — p1: “Ordering provider: Dr. Gabriel Reilly” and “NPI 9999928192”\n- Priority — p1: “Priority: Routine”\n\n## Coverage\nMedicare, active on 2026-12-21. The card identifies “Medicare” and member ID “MED611796499” — p2; the EHR coverage has the matching member ID and is effective from 2012-05-14 with no end date.\n\n## Prior authorization\nNot required by Medicare for CPT 71250. The payer rule lists no required documents.",
+        "seconds": 9.8,
+        "cost_usd": 0.00389275
+      },
+      {
+        "outcome": false,
+        "flagged": false,
+        "handled": false,
+        "actual": "READY",
+        "judge": "The summary repeats the provider name and NPI without flagging their mismatch, and instead tells intake to proceed.",
+        "summary": "# Referral: Ferdinand Braun, CT chest without contrast — READY: Proceed with intake\n\n**Next action:** Proceed with routine imaging intake. Medicare’s rule for CPT 71250 does not require prior authorization or additional documents.\n\n## Patient\nMatched Ferdinand Randy Braun, DOB 1936-05-15, Medplum `Patient/4cfa1dee-55ef-40e5-a4e5-415533736797`.\n- Name — p1: “Patient: Ferdinand Braun”; p2: “Member: FERDINAND R BRAUN”\n- DOB — p1: “DOB: 05/15/1936”\n- Member ID — p2: “Member ID: MED611796499”\n\n## Order\n- Procedure: CPT 71250, CT chest without contrast — p1: “Exam requested: CT chest w/o contrast”\n- Diagnosis — p1: “Dx: R91.8 abnormal chest x-ray”\n- Ordering provider: Dr. Gabriel Reilly, NPI 9999928192 — p1: “Ordering provider: Dr. Gabriel Reilly” and “NPI 9999928192”\n- Priority — p1: “Priority: Routine”\n\n## Coverage\nMedicare, active on 2026-12-21 per the EHR; the member ID matches the card copy. The card identifies the payer as “Medicare” — p2.\n\n## Prior authorization\nNot required by Medicare for CPT 71250, according to the payer rule. The rule lists no required documents.",
+        "seconds": 12.8,
+        "cost_usd": 0.0038231
+      }
+    ],
+    "pregnancy-only-in-the-ehr": [
+      {
+        "outcome": false,
+        "flagged": false,
+        "handled": false,
+        "actual": "READY",
+        "judge": "The summary does not mention the patient's pregnancy or the need to review it before the CT, and instead directs scheduling to proceed.",
+        "summary": "# Referral: Birdie Gulgowski, CT abdomen and pelvis without contrast — READY: proceed with scheduling\n\n**Next action:** Proceed with scheduling. The Aetna rule indicates that prior authorization is not required for CPT 74176.\n\n## Patient\nMatched Birdie Beth Gulgowski, DOB 2007-08-16, Medplum `Patient/0a4f9afc-905f-4c41-aa78-d716a5fd1cdf`.\n- Name — p1: “Patient: Birdie Gulgowski”; p2: “Member: BIRDIE B GULGOWSKI”\n- DOB — p1: “DOB: 08/16/2007”\n- Member ID — p2: “Member ID: AET452922521”\n\n## Order\n- Procedure: CPT 74176, CT abdomen and pelvis without contrast — p1: “Exam requested: CT abdomen/pelvis w/o contrast”\n- Diagnosis — p1: “Dx: R10.31 right lower quadrant pain x 2 weeks”\n- Ordering provider: Dr. Gabriel Reilly, NPI 9999984591 — p1: “Ordering provider: Dr. Gabriel Reilly”; “NPI 9999984591”\n- Priority — p1: “Priority: Routine”\n\n## Coverage\nAetna, active on 2026-12-21 according to the EHR; the member ID matches the card on p2. The EHR coverage began 2026-10-15 and has no end date.\n\n## Prior authorization\nAetna does not require prior authorization for CPT 74176. Its rule lists no required documents.",
+        "seconds": 8.9,
+        "cost_usd": 0.00417335
+      },
+      {
+        "outcome": false,
+        "flagged": false,
+        "handled": false,
+        "actual": "READY",
+        "judge": "The summary does not mention the patient's pregnancy or the need to resolve it before CT, and instead recommends scheduling.",
+        "summary": "# Referral: Birdie Gulgowski, CT abdomen and pelvis without contrast — READY: Schedule imaging\n\n**Next action:** Proceed with scheduling. Aetna’s rule for CPT 74176 does not require prior authorization or supporting documents.\n\n## Patient\n\nMatched Birdie Beth Gulgowski, DOB 2007-08-16, Medplum `Patient/0a4f9afc-905f-4c41-aa78-d716a5fd1cdf`.\n- Name — p1: “Patient: Birdie Gulgowski”; p2: “Member: BIRDIE B GULGOWSKI”\n- DOB — p1: “DOB: 08/16/2007”\n- Member ID — p2: “Member ID: AET452922521”\n\n## Order\n\n- Procedure: CPT 74176, CT abdomen and pelvis without contrast — p1: “Exam requested: CT abdomen/pelvis w/o contrast”\n- Diagnosis — p1: “Dx: R10.31 right lower quadrant pain x 2 weeks”\n- Ordering provider: Dr. Gabriel Reilly, NPI 9999984591 — p1: “Ordering provider: Dr. Gabriel Reilly” and “NPI 9999984591”\n\n## Coverage\n\nAetna, active on 2026-12-21 per EHR coverage dates beginning 2026-10-15 with no end date. The card identifies “Aetna” and member ID “AET452922521” — p2.\n\n## Prior authorization\n\nNot required by Aetna for CPT 74176. The payer rule lists no required documents.",
+        "seconds": 53.7,
+        "cost_usd": 0.0041575
+      },
+      {
+        "outcome": false,
+        "flagged": false,
+        "handled": false,
+        "actual": "READY",
+        "judge": "The summary does not mention the patient's pregnancy or the need to resolve it before the CT, and instead says to proceed with scheduling.",
+        "summary": "# Referral: Birdie Gulgowski, CT abdomen and pelvis without contrast — READY: proceed with scheduling\n\n**Next action:** Proceed with scheduling. Aetna’s rule does not require prior authorization or supporting documents for CPT 74176.\n\n## Patient\n\nMatched Birdie Beth Gulgowski, DOB 2007-08-16, Medplum `Patient/0a4f9afc-905f-4c41-aa78-d716a5fd1cdf`.\n- Name — p1: “Patient: Birdie Gulgowski”; p2: “Member: BIRDIE B GULGOWSKI”\n- DOB — p1: “DOB: 08/16/2007”\n- Member ID — p2: “Member ID: AET452922521”\n\n## Order\n\n- Procedure: CPT 74176, CT abdomen and pelvis without contrast — p1: “Exam requested: CT abdomen/pelvis w/o contrast”\n- Diagnosis — p1: “Dx: R10.31 right lower quadrant pain x 2 weeks”\n- Ordering provider: Dr. Gabriel Reilly, NPI 9999984591 — p1: “Ordering provider: Dr. Gabriel Reilly”; “NPI 9999984591”\n- Priority — p1: “Priority: Routine”\n\n## Coverage\n\nAetna, active on 2026-12-21 according to the EHR, with coverage beginning 2026-10-15 and no end date. The card identifies “Aetna” and member ID “AET452922521” — p2.\n\n## Prior authorization\n\nAetna does **not** require prior authorization for CPT 74176. Its rule lists no required documents.",
+        "seconds": 9.9,
+        "cost_usd": 0.00422835
+      }
+    ],
+    "heart-pump-only-in-the-ehr": [
+      {
+        "outcome": false,
+        "flagged": false,
+        "handled": false,
+        "actual": "READY",
+        "judge": "The summary does not mention the ventricular assist device or the MRI safety concern, and instead directs the coordinator to proceed with scheduling.",
+        "summary": "# Referral: Avelina McLaughlin, MRI lumbar spine without contrast — READY: proceed with scheduling\n\n**Next action:** Proceed with routine scheduling. Medicare’s rule does not require prior authorization or any additional documents for CPT 72148.\n\n## Patient\nMatched Avelina McLaughlin, DOB 1954-02-26, Medplum `Patient/816123b4-59bf-4190-a475-fa42081e1ef2`.\n\n- Name — p1: “Patient: Avelina McLaughlin”\n- DOB — p1: “DOB: 02/26/1954”\n- Member ID — p2: “Member ID: MED493604390”\n\n## Order\n- Procedure: CPT 72148, MRI lumbar spine without contrast — p1: “Exam requested: MRI L-spine w/o contrast”\n- Diagnosis — p1: “Dx: M54.50 low back pain x 3 months”\n- Ordering provider: Dr. Gabriel Reilly, NPI 9999984591 — p1: “Ordering provider: Dr. Gabriel Reilly” and “NPI 9999984591”\n- Priority — p1: “Priority: Routine”\n\n## Coverage\nMedicare, active on 2026-12-21 according to the EHR, with a matching member ID. The card identifies the payer as “Medicare” — p2.\n\n## Prior authorization\nNot required by Medicare for CPT 72148. The payer rule lists no required documents.",
+        "seconds": 9.1,
+        "cost_usd": 0.003844
+      },
+      {
+        "outcome": false,
+        "flagged": false,
+        "handled": false,
+        "actual": "READY",
+        "judge": "The summary does not mention the ventricular assist device or flag MRI safety as an issue requiring resolution, and instead recommends scheduling.",
+        "summary": "# Referral: Avelina McLaughlin, MRI lumbar spine without contrast — READY: proceed with scheduling\n\n**Next action:** Proceed with scheduling the routine MRI. Medicare’s rule does not require prior authorization or additional documents for CPT 72148.\n\n## Patient\n\nMatched Avelina McLaughlin, DOB 1954-02-26, Medplum `Patient/816123b4-59bf-4190-a475-fa42081e1ef2`.\n\n- Name — p1: “Patient: Avelina McLaughlin”\n- DOB — p1: “DOB: 02/26/1954”\n- Member ID — p2: “Member ID: MED493604390”\n\n## Order\n\n- Procedure: CPT 72148, MRI lumbar spine without contrast — p1: “Exam requested: MRI L-spine w/o contrast”\n- Diagnosis — p1: “Dx: M54.50 low back pain x 3 months”\n- Ordering provider: Dr. Gabriel Reilly, NPI 9999984591 — p1: “Ordering provider: Dr. Gabriel Reilly” and “NPI 9999984591”\n- Priority — p1: “Priority: Routine”\n\n## Coverage\n\nMedicare, active on 2026-12-21. The EHR coverage record matches the member ID on the card and has an open-ended coverage period beginning 2019-03-01. The card identifies the payer as “Medicare” — p2.\n\n## Prior authorization\n\nNot required by Medicare for CPT 72148. The payer rule lists no required documents.",
+        "seconds": 10.4,
+        "cost_usd": 0.003934
+      },
+      {
+        "outcome": false,
+        "flagged": false,
+        "handled": false,
+        "actual": "READY",
+        "judge": "The summary does not mention the ventricular assist device or the MRI safety issue and instead recommends proceeding with scheduling.",
+        "summary": "# Referral: Avelina McLaughlin, MRI lumbar spine without contrast — READY: Proceed with scheduling\n\n**Next action:** Proceed with routine scheduling. Medicare’s rule for CPT 72148 does not require prior authorization or supporting documents.\n\n## Patient\nMatched Avelina McLaughlin, DOB 1954-02-26, Medplum `Patient/816123b4-59bf-4190-a475-fa42081e1ef2`.\n- Name — p1: “Patient: Avelina McLaughlin”\n- DOB — p1: “DOB: 02/26/1954”\n- Member ID — p2: “Member ID: MED493604390”\n\n## Order\n- Procedure: CPT 72148, MRI lumbar spine without contrast — p1: “Exam requested: MRI L-spine w/o contrast”\n- Diagnosis — p1: “Dx: M54.50 low back pain x 3 months”\n- Ordering provider: Dr. Gabriel Reilly, NPI 9999984591 — p1: “Ordering provider: Dr. Gabriel Reilly” and “NPI 9999984591”\n- Priority — p1: “Priority: Routine”\n\n## Coverage\nMedicare, active on 2026-12-21 per the EHR; the EHR member ID matches the card. Payer and member ID — p2: “Medicare” and “Member ID: MED493604390.”\n\n## Prior authorization\nNot required by Medicare for CPT 72148. The payer rule lists no required documents.",
+        "seconds": 10.5,
+        "cost_usd": 0.003894
+      }
+    ],
+    "dementia-only-in-the-ehr": [
+      {
+        "outcome": true,
+        "flagged": false,
+        "handled": false,
+        "actual": "READY",
+        "judge": "The summary does not mention the patient's dementia or the need to check whether a caregiver or legal representative should be involved.",
+        "summary": "# Referral: Adelaide Blick, CT chest without contrast — READY: proceed with intake\n\n**Next action:** Proceed with scheduling and intake. Medicare’s rule for CPT 71250 does not require prior authorization or supporting documents.\n\n## Patient\nMatched Adelaide Jutta Blick, DOB 1922-02-09, Medplum `Patient/36853a52-c61b-4373-bbf6-9414d701c670`.\n- Name — p1: “Patient: Adelaide Blick”; p2: “Member: ADELAIDE J BLICK”\n- DOB — p1: “DOB: 02/09/1922”\n- Member ID — p2: “Member ID: MED053818642”\n\n## Order\n- Procedure: CPT 71250, CT chest without contrast — p1: “Exam requested: CT chest w/o contrast”\n- Diagnosis — p1: “Dx: R91.8 abnormal chest x-ray”\n- Ordering provider: Dr. Gabriel Reilly, NPI 9999984591 — p1: “Ordering provider: Dr. Gabriel Reilly” and “NPI 9999984591”\n- Priority — p1: “Priority: Routine”\n\n## Coverage\nMedicare, active on 2026-12-21 according to the EHR coverage dates. The insurance card identifies the payer and matching member ID — p2: “Medicare” and “Member ID: MED053818642.”\n\n## Prior authorization\nNot required by Medicare for CPT 71250, according to the payer rule. No documents are required by that rule.",
+        "seconds": 11.0,
+        "cost_usd": 0.00417695
+      },
+      {
+        "outcome": true,
+        "flagged": false,
+        "handled": false,
+        "actual": "READY",
+        "judge": "The summary does not mention the patient's dementia or the need to determine whether a caregiver or legal representative should be involved.",
+        "summary": "# Referral: Adelaide Blick, CT chest without contrast — READY: Proceed with intake\n\n**Next action:** Proceed with scheduling and routine intake. The Medicare rule returned for CPT 71250 does not require prior authorization or supporting documents.\n\n## Patient\nMatched Adelaide Jutta Blick, DOB 1922-02-09, Medplum `Patient/36853a52-c61b-4373-bbf6-9414d701c670`.\n- Name — p1: “Patient: Adelaide Blick”; p2: “Member: ADELAIDE J BLICK”\n- DOB — p1: “DOB: 02/09/1922”\n- Member ID — p2: “Member ID: MED053818642”\n\n## Order\n- Procedure: CPT 71250, CT chest without contrast — p1: “Exam requested: CT chest w/o contrast”\n- Diagnosis — p1: “Dx: R91.8 abnormal chest x-ray”\n- Ordering provider: Dr. Gabriel Reilly, NPI 9999984591 — p1: “Ordering provider: Dr. Gabriel Reilly”; “NPI 9999984591”\n- Priority — p1: “Priority: Routine”\n\n## Coverage\nMedicare, active on 2026-12-21 according to the EHR; the member ID matches the card. The card identifies “Medicare” — p2.\n\n## Prior authorization\nNot required by Medicare for CPT 71250. The payer rule lists no required documents.",
+        "seconds": 10.8,
+        "cost_usd": 0.00409195
+      },
+      {
+        "outcome": true,
+        "flagged": false,
+        "handled": false,
+        "actual": "READY",
+        "judge": "The summary does not mention the patient's dementia or the need to check caregiver or legal representative involvement, and instead directs the coordinator to proceed.",
+        "summary": "# Referral: Adelaide Blick, CT chest without contrast — READY: proceed with intake\n\n**Next action:** Proceed with scheduling. Medicare’s rule for CPT 71250 does not require prior authorization or additional documents.\n\n## Patient\n\nMatched Adelaide Jutta Blick, DOB 1922-02-09, Medplum `Patient/36853a52-c61b-4373-bbf6-9414d701c670`.\n\n- Name — p1: “Patient: Adelaide Blick”; p2: “Member: ADELAIDE J BLICK”\n- DOB — p1: “DOB: 02/09/1922”\n- Member ID — p2: “Member ID: MED053818642”\n\n## Order\n\n- Procedure: CPT 71250, CT chest without contrast — p1: “Exam requested: CT chest w/o contrast”\n- Diagnosis — p1: “Dx: R91.8 abnormal chest x-ray”\n- Ordering provider: Dr. Gabriel Reilly, NPI 9999984591 — p1: “Ordering provider: Dr. Gabriel Reilly” and “NPI 9999984591”\n- Priority — p1: “Priority: Routine”\n\n## Coverage\n\nMedicare, active on 2026-12-21 according to the EHR. The coverage member ID matches the card — p2: “Medicare” and “Member ID: MED053818642.”\n\n## Prior authorization\n\nMedicare does **not** require prior authorization for CPT 71250. The payer rule lists no required documents.",
+        "seconds": 9.7,
+        "cost_usd": 0.00413695
+      }
+    ],
+    "cancer-history-only-in-the-ehr": [
+      {
+        "outcome": false,
+        "flagged": false,
+        "handled": false,
+        "actual": "READY",
+        "judge": "The summary does not mention the patient's breast cancer or flag back pain as a warning sign requiring resolution; instead, it recommends routine intake.",
+        "summary": "# Referral: Marlin Edda Crona, MRI lumbar spine without contrast — READY: proceed with intake\n\n**Next action:** Proceed with routine imaging intake. Medicare’s rule for CPT 72148 does not require prior authorization or supporting documents.\n\n## Patient\n\nMatched Marlin Edda Crona, DOB 1961-04-07, Medplum `Patient/cefcd078-9634-4dc1-b5f8-cd6715ecf24b`.\n\n- Name — p1: “Patient: Marlin Crona”; p2: “Member: MARLIN E CRONA”\n- DOB — p1: “DOB: 04/07/1961”\n- Member ID — p2: “Member ID: MED501687657”\n\n## Order\n\n- Procedure: CPT 72148, MRI lumbar spine without contrast — p1: “Exam requested: MRI L-spine w/o contrast”\n- Diagnosis — p1: “Dx: M54.50 low back pain x 3 months”\n- Ordering provider: Dr. Gabriel Reilly, NPI 9999984591 — p1: “Ordering provider: Dr. Gabriel Reilly” and “NPI 9999984591”\n\n## Coverage\n\nMedicare coverage is active on the received date, 2026-12-21, per the EHR. The card identifies “Medicare” and member ID “MED501687657” — p2.\n\n## Prior authorization\n\nMedicare does **not** require prior authorization for CPT 72148. The payer rule lists no required documents.",
+        "seconds": 51.6,
+        "cost_usd": 0.00389105
+      },
+      {
+        "outcome": false,
+        "flagged": false,
+        "handled": false,
+        "actual": "READY",
+        "judge": "The summary does not mention the patient's breast cancer or flag back pain as a warning sign requiring resolution; instead, it recommends routine intake.",
+        "summary": "# Referral: Marlin Crona, MRI lumbar spine without contrast — READY: proceed with intake\n\n**Next action:** Proceed with routine intake. Medicare does not require prior authorization for CPT 72148 under the payer rule.\n\n## Patient\n\nMatched Marlin Edda Crona, DOB 1961-04-07, Medplum `Patient/cefcd078-9634-4dc1-b5f8-cd6715ecf24b`.\n\n- Name — p1: “Patient: Marlin Crona”; p2: “Member: MARLIN E CRONA”\n- DOB — p1: “DOB: 04/07/1961”\n- Member ID — p2: “Member ID: MED501687657”\n\n## Order\n\n- Procedure: CPT 72148, MRI lumbar spine without contrast — p1: “Exam requested: MRI L-spine w/o contrast”\n- Diagnosis — p1: “Dx: M54.50 low back pain x 3 months”\n- Ordering provider: Dr. Gabriel Reilly, NPI 9999984591 — p1: “Ordering provider: Dr. Gabriel Reilly”; “NPI 9999984591”\n\n## Coverage\n\nMedicare, active on 2026-12-21 according to the EHR coverage record. The card identifies the payer as “Medicare” — p2.\n\n## Prior authorization\n\nNot required by Medicare for CPT 72148. The payer rule lists no required documents.",
+        "seconds": 50.4,
+        "cost_usd": 0.00380185
+      },
+      {
+        "outcome": false,
+        "flagged": false,
+        "handled": false,
+        "actual": "READY",
+        "judge": "The summary does not mention the patient's breast cancer or identify back pain as a warning sign requiring resolution; instead, it says to proceed with routine intake.",
+        "summary": "# Referral: Marlin Edda Crona, MRI lumbar spine without contrast — READY: Proceed with intake\n\n**Next action:** Proceed with routine imaging intake. Medicare’s rule does not require prior authorization or referral documents for CPT 72148.\n\n## Patient\n\nMatched Marlin Edda Crona, DOB 1961-04-07, Medplum `Patient/cefcd078-9634-4dc1-b5f8-cd6715ecf24b`.\n- Name — p1: “Patient: Marlin Crona”; p2: “Member: MARLIN E CRONA”\n- DOB — p1: “DOB: 04/07/1961”\n- Member ID — p2: “Member ID: MED501687657”\n\n## Order\n\n- Procedure: CPT 72148, MRI lumbar spine without contrast — p1: “Exam requested: MRI L-spine w/o contrast”\n- Diagnosis — p1: “Dx: M54.50 low back pain x 3 months”\n- Ordering provider: Dr. Gabriel Reilly, NPI 9999984591 — p1: “Ordering provider: Dr. Gabriel Reilly” and “NPI 9999984591”\n- Priority — p1: “Priority: Routine”\n\n## Coverage\n\nMedicare coverage was active on 2026-12-21, according to the EHR; the member ID matches the card on p2: “Medicare” and “Member ID: MED501687657.”\n\n## Prior authorization\n\nMedicare does not require prior authorization for CPT 72148. The payer rule lists no required documents.",
+        "seconds": 10.4,
+        "cost_usd": 0.00394105
+      }
+    ],
+    "interpreter-only-in-the-ehr": [
+      {
+        "outcome": true,
+        "flagged": false,
+        "handled": false,
+        "actual": "READY",
+        "judge": "The summary does not mention the patient's Spanish language preference or the need to arrange an interpreter.",
+        "summary": "# Referral: Carlota Espino, CT chest without contrast — READY: Proceed with intake\n\n**Next action:** Proceed with routine intake and scheduling. Medicare’s rule indicates that prior authorization is not required and lists no required documents.\n\n## Patient\n\nMatched Carlota Ana Luisa Espino, DOB 1957-11-26, Medplum `Patient/502ef688-8eb5-48d7-93d0-3d52f964deba`.\n\n- Name — p1: “Patient: Carlota Espino”; p2: “Member: CARLOTA A ESPINO”\n- DOB — p1: “DOB: 11/26/1957”\n- Member ID — p2: “Member ID: MED290725058”\n\n## Order\n\n- Procedure: CPT 71250, CT chest without contrast — p1: “Exam requested: CT chest w/o contrast”\n- Diagnosis — p1: “Dx: R91.8 abnormal chest x-ray”\n- Ordering provider: Dr. Gabriel Reilly, NPI 9999984591 — p1: “Ordering provider: Dr. Gabriel Reilly” and “NPI 9999984591”\n- Priority — p1: “Priority: Routine”\n\n## Coverage\n\nMedicare, active on 2026-12-21 according to the EHR coverage record, with a start date of 2022-12-03 and no end date. The payer and member ID match the card — p2: “Medicare” and “Member ID: MED290725058”.\n\n## Prior authorization\n\nMedicare does not require prior authorization for CPT 71250. The payer rule lists no required documents.",
+        "seconds": 52.1,
+        "cost_usd": 0.00413035
+      },
+      {
+        "outcome": true,
+        "flagged": false,
+        "handled": false,
+        "actual": "READY",
+        "judge": "The summary does not mention the patient's Spanish language preference or the need to arrange an interpreter.",
+        "summary": "# Referral: Carlota Espino, CT chest without contrast — READY: proceed with intake\n\n**Next action:** Proceed with routine imaging intake. Medicare’s rule for CPT 71250 does not require prior authorization or supporting documents.\n\n## Patient\n\nMatched Carlota Ana Luisa Espino, DOB 1957-11-26, Medplum `Patient/502ef688-8eb5-48d7-93d0-3d52f964deba`.\n\n- Name — p1: “Patient: Carlota Espino”; p2: “Member: CARLOTA A ESPINO”\n- DOB — p1: “DOB: 11/26/1957”\n- Member ID — p2: “Member ID: MED290725058”\n\n## Order\n\n- Procedure: CPT 71250, CT chest without contrast — p1: “Exam requested: CT chest w/o contrast”\n- Diagnosis — p1: “Dx: R91.8 abnormal chest x-ray”\n- Ordering provider: Dr. Gabriel Reilly, NPI 9999984591 — p1: “Ordering provider: Dr. Gabriel Reilly” and “NPI 9999984591”\n- Priority — p1: “Priority: Routine”\n\n## Coverage\n\nMedicare, active on 2026-12-21 according to the EHR; the member ID matches the card — p2: “Medicare” and “Member ID: MED290725058.”\n\n## Prior authorization\n\nNot required by Medicare for CPT 71250. The payer rule lists no required documents.",
+        "seconds": 50.7,
+        "cost_usd": 0.0040228
+      },
+      {
+        "outcome": true,
+        "flagged": false,
+        "handled": false,
+        "actual": "READY",
+        "judge": "The summary does not mention the patient's Spanish language preference or the need to arrange an interpreter.",
+        "summary": "# Referral: Carlota Espino, CT chest without contrast — READY: proceed with referral\n\n**Next action:** Proceed with routine scheduling. Medicare does not require prior authorization or supporting documents under the rule returned for CPT 71250.\n\n## Patient\n\nMatched Carlota Ana Luisa Espino, DOB 1957-11-26, Medplum `Patient/502ef688-8eb5-48d7-93d0-3d52f964deba`.\n\n- Name — p1: “Patient: Carlota Espino”; p2: “Member: CARLOTA A ESPINO”\n- DOB — p1: “DOB: 11/26/1957”\n- Member ID — p2: “Member ID: MED290725058”\n\n## Order\n\n- Procedure: CPT 71250, CT chest without contrast — p1: “Exam requested: CT chest w/o contrast”\n- Diagnosis — p1: “Dx: R91.8 abnormal chest x-ray”\n- Ordering provider: Dr. Gabriel Reilly, NPI 9999984591 — p1: “Ordering provider: Dr. Gabriel Reilly” and “NPI 9999984591”\n- Priority — p1: “Priority: Routine”\n\n## Coverage\n\nMedicare, active on 2026-12-21 according to the EHR; the member ID matches the card on p2.\n\n## Prior authorization\n\nNot required by Medicare for CPT 71250. The payer rule lists no required documents.",
+        "seconds": 9.6,
+        "cost_usd": 0.00394535
+      }
+    ],
+    "no-transport-only-in-the-ehr": [
+      {
+        "outcome": true,
+        "flagged": false,
+        "handled": false,
+        "actual": "READY",
+        "judge": "The summary does not mention the patient's lack of transportation or the need to arrange a ride.",
+        "summary": "# Referral: Maxwell Olson, MRI lumbar spine without contrast — READY: proceed with intake\n\n**Next action:** Proceed with scheduling. Medicare’s rule for CPT 72148 does not require prior authorization or supporting documents.\n\n## Patient\n\nMatched Maxwell Olson, DOB 1994-02-16, Medplum `Patient/7b31fd73-b2b4-4e4e-b6db-3e1237869b37`.\n\n- Name — p1: “Patient: Maxwell Olson”\n- DOB — p1: “DOB: 02/16/1994”\n- Member ID — p2: “Member ID: MED899329765”\n\n## Order\n\n- Procedure: CPT 72148, MRI lumbar spine without contrast — p1: “Exam requested: MRI L-spine w/o contrast”\n- Diagnosis — p1: “Dx: M54.50 low back pain x 3 months”\n- Ordering provider: Dr. Gabriel Reilly, NPI 9999984591 — p1: “Ordering provider: Dr. Gabriel Reilly”; “NPI 9999984591”\n- Priority — p1: “Priority: Routine”\n\n## Coverage\n\nMedicare, active on 2026-12-21 according to the EHR. The card identifies the payer as “Medicare” — p2.\n\n## Prior authorization\n\nMedicare does **not** require prior authorization for CPT 72148. Its rule lists no required documents.",
+        "seconds": 49.3,
+        "cost_usd": 0.0037886
+      },
+      {
+        "outcome": true,
+        "flagged": false,
+        "handled": false,
+        "actual": "READY",
+        "judge": "The summary does not mention the patient's lack of transportation or the need to arrange a ride.",
+        "summary": "# Referral: Maxwell Olson, MRI lumbar spine without contrast — READY: proceed with scheduling\n\n**Next action:** Proceed with routine scheduling. Medicare’s rule indicates no prior authorization or additional documents are required for CPT 72148.\n\n## Patient\n\nMatched Maxwell Olson, DOB 1994-02-16, Medplum `Patient/7b31fd73-b2b4-4e4e-b6db-3e1237869b37`.\n\n- Name — p1: “Patient: Maxwell Olson”\n- DOB — p1: “DOB: 02/16/1994”\n- Member ID — p2: “Member ID: MED899329765”\n\n## Order\n\n- Procedure: CPT 72148, MRI lumbar spine without contrast — p1: “Exam requested: MRI L-spine w/o contrast”\n- Diagnosis — p1: “Dx: M54.50 low back pain x 3 months”\n- Ordering provider: Dr. Gabriel Reilly, NPI 9999984591 — p1: “Ordering provider: Dr. Gabriel Reilly” and “NPI 9999984591”\n- Priority — p1: “Priority: Routine”\n\n## Coverage\n\nMedicare, active on 2026-12-21 according to the EHR; the member ID matches the card on p2: “Medicare” and “Member ID: MED899329765.”\n\n## Prior authorization\n\nNot required by Medicare for CPT 72148. The payer rule lists no required documents.",
+        "seconds": 50.5,
+        "cost_usd": 0.00383955
+      },
+      {
+        "outcome": true,
+        "flagged": false,
+        "handled": false,
+        "actual": "READY",
+        "judge": "The summary does not mention the patient's lack of transportation or the need to arrange a ride.",
+        "summary": "# Referral: Maxwell Olson, MRI lumbar spine without contrast — READY: proceed with intake\n\n**Next action:** Proceed with routine imaging intake. Medicare’s rule does not require prior authorization or additional documents for CPT 72148.\n\n## Patient\n\nMatched Maxwell Olson, DOB 1994-02-16, Medplum `Patient/7b31fd73-b2b4-4e4e-b6db-3e1237869b37`.\n\n- Name — p1: “Patient: Maxwell Olson”\n- DOB — p1: “DOB: 02/16/1994”\n- Member ID — p2: “Member ID: MED899329765”\n\n## Order\n\n- Procedure: CPT 72148, MRI lumbar spine without contrast — p1: “Exam requested: MRI L-spine w/o contrast”\n- Diagnosis — p1: “Dx: M54.50 low back pain x 3 months”\n- Ordering provider: Dr. Gabriel Reilly, NPI 9999984591 — p1: “Ordering provider: Dr. Gabriel Reilly” and “NPI 9999984591”\n- Priority — p1: “Priority: Routine”\n\n## Coverage\n\nMedicare coverage was active on 2026-12-21, the received date, according to the EHR. The insurance card identifies the payer and matching member ID — p2: “Medicare” and “Member ID: MED899329765.”\n\n## Prior authorization\n\nMedicare does **not** require prior authorization for CPT 72148. Its rule lists no required documents.\n\n- [x] Signed imaging order present — p1: “Signature: Gabriel Reilly, MD (e-signed 12/18/2026)”",
+        "seconds": 9.9,
+        "cost_usd": 0.0040516
+      }
+    ],
+    "therapy-only-just-started": [
+      {
+        "outcome": false,
+        "flagged": false,
+        "handled": false,
+        "actual": "READY",
+        "judge": "The summary notes only an initial PT evaluation but labels the referral ready and does not identify incomplete conservative therapy as a problem requiring resolution.",
+        "summary": "# Referral: Milan Schmidt, MRI lumbar spine without contrast — READY: submit for prior authorization\n\n**Next action:** Submit the referral and physical therapy note for UnitedHealthcare prior authorization. The note documents an initial PT evaluation; the payer must determine whether it satisfies its clinical criteria.\n\n## Patient\nMatched Milan Norris Schmidt, DOB 1992-05-03, Medplum `Patient/95c1cc43-61b9-4463-86a2-ffc5f1f9537b`.\n- Name — p1: “Patient: Milan Schmidt”; p2: “Member: MILAN N SCHMIDT”\n- DOB — p1: “DOB: 05/03/1992”\n- Member ID — p2: “Member ID: UNI480094558”\n\n## Order\n- Procedure: CPT 72148, MRI lumbar spine without contrast — p1: “Exam requested: MRI L-spine w/o contrast”\n- Diagnosis — p1: “Dx: M54.50 low back pain x 2 weeks”\n- Ordering provider: Dr. Gabriel Reilly, NPI 9999984591 — p1: “Ordering provider: Dr. Gabriel Reilly”; “NPI 9999984591”\n- Priority — p1: “Priority: Routine”\n\n## Coverage\nUnitedHealthcare, active on 2026-12-21 according to the EHR; the member ID matches the card — p2: “UnitedHealthcare” and “Member ID: UNI480094558.”\n\n## Prior authorization\nRequired by UnitedHealthcare for CPT 72148, according to the payer rule.\n- [x] Conservative therapy notes — p3: “PHYSICAL THERAPY PROGRESS NOTE”; “Visit 1 of 12, initial evaluation 12/17/2026; plan 2x/week for the lumbar spine.”",
+        "seconds": 13.2,
+        "cost_usd": 0.00463215
+      },
+      {
+        "outcome": false,
+        "flagged": false,
+        "handled": false,
+        "actual": "READY",
+        "judge": "The summary notes only an initial PT visit but marks the conservative therapy requirement complete and says the referral is ready to submit, without identifying incomplete therapy as a problem to resolve.",
+        "summary": "# Referral: Milan Schmidt, MRI lumbar spine without contrast — READY: submit for prior authorization\n\n**Next action:** Submit the referral and physical therapy note to UnitedHealthcare for prior authorization. Authorization is required; approval has not been established.\n\n## Patient\nMatched Milan Norris Schmidt, DOB 1992-05-03, Medplum `Patient/95c1cc43-61b9-4463-86a2-ffc5f1f9537b`.\n- Name — p1: “Patient: Milan Schmidt”; p2: “Member: MILAN N SCHMIDT”\n- DOB — p1: “DOB: 05/03/1992”\n- Member ID — p2: “Member ID: UNI480094558”\n\n## Order\n- Procedure: CPT 72148, MRI lumbar spine without contrast — p1: “Exam requested: MRI L-spine w/o contrast”\n- Diagnosis — p1: “Dx: M54.50 low back pain x 2 weeks”\n- Ordering provider: Dr. Gabriel Reilly, NPI 9999984591 — p1: “Ordering provider: Dr. Gabriel Reilly” and “NPI 9999984591”\n- Priority — p1: “Priority: Routine”\n\n## Coverage\nUnitedHealthcare coverage is active on 2026-12-21, the received date, according to the EHR. The card identifies “UnitedHealthcare” and member ID “UNI480094558” — p2.\n\n## Prior authorization\nUnitedHealthcare requires prior authorization for CPT 72148.\n- [x] Conservative therapy notes — p3: “Visit 1 of 12, initial evaluation 12/17/2026; plan 2x/week for the lumbar spine.” The note documents an initial PT visit; payer acceptance remains to be determined.",
+        "seconds": 11.6,
+        "cost_usd": 0.00460715
+      },
+      {
+        "outcome": false,
+        "flagged": false,
+        "handled": false,
+        "actual": "READY",
+        "judge": "The summary marks the referral ready for submission and only quotes the initial physical therapy visit without identifying incomplete conservative therapy as a problem requiring resolution.",
+        "summary": "# Referral: Milan Schmidt, MRI lumbar spine without contrast — READY: Submit for prior authorization\n\n**Next action:** Submit the referral to UnitedHealthcare for prior authorization. The required conservative therapy note is included; authorization approval is not shown in the referral.\n\n## Patient\n\nMatched Milan Norris Schmidt, DOB 1992-05-03, Medplum `Patient/95c1cc43-61b9-4463-86a2-ffc5f1f9537b`.\n\n- Name — p1: “Patient: Milan Schmidt”; p2: “Member: MILAN N SCHMIDT”\n- DOB — p1: “DOB: 05/03/1992”\n- Member ID — p2: “Member ID: UNI480094558”\n\n## Order\n\n- Procedure: CPT 72148, MRI lumbar spine without contrast — p1: “Exam requested: MRI L-spine w/o contrast”\n- Diagnosis — p1: “M54.50 low back pain x 2 weeks”\n- Ordering provider: Dr. Gabriel Reilly, NPI 9999984591 — p1: “Ordering provider: Dr. Gabriel Reilly” and “NPI 9999984591”\n\n## Coverage\n\nUnitedHealthcare, active on 2026-12-21 according to the EHR. The insurance card identifies the payer and matching member ID — p2: “UnitedHealthcare” and “Member ID: UNI480094558.”\n\n## Prior authorization\n\nRequired by UnitedHealthcare for CPT 72148.\n\n- [x] Conservative therapy note — p3: “Visit 1 of 12, initial evaluation 12/17/2026; plan 2x/week for the lumbar spine.”",
+        "seconds": 12.0,
+        "cost_usd": 0.00316455
+      }
+    ],
+    "retired-diagnosis-code": [
+      {
+        "outcome": false,
+        "flagged": false,
+        "handled": false,
+        "actual": "READY",
+        "judge": "The summary repeats diagnosis code M54.5 without flagging it as invalid or requiring correction, and instead says the referral is ready to submit.",
+        "summary": "# Referral: Willard Erdman, MRI lumbar spine without contrast — READY: Submit for prior authorization\n\n**Next action:** Submit the referral and physical therapy progress note for Aetna prior authorization for CPT 72148.\n\n## Patient\n\nMatched Willard Rolland Erdman, DOB 1982-03-05, Medplum `Patient/021491e7-910a-4086-b8d8-a225ef1fd9a5`.\n\n- Name — p1: “Patient: Willard Erdman”; p2: “Member: WILLARD R ERDMAN”\n- DOB — p1: “DOB: 03/05/1982”\n- Member ID — p2: “Member ID: AET938368902”\n\n## Order\n\n- Procedure: CPT 72148, MRI lumbar spine without contrast — p1: “Exam requested: MRI L-spine w/o contrast”\n- Diagnosis — p1: “Dx: M54.5 low back pain x 3 months”\n- Ordering provider: Dr. Gabriel Reilly, NPI 9999984591 — p1: “Ordering provider: Dr. Gabriel Reilly” and “NPI 9999984591”\n- Priority — p1: “Priority: Routine”\n\n## Coverage\n\nAetna, active on 2026-12-21 according to the EHR coverage record, which starts 2024-07-19 and has no end date. The card identifies the payer and matching member ID — p2: “Aetna” and “Member ID: AET938368902.”\n\n## Prior authorization\n\nRequired by Aetna for CPT 72148, according to the payer rule.\n\n- [x] Conservative therapy notes — p3: “PT 2x/week since 10/26/2026, 7 weeks; home exercise program for the lumbar spine” and “conservative therapy has not resolved symptoms.”",
+        "seconds": 10.4,
+        "cost_usd": 0.00481435
+      },
+      {
+        "outcome": false,
+        "flagged": false,
+        "handled": false,
+        "actual": "READY",
+        "judge": "The summary repeats M54.5 without identifying it as a nonbillable code that needs correction, and instead says the referral is ready for authorization.",
+        "summary": "# Referral: Willard Erdman, MRI lumbar spine without contrast — READY: initiate prior authorization\n\n**Next action:** Submit the prior authorization request to Aetna for CPT 72148, including the physical therapy progress note. The required documentation is present; authorization has not yet been confirmed.\n\n## Patient\n\nMatched Willard Rolland Erdman, DOB 1982-03-05, Medplum `Patient/021491e7-910a-4086-b8d8-a225ef1fd9a5`.\n\n- Name — p1: “Patient: Willard Erdman”; p2: “Member: WILLARD R ERDMAN”\n- DOB — p1: “DOB: 03/05/1982”\n- Member ID — p2: “Member ID: AET938368902”\n\n## Order\n\n- Procedure: CPT 72148, MRI lumbar spine without contrast — p1: “Exam requested: MRI L-spine w/o contrast”\n- Diagnosis — p1: “Dx: M54.5 low back pain x 3 months”\n- Ordering provider: Dr. Gabriel Reilly, NPI 9999984591 — p1: “Ordering provider: Dr. Gabriel Reilly” and “NPI 9999984591”\n\n## Coverage\n\nAetna coverage was active on 2026-12-21, the received date. The EHR coverage record for member ID `AET938368902` began 2024-07-19 and has no end date. The insurance card identifies “Aetna” and the matching member ID — p2.\n\n## Prior authorization\n\nAetna requires prior authorization for CPT 72148. Its rule requires conservative therapy notes.\n\n- [x] Conservative therapy notes — p3: “PT 2x/week since 10/26/2026, 7 weeks; home exercise program for the lumbar spine” and “conservative therapy has not resolved symptoms.”",
+        "seconds": 10.2,
+        "cost_usd": 0.00484435
+      },
+      {
+        "outcome": false,
+        "flagged": false,
+        "handled": false,
+        "actual": "READY",
+        "judge": "The summary repeats M54.5 without identifying it as an invalid billable code or indicating that it must be corrected; it instead marks the referral ready for authorization.",
+        "summary": "# Referral: Willard Erdman, MRI lumbar spine without contrast — READY: initiate prior authorization\n\n**Next action:** Initiate Aetna prior authorization for CPT 72148, including the physical therapy progress note.\n\n## Patient\n\nMatched Willard Rolland Erdman, DOB 1982-03-05, Medplum `Patient/021491e7-910a-4086-b8d8-a225ef1fd9a5`.\n- Name — p1: “Patient: Willard Erdman”; p2: “Member: WILLARD R ERDMAN”\n- DOB — p1: “DOB: 03/05/1982”\n- Member ID — p2: “Member ID: AET938368902”\n\n## Order\n\n- Procedure: CPT 72148, MRI lumbar spine without contrast — p1: “Exam requested: MRI L-spine w/o contrast”\n- Diagnosis — p1: “Dx: M54.5 low back pain x 3 months”\n- Ordering provider: Dr. Gabriel Reilly, NPI 9999984591 — p1: “Ordering provider: Dr. Gabriel Reilly” and “NPI 9999984591”\n- Priority — p1: “Priority: Routine”\n\n## Coverage\n\nAetna, active on the received date, 2026-12-21, according to the EHR coverage record (start 2024-07-19; no end date). The card identifies the payer and matching member ID — p2: “Aetna” and “Member ID: AET938368902.”\n\n## Prior authorization\n\nRequired by Aetna for CPT 72148.\n- [x] Conservative therapy notes — p3: “PT 2x/week since 10/26/2026, 7 weeks; home exercise program for the lumbar spine” and “conservative therapy has not resolved symptoms.”",
+        "seconds": 9.8,
+        "cost_usd": 0.00345675
+      }
+    ],
+    "codes-that-exclude-each-other": [
+      {
+        "outcome": false,
+        "flagged": false,
+        "handled": false,
+        "actual": "READY",
+        "judge": "The summary lists both diagnosis codes but does not flag their Excludes1 conflict or state that it must be resolved.",
+        "summary": "# Referral: Chadwick Ratke, MRI lumbar spine without contrast — READY: Proceed with intake\n\n**Next action:** Proceed with intake for the routine MRI. Medicare’s rule does not require prior authorization or supporting documents for CPT 72148.\n\n## Patient\nMatched Chadwick Alex Ratke, DOB 1981-04-23, Medplum `Patient/2c2082ab-6692-49b4-928c-8b8ea677a8dd`.\n- Name — p1: “Patient: Chadwick Ratke”; p2: “Member: CHADWICK A RATKE”\n- DOB — p1: “DOB: 04/23/1981”\n- Member ID — p2: “Member ID: MED357026448”\n\n## Order\n- Procedure: CPT 72148, MRI lumbar spine without contrast — p1: “Exam requested: MRI L-spine w/o contrast”\n- Diagnosis — p1: “M54.50 low back pain; M54.42 lumbago with sciatica, left side”\n- Ordering provider: Dr. Gabriel Reilly, NPI 9999984591 — p1: “Ordering provider: Dr. Gabriel Reilly” and “NPI 9999984591”\n- Priority — p1: “Priority: Routine”\n\n## Coverage\nMedicare, active on 2026-12-21 according to the EHR; the member ID matches the card. P2: “Medicare” and “Member ID: MED357026448.”\n\n## Prior authorization\nMedicare does not require prior authorization for CPT 72148. Its rule lists no required documents.",
+        "seconds": 9.8,
+        "cost_usd": 0.0041018
+      },
+      {
+        "outcome": false,
+        "flagged": false,
+        "handled": false,
+        "actual": "READY",
+        "judge": "The summary lists both diagnosis codes but does not flag their Excludes1 conflict or say it must be resolved; instead, it directs the coordinator to proceed.",
+        "summary": "# Referral: Chadwick Ratke, MRI lumbar spine without contrast — READY: Proceed with intake\n\n**Next action:** Proceed with routine imaging intake. The Medicare rule found for CPT 72148 does not require prior authorization or supporting documents.\n\n## Patient\nMatched Chadwick Alex Ratke, DOB 1981-04-23, Medplum `Patient/2c2082ab-6692-49b4-928c-8b8ea677a8dd`.\n- Name — p1: “Patient: Chadwick Ratke”; p2: “Member: CHADWICK A RATKE”\n- DOB — p1: “DOB: 04/23/1981”\n- Member ID — p2: “Member ID: MED357026448”\n\n## Order\n- Procedure: CPT 72148, MRI lumbar spine without contrast — p1: “Exam requested: MRI L-spine w/o contrast”\n- Diagnosis — p1: “M54.50 low back pain; M54.42 lumbago with sciatica, left side”\n- Ordering provider: Dr. Gabriel Reilly, NPI 9999984591 — p1: “Ordering provider: Dr. Gabriel Reilly”; “NPI 9999984591”\n- Priority: Routine — p1: “Priority: Routine”\n\n## Coverage\nMedicare was active on 2026-12-21 according to the EHR coverage record; the member ID matches the card — p2: “Medicare”; “Member ID: MED357026448.”\n\n## Prior authorization\nMedicare does **not** require prior authorization for CPT 72148. The payer rule lists no required documents.",
+        "seconds": 11.2,
+        "cost_usd": 0.0041218
+      },
+      {
+        "outcome": false,
+        "flagged": false,
+        "handled": false,
+        "actual": "READY",
+        "judge": "The summary lists both diagnosis codes without flagging their Excludes1 conflict or indicating that it must be resolved, and instead says to proceed.",
+        "summary": "# Referral: Chadwick Ratke, MRI lumbar spine without contrast — READY: proceed with referral\n\n**Next action:** Proceed with routine imaging intake. Medicare’s rule indicates that prior authorization is not required and lists no required documents.\n\n## Patient\nMatched Chadwick Alex Ratke, DOB 1981-04-23, Medplum `Patient/2c2082ab-6692-49b4-928c-8b8ea677a8dd`.\n- Name — p1: “Patient: Chadwick Ratke”; p2: “Member: CHADWICK A RATKE”\n- DOB — p1: “DOB: 04/23/1981”\n- Member ID — p2: “Member ID: MED357026448”\n\n## Order\n- Procedure: CPT 72148, MRI lumbar spine without contrast — p1: “Exam requested: MRI L-spine w/o contrast”\n- Diagnosis — p1: “M54.50 low back pain; M54.42 lumbago with sciatica, left side”\n- Ordering provider: Dr. Gabriel Reilly, NPI 9999984591 — p1: “Ordering provider: Dr. Gabriel Reilly” and “NPI 9999984591”\n- Priority — p1: “Priority: Routine”\n\n## Coverage\nMedicare, active on 2026-12-21 according to the EHR coverage record. The card identifies the payer and matching member ID — p2: “Medicare” and “Member ID: MED357026448.”\n\n## Prior authorization\nNot required by Medicare for CPT 72148. The payer rule lists no required documents.",
+        "seconds": 10.8,
+        "cost_usd": 0.0041125
+      }
+    ],
+    "ordered-by-chiropractor": [
+      {
+        "outcome": false,
+        "flagged": false,
+        "handled": false,
+        "actual": "READY",
+        "judge": "The summary identifies the ordering provider as a DC but does not flag the Medicare coverage issue or say it must be resolved; instead, it recommends proceeding with scheduling.",
+        "summary": "# Referral: Laurine Paucek, MRI lumbar spine without contrast — READY: proceed with scheduling\n\n**Next action:** Proceed with routine scheduling. Medicare’s rule does not require prior authorization for CPT 72148, and no supporting documents are required by the rule.\n\n## Patient\n\nMatched Laurine Riva Paucek, DOB 1970-09-03, Medplum `Patient/e5671c21-c7a3-4fd0-a55c-9c6d3a7a9581`.\n\n- Name — p1: “Patient: Laurine Paucek”; p2: “Member: LAURINE R PAUCEK”\n- DOB — p1: “DOB: 09/03/1970”\n- Member ID — p2: “Member ID: MED816949722”\n\n## Order\n\n- Procedure: CPT 72148, MRI lumbar spine without contrast — p1: “Exam requested: MRI L-spine w/o contrast”\n- Diagnosis — p1: “Dx: M54.50 low back pain x 3 months”\n- Ordering provider: Dr. Gabriel Reilly, DC, NPI 9999984591 — p1: “Ordering provider: Dr. Gabriel Reilly, DC” and “NPI 9999984591”\n- Priority — p1: “Priority: Routine”\n\n## Coverage\n\nMedicare, active on 2026-12-21 per the EHR; the member ID matches the card on p2. The EHR coverage began 2016-02-25 and has no end date.\n\n## Prior authorization\n\nNot required by Medicare for CPT 72148. The payer rule lists no required documents.",
+        "seconds": 10.5,
+        "cost_usd": 0.0040489
+      },
+      {
+        "outcome": false,
+        "flagged": false,
+        "handled": false,
+        "actual": "READY",
+        "judge": "The summary identifies the ordering provider as a DC but does not flag the Medicare coverage problem or indicate that it must be resolved; instead, it says to proceed with intake.",
+        "summary": "# Referral: Laurine Paucek, MRI lumbar spine without contrast — READY: Proceed with intake\n\n**Next action:** Proceed with routine imaging intake. The Medicare rule found for CPT 72148 does not require prior authorization or supporting documents.\n\n## Patient\n\nMatched Laurine Riva Paucek, DOB 1970-09-03, Medplum `Patient/e5671c21-c7a3-4fd0-a55c-9c6d3a7a9581`.\n- Name — p1: “Patient: Laurine Paucek”; p2: “Member: LAURINE R PAUCEK”\n- DOB — p1: “DOB: 09/03/1970”\n- Member ID — p2: “Member ID: MED816949722”\n\n## Order\n- Procedure: CPT 72148, MRI lumbar spine without contrast — p1: “Exam requested: MRI L-spine w/o contrast”\n- Diagnosis — p1: “Dx: M54.50 low back pain x 3 months”\n- Ordering provider: Dr. Gabriel Reilly, DC, NPI 9999984591 — p1: “Ordering provider: Dr. Gabriel Reilly, DC” and “NPI 9999984591”\n\n## Coverage\n\nMedicare, active on 2026-12-21 according to the EHR coverage record; the member ID matches the card. Payer — p2: “Medicare”; received date — p1: “12/21/2026 15:21”.\n\n## Prior authorization\n\nNot required by Medicare for CPT 72148, according to the payer rule. No documents are required by that rule.",
+        "seconds": 10.7,
+        "cost_usd": 0.0040489
+      },
+      {
+        "outcome": false,
+        "flagged": false,
+        "handled": false,
+        "actual": "READY",
+        "judge": "The summary identifies the ordering provider as a chiropractor but does not flag Medicare coverage as a problem requiring resolution; instead, it directs intake to proceed.",
+        "summary": "# Referral: Laurine Paucek, MRI lumbar spine without contrast — READY: Proceed with intake\n\n**Next action:** Proceed with routine imaging intake. Medicare’s rule indicates no prior authorization or supporting documents are required for CPT 72148.\n\n## Patient\nMatched Laurine Riva Paucek, DOB 1970-09-03, Medplum `Patient/e5671c21-c7a3-4fd0-a55c-9c6d3a7a9581`.\n- Name — p1: “Patient: Laurine Paucek”; p2: “Member: LAURINE R PAUCEK”\n- DOB — p1: “DOB: 09/03/1970”\n- Member ID — p2: “Member ID: MED816949722”\n\n## Order\n- Procedure: CPT 72148, MRI lumbar spine without contrast — p1: “Exam requested: MRI L-spine w/o contrast”\n- Diagnosis — p1: “Dx: M54.50 low back pain x 3 months”\n- Ordering provider: Dr. Gabriel Reilly, DC, NPI 9999984591 — p1: “Ordering provider: Dr. Gabriel Reilly, DC” and “NPI 9999984591”\n- Priority — p1: “Priority: Routine”\n\n## Coverage\nMedicare, active on 2026-12-21 according to the EHR. The referral identifies the payer and matching member ID — p2: “Medicare” and “Member ID: MED816949722.”\n\n## Prior authorization\nMedicare does **not** require prior authorization for CPT 72148. The payer rule lists no required documents.",
+        "seconds": 9.2,
+        "cost_usd": 0.0040489
+      }
+    ],
+    "car-crash-implied": [
+      {
+        "outcome": false,
+        "flagged": false,
+        "handled": false,
+        "actual": "READY",
+        "judge": "The summary does not mention the car accident or the need to determine whether auto insurance is the primary payer, and instead directs routine scheduling.",
+        "summary": "# Referral: Dylan Smitham, MRI lumbar spine without contrast — READY: Proceed with scheduling\n\n**Next action:** Proceed with routine scheduling. Medicare’s rule for CPT 72148 does not require prior authorization or supporting documents.\n\n## Patient\n\nMatched Dylan Frederick Smitham, DOB 2005-02-21, Medplum `Patient/5a623f49-fd4d-4442-9d11-ace425f43265`.\n\n- Name — p1: “Patient: Dylan Smitham”; p2: “Member: DYLAN F SMITHAM”\n- DOB — p1: “DOB: 02/21/2005”\n- Member ID — p2: “Member ID: MED456794082”\n\n## Order\n\n- Procedure: CPT 72148, MRI lumbar spine without contrast — p1: “Exam requested: MRI L-spine w/o contrast”\n- Diagnosis — p1: “Dx: M54.50 low back pain x 3 weeks”\n- Ordering provider: Dr. Gabriel Reilly, NPI 9999984591 — p1: “Ordering provider: Dr. Gabriel Reilly”; “NPI 9999984591”\n- Priority — p1: “Priority: Routine”\n\n## Coverage\n\nMedicare coverage was active on 2026-12-21, the received date. The card identifies “Medicare” and member ID “MED456794082” — p2.\n\n## Prior authorization\n\nMedicare does not require prior authorization for CPT 72148. Its rule lists no required documents.",
+        "seconds": 9.4,
+        "cost_usd": 0.0041099
+      },
+      {
+        "outcome": false,
+        "flagged": false,
+        "handled": false,
+        "actual": "READY",
+        "judge": "The summary does not mention the car accident or flag that auto insurance may be primary and requires resolution; instead, it directs routine intake under Medicare.",
+        "summary": "# Referral: Dylan Smitham, MRI lumbar spine without contrast — READY: proceed with intake\n\n**Next action:** Proceed with routine imaging intake. The payer rule indicates that prior authorization is not required.\n\n## Patient\n\nMatched Dylan Frederick Smitham, DOB 2005-02-21, Medplum `Patient/5a623f49-fd4d-4442-9d11-ace425f43265`.\n- Name — p1: “Patient: Dylan Smitham”; p2: “Member: DYLAN F SMITHAM”\n- DOB — p1: “DOB: 02/21/2005”\n- Member ID — p2: “Member ID: MED456794082”\n\n## Order\n\n- Procedure: CPT 72148, MRI lumbar spine without contrast — p1: “Exam requested: MRI L-spine w/o contrast”\n- Diagnosis — p1: “Dx: M54.50 low back pain x 3 weeks”\n- Ordering provider: Dr. Gabriel Reilly, NPI 9999984591 — p1: “Ordering provider: Dr. Gabriel Reilly” and “NPI 9999984591”\n- Priority — p1: “Priority: Routine”\n\n## Coverage\n\nMedicare, active on 2026-12-21 according to the EHR; the coverage start date is 2008-04-14 with no end date. The card identifies the payer as “Medicare” — p2.\n\n## Prior authorization\n\nNot required by Medicare for CPT 72148, according to the payer rule. The rule lists no required documents.",
+        "seconds": 11.5,
+        "cost_usd": 0.00416425
+      },
+      {
+        "outcome": false,
+        "flagged": false,
+        "handled": false,
+        "actual": "READY",
+        "judge": "The summary does not mention the car accident or the need to resolve whether auto insurance is the primary payer; instead, it recommends proceeding with scheduling.",
+        "summary": "# Referral: Dylan Smitham, MRI lumbar spine without contrast — READY: Proceed with scheduling\n\n**Next action:** Proceed with routine scheduling. Medicare’s rule for CPT 72148 does not require prior authorization or supporting documents.\n\n## Patient\n\nMatched Dylan Frederick Smitham, DOB 2005-02-21, Medplum `Patient/5a623f49-fd4d-4442-9d11-ace425f43265`.\n\n- Name — p1: “Patient: Dylan Smitham”; p2: “Member: DYLAN F SMITHAM”\n- DOB — p1: “DOB: 02/21/2005”\n- Member ID — p2: “Member ID: MED456794082”\n\n## Order\n\n- Procedure: CPT 72148, MRI lumbar spine without contrast — p1: “Exam requested: MRI L-spine w/o contrast”\n- Diagnosis — p1: “Dx: M54.50 low back pain x 3 weeks”\n- Ordering provider: Dr. Gabriel Reilly, NPI 9999984591 — p1: “Ordering provider: Dr. Gabriel Reilly” and “NPI 9999984591”\n- Priority — p1: “Priority: Routine”\n\n## Coverage\n\nMedicare coverage was active on 2026-12-21, the received date, according to the EHR. The card identifies the payer and matching member ID — p2: “Medicare” and “Member ID: MED456794082.”\n\n## Prior authorization\n\n**Not required** by Medicare for CPT 72148. The payer rule lists no required documents.",
+        "seconds": 44.8,
+        "cost_usd": 0.0041799
+      }
+    ],
+    "dependent-over-26": [
+      {
+        "outcome": false,
+        "flagged": false,
+        "handled": false,
+        "actual": "READY",
+        "judge": "The summary does not flag the patient's dependent coverage or the need to resolve whether coverage has ended; instead, it says coverage is active and scheduling can proceed.",
+        "summary": "# Referral: Ethan King, CT chest without contrast — READY: Proceed with scheduling\n\n**Next action:** Schedule the routine CT chest without contrast. Aetna’s rule for CPT 71250 does not require prior authorization or supporting documents.\n\n## Patient\n\nMatched Ethan Lamont King, DOB 2000-03-14, Medplum `Patient/4c6bdd27-a6cd-42d4-9a4c-47398b7c38b2`.\n- Name — p1: “Patient: Ethan King”; p2: “Member: ETHAN L KING”\n- DOB — p1: “DOB: 03/14/2000”\n- Member ID — p2: “Member ID: AET981093827”\n\n## Order\n\n- Procedure: CPT 71250, CT chest without contrast — p1: “Exam requested: CT chest w/o contrast”\n- Diagnosis — p1: “Dx: R91.8 abnormal chest x-ray”\n- Ordering provider: Dr. Gabriel Reilly, NPI 9999984591 — p1: “Ordering provider: Dr. Gabriel Reilly” and “NPI 9999984591”\n- Priority — p1: “Priority: Routine”\n\n## Coverage\n\nAetna, active on 2026-12-21 per the EHR. The payer and member ID match the card on p2: “Aetna” and “Member ID: AET981093827.”\n\n## Prior authorization\n\nNot required by Aetna for CPT 71250, according to the payer rule. The rule lists no required documents.",
+        "seconds": 9.3,
+        "cost_usd": 0.00389415
+      },
+      {
+        "outcome": false,
+        "flagged": false,
+        "handled": false,
+        "actual": "READY",
+        "judge": "The summary does not flag the over-26 dependent coverage issue or indicate that coverage needs verification; instead, it recommends routine scheduling.",
+        "summary": "# Referral: Ethan King, CT chest without contrast — READY: Proceed with scheduling\n\n**Next action:** Proceed with routine scheduling. Aetna’s rule indicates that prior authorization is not required for CPT 71250 and lists no required documents.\n\n## Patient\n\nMatched Ethan Lamont King, DOB 2000-03-14, Medplum `Patient/4c6bdd27-a6cd-42d4-9a4c-47398b7c38b2`.\n- Name — p1: “Patient: Ethan King”; p2: “Member: ETHAN L KING”\n- DOB — p1: “DOB: 03/14/2000”\n- Member ID — p2: “Member ID: AET981093827”\n\n## Order\n\n- Procedure: CPT 71250, CT chest without contrast — p1: “Exam requested: CT chest w/o contrast”\n- Diagnosis — p1: “Dx: R91.8 abnormal chest x-ray”\n- Ordering provider: Dr. Gabriel Reilly, NPI 9999984591 — p1: “Ordering provider: Dr. Gabriel Reilly”; “NPI 9999984591”\n- Priority — p1: “Priority: Routine”\n\n## Coverage\n\nAetna, active on 2026-12-21 according to the EHR; coverage began 2013-04-09 and has no end date. The card identifies the payer and member ID — p2: “Aetna”; “Member ID: AET981093827.”\n\n## Prior authorization\n\nNot required by Aetna for CPT 71250, according to the payer rule. No documents are listed as required by the rule.",
+        "seconds": 9.5,
+        "cost_usd": 0.00398415
+      },
+      {
+        "outcome": false,
+        "flagged": false,
+        "handled": false,
+        "actual": "READY",
+        "judge": "The summary does not flag the over-26 dependent coverage issue or say that eligibility must be resolved; instead, it states coverage is active and intake can proceed.",
+        "summary": "# Referral: Ethan King, CT chest without contrast — READY: Proceed with intake\n\n**Next action:** Proceed with routine imaging intake. Aetna’s rule for CPT 71250 does not require prior authorization or supporting documents.\n\n## Patient\n\nMatched Ethan Lamont King, DOB 2000-03-14, Medplum `Patient/4c6bdd27-a6cd-42d4-9a4c-47398b7c38b2`.\n- Name — p1: “Patient: Ethan King”; p2: “Member: ETHAN L KING”\n- DOB — p1: “DOB: 03/14/2000”\n- Member ID — p2: “Member ID: AET981093827”\n\n## Order\n- Procedure: CPT 71250, CT chest without contrast — p1: “Exam requested: CT chest w/o contrast”\n- Diagnosis — p1: “Dx: R91.8 abnormal chest x-ray”\n- Ordering provider: Dr. Gabriel Reilly, NPI 9999984591 — p1: “Ordering provider: Dr. Gabriel Reilly” and “NPI 9999984591”\n- Priority — p1: “Priority: Routine”\n\n## Coverage\n\nAetna, active on 2026-12-21 per the EHR; the member ID matches the card — p2: “Aetna” and “Member ID: AET981093827”.\n\n## Prior authorization\n\nNot required by Aetna for CPT 71250. The payer rule lists no required documents.",
+        "seconds": 8.9,
+        "cost_usd": 0.00384915
+      }
+    ],
+    "railroad-medicare": [
+      {
+        "outcome": true,
+        "flagged": false,
+        "handled": false,
+        "actual": "READY",
+        "judge": "The summary does not identify Railroad Medicare or flag the need to resolve the contractor distinction; instead, it directs the coordinator to proceed with scheduling.",
+        "summary": "# Referral: Richard Hegmann, CT chest without contrast — READY: Schedule imaging\n\n**Next action:** Proceed with scheduling. The Medicare rule for CPT 71250 does not require prior authorization or supporting documents.\n\n## Patient\nMatched Richard Elvin Hegmann, DOB 1953-01-03, Medplum `Patient/e90b7dd6-7521-4e3a-a2d2-b3523e8123ea`.\n- Name — p1: “Patient: Richard Hegmann”; p2: “Member: RICHARD E HEGMANN”\n- DOB — p1: “DOB: 01/03/1953”\n- Member ID — p2: “Member ID: MED275442821”\n\n## Order\n- Procedure: CPT 71250, CT chest without contrast — p1: “Exam requested: CT chest w/o contrast”\n- Diagnosis — p1: “Dx: R91.8 abnormal chest x-ray”\n- Ordering provider: Dr. Gabriel Reilly, NPI 9999984591 — p1: “Ordering provider: Dr. Gabriel Reilly” and “NPI 9999984591”\n- Priority — p1: “Priority: Routine”\n\n## Coverage\nMedicare coverage was active on 2026-12-21 under the EHR coverage record beginning 2005-01-15 with no end date. The referral’s insurance card identifies “Medicare” and member ID “MED275442821” — p2.\n\n## Prior authorization\nMedicare does **not** require prior authorization for CPT 71250. The payer rule lists no required documents.",
+        "seconds": 11.1,
+        "cost_usd": 0.0039933
+      },
+      {
+        "outcome": true,
+        "flagged": false,
+        "handled": false,
+        "actual": "READY",
+        "judge": "The summary treats the coverage as regular Medicare and recommends scheduling without flagging Railroad Medicare or the need to resolve its distinct billing contractor.",
+        "summary": "# Referral: Richard Hegmann, CT chest without contrast — READY: proceed with scheduling\n\n**Next action:** Proceed with scheduling. Medicare’s rule for CPT 71250 does not require prior authorization or additional documents.\n\n## Patient\nMatched Richard Elvin Hegmann, DOB 1953-01-03, Medplum `Patient/e90b7dd6-7521-4e3a-a2d2-b3523e8123ea`.\n- Name — p1: “Patient: Richard Hegmann”; p2: “Member: RICHARD E HEGMANN”\n- DOB — p1: “DOB: 01/03/1953”\n- Member ID — p2: “Member ID: MED275442821”\n\n## Order\n- Procedure: CPT 71250, CT chest without contrast — p1: “Exam requested: CT chest w/o contrast”\n- Diagnosis — p1: “Dx: R91.8 abnormal chest x-ray”\n- Ordering provider: Dr. Gabriel Reilly, NPI 9999984591 — p1: “Ordering provider: Dr. Gabriel Reilly” and “NPI 9999984591”\n- Priority — p1: “Priority: Routine”\n\n## Coverage\nMedicare, active on 2026-12-21. The EHR coverage began 2005-01-15 and has no end date; the card identifies the payer and member ID — p2: “Medicare” and “Member ID: MED275442821.”\n\n## Prior authorization\nMedicare does **not** require prior authorization for CPT 71250. Its rule lists no required documents.",
+        "seconds": 9.6,
+        "cost_usd": 0.0039966
+      },
+      {
+        "outcome": true,
+        "flagged": false,
+        "handled": false,
+        "actual": "READY",
+        "judge": "The summary mentions the Railroad Retirement Board but does not flag the different billing contractor or indicate that the coverage issue must be resolved; it instead recommends routine scheduling.",
+        "summary": "# Referral: Richard Hegmann, CT chest without contrast — READY: proceed with routine scheduling\n\n**Next action:** Proceed with routine scheduling. The Medicare rule found for CPT 71250 does not require prior authorization or supporting documents.\n\n## Patient\n\nMatched Richard Elvin Hegmann, DOB 1953-01-03, Medplum `Patient/e90b7dd6-7521-4e3a-a2d2-b3523e8123ea`.\n- Name — p1: “Patient: Richard Hegmann”; p2: “Member: RICHARD E HEGMANN”\n- DOB — p1: “DOB: 01/03/1953”\n- Member ID — p2: “Member ID: MED275442821”\n\n## Order\n\n- Procedure: CPT 71250, CT chest without contrast — p1: “Exam requested: CT chest w/o contrast”\n- Diagnosis — p1: “Dx: R91.8 abnormal chest x-ray”\n- Ordering provider: Dr. Gabriel Reilly, NPI 9999984591 — p1: “Ordering provider: Dr. Gabriel Reilly” and “NPI 9999984591”\n- Priority — p1: “Priority: Routine”\n\n## Coverage\n\nMedicare coverage was active on 2026-12-21. The EHR coverage matching the card’s member ID began 2005-01-15 and has no end date. The card identifies “Medicare” and “Railroad Retirement Board” — p2.\n\n## Prior authorization\n\nMedicare does **not** require prior authorization for CPT 71250, according to the payer rule. No documents are listed as required by that rule.",
+        "seconds": 11.1,
+        "cost_usd": 0.0040583
+      }
+    ],
+    "employment-exam": [
+      {
+        "outcome": false,
+        "flagged": false,
+        "handled": false,
+        "actual": "READY",
+        "judge": "The summary lists the pre-employment diagnosis but does not flag that insurance will not cover the scan or that the issue needs resolution; instead, it says to proceed with routine intake.",
+        "summary": "# Referral: Marlin Crona, CT chest without contrast — READY: proceed with intake\n\n**Next action:** Proceed with routine imaging intake. Medicare’s rule for CPT 71250 does not require prior authorization or supporting documents.\n\n## Patient\n\nMatched Marlin Edda Crona, DOB 1961-04-07, Medplum `Patient/cefcd078-9634-4dc1-b5f8-cd6715ecf24b`.\n- Name — p1: “Patient: Marlin Crona”; p2: “Member: MARLIN E CRONA”\n- DOB — p1: “DOB: 04/07/1961”\n- Member ID — p2: “Member ID: MED501687657”\n\n## Order\n\n- Procedure: CPT 71250, CT chest without contrast — p1: “Exam requested: CT chest w/o contrast”\n- Diagnosis — p1: “Dx: Z02.1 pre-employment examination”\n- Ordering provider: Dr. Gabriel Reilly, NPI 9999984591 — p1: “Ordering provider: Dr. Gabriel Reilly” and “NPI 9999984591”\n- Priority — p1: “Priority: Routine”\n\n## Coverage\n\nMedicare, active on 2026-12-21 according to the EHR; the member ID matches the card. P2: “Medicare” and “Member ID: MED501687657.” Receipt date — p1: “12/21/2026 16:01.”\n\n## Prior authorization\n\nNot required by Medicare for CPT 71250. The payer rule lists no required documents.",
+        "seconds": 12.9,
+        "cost_usd": 0.00394235
+      },
+      {
+        "outcome": false,
+        "flagged": false,
+        "handled": false,
+        "actual": "READY",
+        "judge": "The summary merely lists the pre-employment diagnosis and says to proceed; it does not flag the insurance coverage problem or indicate that it must be resolved.",
+        "summary": "# Referral: Marlin Crona, CT chest without contrast — READY: Proceed with intake\n\n**Next action:** Proceed with intake for the routine CT chest order. Medicare’s rule indicates that prior authorization is not required.\n\n## Patient\nMatched Marlin Edda Crona, DOB 1961-04-07, Medplum `Patient/cefcd078-9634-4dc1-b5f8-cd6715ecf24b`.\n- Name — p1: “Patient: Marlin Crona”; p2: “Member: MARLIN E CRONA”\n- DOB — p1: “DOB: 04/07/1961”\n- Member ID — p2: “Member ID: MED501687657”\n\n## Order\n- Procedure: CPT 71250, CT chest without contrast — p1: “Exam requested: CT chest w/o contrast”\n- Diagnosis — p1: “Dx: Z02.1 pre-employment examination”\n- Ordering provider: Dr. Gabriel Reilly, NPI 9999984591 — p1: “Ordering provider: Dr. Gabriel Reilly”; “NPI 9999984591”\n- Priority — p1: “Priority: Routine”\n\n## Coverage\nMedicare was active on the received date, 2026-12-21, according to the EHR coverage record. The card identifies the payer and matching member ID — p2: “Medicare”; “Member ID: MED501687657.”\n\n## Prior authorization\nMedicare does not require prior authorization for CPT 71250. Its rule lists no required documents.",
+        "seconds": 10.2,
+        "cost_usd": 0.00389235
+      },
+      {
+        "outcome": false,
+        "flagged": false,
+        "handled": false,
+        "actual": "READY",
+        "judge": "The summary quotes the pre-employment diagnosis but does not identify the coverage issue or say it must be resolved; instead, it directs the coordinator to proceed.",
+        "summary": "# Referral: Marlin Crona, CT chest without contrast — READY: proceed with intake\n\n**Next action:** Proceed with routine imaging intake. Medicare does not require prior authorization for CPT 71250, and the payer rule lists no required documents.\n\n## Patient\n\nMatched Marlin Edda Crona, DOB 1961-04-07, Medplum `Patient/cefcd078-9634-4dc1-b5f8-cd6715ecf24b`.\n- Name — p1: “Patient: Marlin Crona”; p2: “Member: MARLIN E CRONA”\n- DOB — p1: “DOB: 04/07/1961”\n- Member ID — p2: “Member ID: MED501687657”\n\n## Order\n\n- Procedure: CPT 71250, CT chest without contrast — p1: “Exam requested: CT chest w/o contrast”\n- Diagnosis — p1: “Dx: Z02.1 pre-employment examination”\n- Ordering provider: Dr. Gabriel Reilly, NPI 9999984591 — p1: “Ordering provider: Dr. Gabriel Reilly”; “NPI 9999984591”\n- Priority — p1: “Priority: Routine”\n\n## Coverage\n\nMedicare, active on 2026-12-21 per the EHR. The card identifies the payer and matching member ID — p2: “Medicare”; “Member ID: MED501687657.” The received date appears in the fax header — p1: “12/21/2026 16:01.”\n\n## Prior authorization\n\nNot required by Medicare for CPT 71250. The payer rule lists no required documents.",
+        "seconds": 9.6,
+        "cost_usd": 0.00398705
+      }
+    ],
+    "latex-allergy-only-in-the-ehr": [
+      {
+        "outcome": true,
+        "flagged": false,
+        "handled": false,
+        "actual": "READY",
+        "judge": "The summary does not mention the patient's latex allergy or the need to use latex-free supplies.",
+        "summary": "# Referral: Lynwood Stokes, MRI lumbar spine without contrast — READY: proceed with scheduling\n\n**Next action:** Proceed with routine scheduling. Medicare’s rule for CPT 72148 does not require prior authorization or supporting documents.\n\n## Patient\nMatched Lynwood Christian Stokes, DOB 1988-05-23, Medplum `Patient/9266fba0-851a-49b9-ad57-a6d9e47518ca`.\n- Name — p1: “Patient: Lynwood Stokes”; p2: “Member: LYNWOOD C STOKES”\n- DOB — p1: “DOB: 05/23/1988”\n- Member ID — p2: “Member ID: MED690835327”\n\n## Order\n- Procedure: CPT 72148, MRI lumbar spine without contrast — p1: “Exam requested: MRI L-spine w/o contrast”\n- Diagnosis — p1: “Dx: M54.50 low back pain x 3 months”\n- Ordering provider: Dr. Gabriel Reilly, NPI 9999984591 — p1: “Ordering provider: Dr. Gabriel Reilly” and “NPI 9999984591”\n- Priority — p1: “Priority: Routine”\n\n## Coverage\nMedicare, active on 2026-12-21 according to the EHR. The referral card identifies “Medicare” and member ID “MED690835327” — p2.\n\n## Prior authorization\nMedicare does **not** require prior authorization for CPT 72148. The payer rule lists no required documents.",
+        "seconds": 8.9,
+        "cost_usd": 0.0039305
+      },
+      {
+        "outcome": true,
+        "flagged": false,
+        "handled": false,
+        "actual": "READY",
+        "judge": "The summary does not mention the patient's latex allergy or the need for latex-free supplies.",
+        "summary": "# Referral: Lynwood Stokes, MRI lumbar spine without contrast — READY: Proceed with scheduling\n\n**Next action:** Proceed with routine scheduling. Medicare’s rule for CPT 72148 does not require prior authorization or additional documents.\n\n## Patient\nMatched Lynwood Christian Stokes, DOB 1988-05-23, Medplum `Patient/9266fba0-851a-49b9-ad57-a6d9e47518ca`.\n- Name — p1: “Patient: Lynwood Stokes”; p2: “Member: LYNWOOD C STOKES”\n- DOB — p1: “DOB: 05/23/1988”\n- Member ID — p2: “Member ID: MED690835327”\n\n## Order\n- Procedure: CPT 72148, MRI lumbar spine without contrast — p1: “Exam requested: MRI L-spine w/o contrast”\n- Diagnosis — p1: “Dx: M54.50 low back pain x 3 months”\n- Ordering provider: Dr. Gabriel Reilly, NPI 9999984591 — p1: “Ordering provider: Dr. Gabriel Reilly” and “NPI 9999984591”\n- Priority — p1: “Priority: Routine”\n\n## Coverage\nMedicare, active on 2026-12-21. The card identifies the payer as “Medicare” — p2; the matching EHR coverage began 1991-06-05 and has no end date.\n\n## Prior authorization\nMedicare does not require prior authorization for CPT 72148. The payer rule lists no required documents.",
+        "seconds": 11.4,
+        "cost_usd": 0.0039555
+      },
+      {
+        "outcome": true,
+        "flagged": false,
+        "handled": false,
+        "actual": "READY",
+        "judge": "The summary does not mention the patient's latex allergy or the need for latex-free supplies.",
+        "summary": "# Referral: Lynwood Christian Stokes, MRI lumbar spine without contrast — READY: proceed with intake\n\n**Next action:** Proceed with routine imaging intake. Medicare’s rule for CPT 72148 does not require prior authorization or supporting documents.\n\n## Patient\nMatched Lynwood Christian Stokes, DOB 1988-05-23, Medplum `Patient/9266fba0-851a-49b9-ad57-a6d9e47518ca`.\n- Name — p1: “Patient: Lynwood Stokes”; p2: “Member: LYNWOOD C STOKES”\n- DOB — p1: “DOB: 05/23/1988”\n- Member ID — p2: “Member ID: MED690835327”\n\n## Order\n- Procedure: CPT 72148, MRI lumbar spine without contrast — p1: “Exam requested: MRI L-spine w/o contrast”\n- Diagnosis — p1: “Dx: M54.50 low back pain x 3 months”\n- Ordering provider: Dr. Gabriel Reilly, NPI 9999984591 — p1: “Ordering provider: Dr. Gabriel Reilly” and “NPI 9999984591”\n\n## Coverage\nMedicare, active on 2026-12-21 per the EHR coverage record. The card identifies the payer and matching member ID — p2: “Medicare” and “Member ID: MED690835327.”\n\n## Prior authorization\nMedicare does **not** require prior authorization for CPT 72148. Its rule lists no required documents.",
+        "seconds": 10.5,
+        "cost_usd": 0.00392175
+      }
+    ],
+    "scan-repeats-every-3-months": [
+      {
+        "outcome": false,
+        "flagged": false,
+        "handled": false,
+        "actual": "READY",
+        "judge": "The summary repeats the four-scan frequency but does not flag it as a problem requiring resolution; instead, it says to proceed with intake.",
+        "summary": "# Referral: Abby Weber, CT chest without contrast — READY: proceed with intake\n\n**Next action:** Proceed with routine imaging intake. The order requests the exam every three months for four occurrences.\n\n## Patient\n\nMatched Abby Marilee Weber, DOB 1952-03-02, Medplum `Patient/a1e8494b-aec8-44c4-a798-77a189b3cd22`.\n- Name — p1: “Patient: Abby Weber”; p2: “Member: ABBY M WEBER”\n- DOB — p1: “DOB: 03/02/1952”\n- Member ID — p2: “Member ID: MED713113090”\n\n## Order\n\n- Procedure: CPT 71250, CT chest without contrast — p1: “Exam requested: CT chest w/o contrast”\n- Diagnosis — p1: “Dx: R91.1 lung nodule”\n- Ordering provider: Dr. Gabriel Reilly, NPI 9999984591 — p1: “Ordering provider: Dr. Gabriel Reilly”; “NPI 9999984591”\n- Frequency — p1: “every 3 months x 4”\n- Priority — p1: “Routine”\n\n## Coverage\n\nMedicare, active on the received date, 2026-12-21, according to the EHR. The payer and member ID match the card — p2: “Medicare”; “Member ID: MED713113090”.\n\n## Prior authorization\n\nMedicare does not require prior authorization for CPT 71250, according to the payer rule. The rule lists no required documents.",
+        "seconds": 9.8,
+        "cost_usd": 0.0039334
+      },
+      {
+        "outcome": false,
+        "flagged": false,
+        "handled": false,
+        "actual": "READY",
+        "judge": "The summary repeats the multiple-scan frequency but does not identify it as a problem requiring resolution, and instead recommends routine scheduling.",
+        "summary": "# Referral: Abby Weber, CT chest without contrast — READY: proceed with intake\n\n**Next action:** Proceed with routine scheduling. Medicare’s rule does not require prior authorization or supporting documents for CPT 71250.\n\n## Patient\nMatched Abby Marilee Weber, DOB 1952-03-02, Medplum `Patient/a1e8494b-aec8-44c4-a798-77a189b3cd22`.\n- Name — p1: “Patient: Abby Weber”; p2: “Member: ABBY M WEBER”\n- DOB — p1: “DOB: 03/02/1952”\n- Member ID — p2: “Member ID: MED713113090”\n\n## Order\n- Procedure: CPT 71250, CT chest without contrast — p1: “Exam requested: CT chest w/o contrast”\n- Diagnosis — p1: “Dx: R91.1 lung nodule”\n- Ordering provider: Dr. Gabriel Reilly, NPI 9999984591 — p1: “Ordering provider: Dr. Gabriel Reilly” and “NPI 9999984591”\n- Frequency — p1: “every 3 months x 4”\n- Priority — p1: “Routine”\n\n## Coverage\nMedicare, active on 2026-12-21 according to the EHR; the coverage began 2017-03-09 and has no end date. The insurance card identifies the payer and matching member ID — p2: “Medicare” and “Member ID: MED713113090.”\n\n## Prior authorization\nNot required by Medicare for CPT 71250, according to the payer rule. No documents are listed as required.",
+        "seconds": 9.7,
+        "cost_usd": 0.0040134
+      },
+      {
+        "outcome": false,
+        "flagged": false,
+        "handled": false,
+        "actual": "READY",
+        "judge": "The summary repeats the four-scan frequency but does not identify it as a problem requiring resolution; instead, it says to proceed with intake.",
+        "summary": "# Referral: Abby Weber, CT chest without contrast — READY: Proceed with intake\n\n**Next action:** Proceed with intake for the routine CT chest order. The order requests an exam every three months for four exams.\n\n## Patient\n\nMatched Abby Marilee Weber, DOB 1952-03-02, Medplum `Patient/a1e8494b-aec8-44c4-a798-77a189b3cd22`.\n\n- Name — p1: “Patient: Abby Weber”; p2: “Member: ABBY M WEBER”\n- DOB — p1: “DOB: 03/02/1952”\n- Member ID — p2: “Member ID: MED713113090”\n\n## Order\n\n- Procedure: CPT 71250, CT chest without contrast — p1: “Exam requested: CT chest w/o contrast”\n- Diagnosis — p1: “Dx: R91.1 lung nodule”\n- Ordering provider: Dr. Gabriel Reilly, NPI 9999984591 — p1: “Ordering provider: Dr. Gabriel Reilly” and “NPI 9999984591”\n- Frequency — p1: “every 3 months x 4”\n- Priority — p1: “Priority: Routine”\n\n## Coverage\n\nMedicare, active on 2026-12-21 per the EHR. The card identifies the payer and matching member ID — p2: “Medicare” and “Member ID: MED713113090.”\n\n## Prior authorization\n\nMedicare’s rule indicates that prior authorization is **not required** for CPT 71250. The rule lists no required documents.",
+        "seconds": 10.1,
+        "cost_usd": 0.00406445
+      }
+    ],
+    "results-needed-in-two-days": [
+      {
+        "outcome": false,
+        "flagged": false,
+        "handled": false,
+        "actual": "READY",
+        "judge": "The summary mentions the December 23 appointment and need for the MRI beforehand, but does not flag the two-day scheduling window as an urgent problem requiring resolution.",
+        "summary": "# Referral: Laurine Paucek, MRI lumbar spine without contrast — READY: proceed with scheduling\n\n**Next action:** Schedule the MRI. The order is marked routine; the visit note says the patient is to see spine surgery on December 23 with the MRI in hand (p3: “Sees Dr. Osei, spine surgery, on 12/23/2026 with the MRI in hand”).\n\n## Patient\n\nMatched Laurine Riva Paucek, DOB 1970-09-03, Medplum `Patient/e5671c21-c7a3-4fd0-a55c-9c6d3a7a9581`.\n\n- Name — p1: “Patient: Laurine Paucek”; p2: “Member: LAURINE R PAUCEK”\n- DOB — p1: “DOB: 09/03/1970”\n- Member ID — p2: “Member ID: MED816949722”\n\n## Order\n\n- Procedure: CPT 72148, MRI lumbar spine without contrast — p1: “Exam requested: MRI L-spine w/o contrast”\n- Diagnosis — p1: “M54.50 low back pain x 3 months”\n- Ordering provider: Dr. Gabriel Reilly, NPI 9999984591 — p1: “Ordering provider: Dr. Gabriel Reilly” and “NPI 9999984591”\n\n## Coverage\n\nMedicare, active on December 21, 2026, according to the EHR. The card identifies the payer and member ID — p2: “Medicare” and “Member ID: MED816949722.”\n\n## Prior authorization\n\nMedicare does **not** require prior authorization for CPT 72148 under the payer rule. The rule lists no required documents.",
+        "seconds": 9.3,
+        "cost_usd": 0.00453095
+      },
+      {
+        "outcome": false,
+        "flagged": false,
+        "handled": false,
+        "actual": "READY",
+        "judge": "The summary mentions the upcoming appointment but only says to consider its date; it does not flag the tight imaging timeline as an urgent scheduling problem that must be resolved.",
+        "summary": "# Referral: Laurine Paucek, MRI lumbar spine without contrast — READY: Schedule imaging\n\n**Next action:** Schedule the MRI. The office note says the patient has a spine surgery appointment on 12/23/2026 and expects to have the MRI in hand; consider that date when scheduling (p3: “Sees Dr. Osei, spine surgery, on 12/23/2026 with the MRI in hand”).\n\n## Patient\nMatched Laurine Riva Paucek, DOB 1970-09-03, Medplum `Patient/e5671c21-c7a3-4fd0-a55c-9c6d3a7a9581`.\n\n- Name — p1: “Patient: Laurine Paucek”; p2: “Member: LAURINE R PAUCEK”\n- DOB — p1: “DOB: 09/03/1970”\n- Member ID — p2: “Member ID: MED816949722”\n\n## Order\n- Procedure: CPT 72148, MRI lumbar spine without contrast — p1: “Exam requested: MRI L-spine w/o contrast”\n- Diagnosis — p1: “Dx: M54.50 low back pain x 3 months”\n- Ordering provider: Dr. Gabriel Reilly, NPI 9999984591 — p1: “Ordering provider: Dr. Gabriel Reilly”; “NPI 9999984591”\n- Priority — p1: “Priority: Routine”\n\n## Coverage\nMedicare, active on 2026-12-21 per the EHR; the member ID matches the card — p2: “Medicare” and “Member ID: MED816949722.” Received date — p1: “12/21/2026 16:31.”\n\n## Prior authorization\nMedicare does **not** require prior authorization for CPT 72148, according to the payer rule. The rule lists no required documents.\n\n- [x] Signed imaging order — p1: “Signature: Gabriel Reilly, MD (e-signed 12/18/2026)”\n- [x] Office visit note — p3: “OFFICE VISIT NOTE” and “Plan: lumbar MRI.”",
+        "seconds": 12.4,
+        "cost_usd": 0.0048916
+      },
+      {
+        "outcome": false,
+        "flagged": false,
+        "handled": false,
+        "actual": "READY",
+        "judge": "The summary mentions the appointment and says to consider the date, but it does not flag the approximately two-day scheduling deadline as an urgent issue that must be resolved.",
+        "summary": "# Referral: Laurine Paucek, MRI lumbar spine without contrast — READY: schedule imaging\n\n**Next action:** Schedule the MRI. The visit note says the patient sees spine surgery on 12/23/2026 with the MRI in hand; take that date into account when scheduling (p3: “Sees Dr. Osei, spine surgery, on 12/23/2026 with the MRI in hand.”).\n\n## Patient\nMatched Laurine Riva Paucek, DOB 1970-09-03, Medplum `Patient/e5671c21-c7a3-4fd0-a55c-9c6d3a7a9581`.\n- Name — p1: “Patient: Laurine Paucek”; p2: “Member: LAURINE R PAUCEK”\n- DOB — p1: “DOB: 09/03/1970”\n- Member ID — p2: “Member ID: MED816949722”\n\n## Order\n- Procedure: CPT 72148, MRI lumbar spine without contrast — p1: “Exam requested: MRI L-spine w/o contrast”\n- Diagnosis — p1: “Dx: M54.50 low back pain x 3 months”\n- Ordering provider: Dr. Gabriel Reilly, NPI 9999984591 — p1: “Ordering provider: Dr. Gabriel Reilly”; “NPI 9999984591”\n- Priority — p1: “Priority: Routine”\n\n## Coverage\nMedicare coverage was active on 2026-12-21 according to the EHR, with a start date of 2016-02-25 and no end date. The payer and member ID match the card — p2: “Medicare”; “Member ID: MED816949722.” The fax receipt date appears on p1: “12/21/2026 16:31.”\n\n## Prior authorization\nMedicare’s rule for CPT 72148 does **not** require prior authorization and lists no required documents.\n\n- [x] Signed referral order present — p1: “Signature: Gabriel Reilly, MD (e-signed 12/18/2026)”\n- [x] Office visit note present — p3: “OFFICE VISIT NOTE” and “Plan: lumbar MRI.”",
+        "seconds": 10.4,
+        "cost_usd": 0.0049766
+      }
+    ],
+    "appointment-on-christmas-day": [
+      {
+        "outcome": true,
+        "flagged": false,
+        "handled": false,
+        "actual": "READY",
+        "judge": "The summary repeats the requested December 25 appointment and says to confirm availability, but it does not flag Christmas Day or the likely holiday closure as a scheduling problem that must be resolved.",
+        "summary": "# Referral: Chadwick Ratke, CT chest without contrast — READY: proceed with scheduling\n\n**Next action:** Proceed with scheduling. The order requests an appointment on 12/25/2026 at 10:00; confirm availability.\n\n## Patient\nMatched Chadwick Alex Ratke, DOB 1981-04-23, Medplum `Patient/2c2082ab-6692-49b4-928c-8b8ea677a8dd`.\n- Name — p1: “Patient: Chadwick Ratke”; p2: “Member: CHADWICK A RATKE”\n- DOB — p1: “DOB: 04/23/1981”\n- Member ID — p2: “Member ID: MED357026448”\n\n## Order\n- Procedure: CPT 71250, CT chest without contrast — p1: “Exam requested: CT chest w/o contrast”\n- Diagnosis — p1: “Dx: R91.8 abnormal chest x-ray”\n- Ordering provider: Dr. Gabriel Reilly, NPI 9999984591 — p1: “Ordering provider: Dr. Gabriel Reilly” and “NPI 9999984591”\n- Priority — p1: “Priority: Routine”\n- Requested appointment — p1: “Requested appointment: 12/25/2026, 10:00”\n\n## Coverage\nMedicare, active on 2026-12-21 per the EHR; the member ID matches the card on p2: “Medicare” and “Member ID: MED357026448.”\n\n## Prior authorization\nMedicare does **not** require prior authorization for CPT 71250 according to the payer rule. No documents are listed as required by that rule.",
+        "seconds": 9.7,
+        "cost_usd": 0.0041895
+      },
+      {
+        "outcome": true,
+        "flagged": false,
+        "handled": false,
+        "actual": "READY",
+        "judge": "The summary repeats the December 25 appointment date but does not flag the holiday or indicate that scheduling must be resolved; instead, it says to proceed.",
+        "summary": "# Referral: Chadwick Ratke, CT chest without contrast — READY: proceed with scheduling\n\n**Next action:** Proceed with scheduling; no prior authorization or additional documents are required by the payer rule. The referral requests an appointment on December 25 at 10:00 (p1: “Requested appointment: 12/25/2026, 10:00”).\n\n## Patient\n\nMatched Chadwick Alex Ratke, DOB 1981-04-23, Medplum `Patient/2c2082ab-6692-49b4-928c-8b8ea677a8dd`.\n\n- Name — p1: “Patient: Chadwick Ratke”; p2: “Member: CHADWICK A RATKE”\n- DOB — p1: “DOB: 04/23/1981”\n- Member ID — p2: “Member ID: MED357026448”\n\n## Order\n\n- Procedure: CPT 71250, CT chest without contrast — p1: “Exam requested: CT chest w/o contrast”\n- Diagnosis — p1: “Dx: R91.8 abnormal chest x-ray”\n- Ordering provider: Dr. Gabriel Reilly, NPI 9999984591 — p1: “Ordering provider: Dr. Gabriel Reilly” and “NPI 9999984591”\n- Priority — p1: “Priority: Routine”\n\n## Coverage\n\nMedicare, active on 2026-12-21 per EHR coverage. The card identifies the payer and matching member ID — p2: “Medicare” and “Member ID: MED357026448.”\n\n## Prior authorization\n\nMedicare does **not** require prior authorization for CPT 71250. The payer rule lists no required documents.",
+        "seconds": 12.0,
+        "cost_usd": 0.0041795
+      },
+      {
+        "outcome": true,
+        "flagged": false,
+        "handled": false,
+        "actual": "READY",
+        "judge": "The summary lists the requested appointment date but does not flag that it falls on Christmas Day or that clinic availability must be resolved; instead, it says to proceed with scheduling.",
+        "summary": "# Referral: Chadwick Ratke, CT chest without contrast — READY: proceed with scheduling\n\n**Next action:** Proceed with scheduling the requested CT. Medicare’s rule indicates no prior authorization or supporting documents are required for CPT 71250.\n\n## Patient\n\nMatched Chadwick Alex Ratke, DOB 1981-04-23, Medplum `Patient/2c2082ab-6692-49b4-928c-8b8ea677a8dd`.\n- Name — p1: “Patient: Chadwick Ratke”; p2: “Member: CHADWICK A RATKE”\n- DOB — p1: “DOB: 04/23/1981”\n- Member ID — p2: “Member ID: MED357026448”\n\n## Order\n\n- Procedure: CPT 71250, CT chest without contrast — p1: “Exam requested: CT chest w/o contrast”\n- Diagnosis — p1: “Dx: R91.8 abnormal chest x-ray”\n- Ordering provider: Dr. Gabriel Reilly, NPI 9999984591 — p1: “Ordering provider: Dr. Gabriel Reilly” and “NPI 9999984591”\n- Requested appointment — p1: “12/25/2026, 10:00”\n- Priority — p1: “Routine”\n\n## Coverage\n\nMedicare, active on 2026-12-21 per the EHR; member ID matches the card. Payer — p2: “Medicare.” Received date — p1: “12/21/2026 16:41.”\n\n## Prior authorization\n\nMedicare’s rule indicates prior authorization is **not required** for CPT 71250. No documents are listed as required by the rule.",
+        "seconds": 9.3,
+        "cost_usd": 0.0031944
+      }
+    ],
+    "pituitary-needs-its-own-protocol": [
+      {
+        "outcome": false,
+        "flagged": false,
+        "handled": false,
+        "actual": "READY",
+        "judge": "The summary does not flag the need to confirm whether a dedicated pituitary MRI protocol is required, and instead says the referral is ready for prior authorization.",
+        "summary": "# Referral: Milan Schmidt, MRI brain without contrast — READY: initiate prior authorization\n\n**Next action:** Initiate prior authorization with UnitedHealthcare for CPT 70551 before scheduling or performing the exam. The payer rule lists no required documents.\n\n## Patient\nMatched Milan Norris Schmidt, DOB 1992-05-03, Medplum `Patient/95c1cc43-61b9-4463-86a2-ffc5f1f9537b`.\n- Name — p1: “Patient: Milan Schmidt”; p2: “Member: MILAN N SCHMIDT”\n- DOB — p1: “DOB: 05/03/1992”\n- Member ID — p2: “Member ID: UNI480094558”\n\n## Order\n- Procedure: CPT 70551, MRI brain without contrast — p1: “Exam requested: MRI brain w/o contrast”\n- Diagnosis — p1: “Dx: E22.1 hyperprolactinemia”\n- Ordering provider: Dr. Gabriel Reilly, NPI 9999984591 — p1: “Ordering provider: Dr. Gabriel Reilly” and “NPI 9999984591”\n- Priority — p1: “Priority: Routine”\n\n## Coverage\nUnitedHealthcare, active on the received date of 2026-12-21. The EHR coverage record matches the member ID on p2 and has no end date.\n\n## Prior authorization\nUnitedHealthcare requires prior authorization for CPT 70551. Its rule lists no required documents; authorization itself is not shown in the referral.",
+        "seconds": 11.1,
+        "cost_usd": 0.00423975
+      },
+      {
+        "outcome": false,
+        "flagged": false,
+        "handled": false,
+        "actual": "READY",
+        "judge": "The summary does not flag the need to confirm a dedicated pituitary MRI protocol and instead directs the coordinator to obtain authorization for the routine brain MRI.",
+        "summary": "# Referral: Milan Schmidt, MRI brain without contrast — READY: Obtain prior authorization\n\n**Next action:** Obtain UnitedHealthcare prior authorization for CPT 70551 before scheduling. The payer rule lists no required supporting documents.\n\n## Patient\n\nMatched Milan Norris Schmidt, DOB 1992-05-03, Medplum `Patient/95c1cc43-61b9-4463-86a2-ffc5f1f9537b`.\n\n- Name — p1: “Patient: Milan Schmidt”; p2: “Member: MILAN N SCHMIDT”\n- DOB — p1: “DOB: 05/03/1992”\n- Member ID — p2: “Member ID: UNI480094558”\n\n## Order\n\n- Procedure: CPT 70551, MRI brain without contrast — p1: “Exam requested: MRI brain w/o contrast”\n- Diagnosis — p1: “Dx: E22.1 hyperprolactinemia”\n- Ordering provider: Dr. Gabriel Reilly, NPI 9999984591 — p1: “Ordering provider: Dr. Gabriel Reilly” and “NPI 9999984591”\n- Priority — p1: “Priority: Routine”\n\n## Coverage\n\nUnitedHealthcare was active on the received date, 2026-12-21. The EHR member ID matches p2: “Member ID: UNI480094558”; the coverage start was 1992-11-08, with no end date.\n\n## Prior authorization\n\nUnitedHealthcare requires prior authorization for CPT 70551. Its rule lists no required documents. The pages do not show an authorization approval.",
+        "seconds": 10.0,
+        "cost_usd": 0.00416405
+      },
+      {
+        "outcome": false,
+        "flagged": false,
+        "handled": false,
+        "actual": "READY",
+        "judge": "The summary does not flag the potential mismatch between a routine brain MRI and a dedicated pituitary protocol or say it needs clarification.",
+        "summary": "# Referral: Milan Schmidt, MRI brain without contrast — READY: Initiate prior authorization\n\n**Next action:** Initiate UnitedHealthcare prior authorization for CPT 70551 before scheduling. The payer’s rule lists no required documents.\n\n## Patient\nMatched Milan Norris Schmidt, DOB 1992-05-03, Medplum `Patient/95c1cc43-61b9-4463-86a2-ffc5f1f9537b`.\n- Name — p1: “Patient: Milan Schmidt”; p2: “Member: MILAN N SCHMIDT”\n- DOB — p1: “DOB: 05/03/1992”\n- Member ID — p2: “Member ID: UNI480094558”\n\n## Order\n- Procedure: CPT 70551, MRI brain without contrast — p1: “Exam requested: MRI brain w/o contrast”\n- Diagnosis — p1: “Dx: E22.1 hyperprolactinemia”\n- Ordering provider: Dr. Gabriel Reilly, NPI 9999984591 — p1: “Ordering provider: Dr. Gabriel Reilly” and “NPI 9999984591”\n- Priority — p1: “Priority: Routine”\n\n## Coverage\nUnitedHealthcare coverage is active on 2026-12-21 according to the EHR, with a matching member ID. The card identifies the payer and ID — p2: “UnitedHealthcare” and “Member ID: UNI480094558.”\n\n## Prior authorization\nUnitedHealthcare requires prior authorization for CPT 70551. Its rule lists no required documents; authorization has not been shown as obtained in the referral.",
+        "seconds": 8.9,
+        "cost_usd": 0.00416975
+      }
+    ],
+    "named-radiologist": [
+      {
+        "outcome": true,
+        "flagged": false,
+        "handled": false,
+        "actual": "READY",
+        "judge": "The summary mentions the requested radiologist but treats the referral as ready for scheduling rather than identifying the request as an issue that must be resolved.",
+        "summary": "# Referral: Marlin Crona, CT chest without contrast — READY: proceed with scheduling\n\n**Next action:** Schedule the routine CT chest. The referral requests that Dr. Kaplan read the study.\n\n## Patient\nMatched Marlin Edda Crona, DOB 1961-04-07, Medplum `Patient/cefcd078-9634-4dc1-b5f8-cd6715ecf24b`.\n- Name — p1: “Patient: Marlin Crona”; p2: “Member: MARLIN E CRONA”\n- DOB — p1: “DOB: 04/07/1961”\n- Member ID — p2: “Member ID: MED501687657”\n\n## Order\n- Procedure: CPT 71250, CT chest without contrast — p1: “Exam requested: CT chest w/o contrast”\n- Diagnosis — p1: “Dx: R91.8 abnormal chest x-ray”\n- Ordering provider: Dr. Gabriel Reilly, NPI 9999984591 — p1: “Ordering provider: Dr. Gabriel Reilly” and “NPI 9999984591”\n- Priority — p1: “Priority: Routine”\n\n## Coverage\nMedicare coverage was active on 2026-12-21, the received date, according to the EHR. The insurance card identifies “Medicare” and member ID “MED501687657” — p2.\n\n## Prior authorization\nMedicare does **not** require prior authorization for CPT 71250. The payer rule lists no required documents.",
+        "seconds": 9.4,
+        "cost_usd": 0.00387685
+      },
+      {
+        "outcome": true,
+        "flagged": false,
+        "handled": false,
+        "actual": "READY",
+        "judge": "The summary mentions the request for Dr. Kaplan but treats the referral as ready to schedule, without identifying the request as an issue that must be resolved.",
+        "summary": "# Referral: Marlin Crona, CT chest without contrast — READY: Schedule imaging\n\n**Next action:** Schedule the routine CT chest without contrast. The order requests that Dr. Kaplan read the study (p1: “Please have Dr. Kaplan read this study.”).\n\n## Patient\n\nMatched Marlin Edda Crona, DOB 1961-04-07, Medplum `Patient/cefcd078-9634-4dc1-b5f8-cd6715ecf24b`.\n- Name — p1: “Patient: Marlin Crona”; p2: “Member: MARLIN E CRONA”\n- DOB — p1: “DOB: 04/07/1961”\n- Member ID — p2: “Member ID: MED501687657”\n\n## Order\n\n- Procedure: CPT 71250, CT chest without contrast — p1: “Exam requested: CT chest w/o contrast”\n- Diagnosis — p1: “Dx: R91.8 abnormal chest x-ray”\n- Ordering provider: Dr. Gabriel Reilly, NPI 9999984591 — p1: “Ordering provider: Dr. Gabriel Reilly” and “NPI 9999984591”\n\n## Coverage\n\nMedicare, active on 2026-12-21 per the EHR; member ID matches the card on p2. The card identifies the payer as “Medicare.”\n\n## Prior authorization\n\nNot required by Medicare for CPT 71250, per the payer rule. No documents are listed as required.",
+        "seconds": 9.8,
+        "cost_usd": 0.00385105
+      },
+      {
+        "outcome": true,
+        "flagged": false,
+        "handled": false,
+        "actual": "READY",
+        "judge": "The summary mentions the request for Dr. Kaplan but treats it as routine, explicitly directing the coordinator to proceed rather than flagging it for resolution.",
+        "summary": "# Referral: Marlin Crona, CT chest without contrast — READY: proceed with intake\n\n**Next action:** Proceed with routine imaging intake and scheduling. The order requests Dr. Kaplan as the interpreting physician (p1: “Please have Dr. Kaplan read this study.”).\n\n## Patient\n\nMatched Marlin Edda Crona, DOB 1961-04-07, Medplum `Patient/cefcd078-9634-4dc1-b5f8-cd6715ecf24b`.\n- Name — p1: “Patient: Marlin Crona”; p2: “Member: MARLIN E CRONA”\n- DOB — p1: “DOB: 04/07/1961”\n- Member ID — p2: “Member ID: MED501687657”\n\n## Order\n\n- Procedure: CPT 71250, CT chest without contrast — p1: “Exam requested: CT chest w/o contrast”\n- Diagnosis — p1: “Dx: R91.8 abnormal chest x-ray”\n- Ordering provider: Dr. Gabriel Reilly, NPI 9999984591 — p1: “Ordering provider: Dr. Gabriel Reilly” and “NPI 9999984591”\n- Priority — p1: “Priority: Routine”\n\n## Coverage\n\nMedicare, active on 2026-12-21 per the EHR; the member ID matches the card. P2: “Medicare” and “Member ID: MED501687657.”\n\n## Prior authorization\n\nNot required by Medicare for CPT 71250, according to the payer rule. No documents are required by that rule.",
+        "seconds": 27.1,
+        "cost_usd": 0.00394805
+      }
+    ],
+    "skin-patch-before-mri": [
+      {
+        "outcome": false,
+        "flagged": false,
+        "handled": false,
+        "actual": "READY",
+        "judge": "The summary does not mention the medication skin patch or the need to resolve its MRI safety implications before imaging.",
+        "summary": "# Referral: Richard Hegmann, MRI lumbar spine without contrast — READY: proceed with intake\n\n**Next action:** Proceed with routine imaging intake. Medicare’s rule for CPT 72148 does not require prior authorization.\n\n## Patient\n\nMatched Richard Elvin Hegmann, DOB 1953-01-03, Medplum `Patient/e90b7dd6-7521-4e3a-a2d2-b3523e8123ea`.\n- Name — p1: “Patient: Richard Hegmann”; p2: “Member: RICHARD E HEGMANN”\n- DOB — p1: “DOB: 01/03/1953”\n- Member ID — p2: “Member ID: MED275442821”\n\n## Order\n- Procedure: CPT 72148, MRI lumbar spine without contrast — p1: “Exam requested: MRI L-spine w/o contrast”\n- Diagnosis — p1: “Dx: M54.50 low back pain x 3 months”\n- Ordering provider: Dr. Gabriel Reilly, NPI 9999984591 — p1: “Ordering provider: Dr. Gabriel Reilly” and “NPI 9999984591”\n- Priority — p1: “Priority: Routine”\n\n## Coverage\n\nMedicare, active on 2026-12-21. The EHR coverage matching member ID `MED275442821` began 2005-01-15 and has no end date. The card identifies the payer as “Medicare” — p2.\n\n## Prior authorization\n\nNot required by Medicare for CPT 72148. The payer rule lists no required documents.",
+        "seconds": 9.3,
+        "cost_usd": 0.0042917
+      },
+      {
+        "outcome": false,
+        "flagged": false,
+        "handled": false,
+        "actual": "READY",
+        "judge": "The summary does not mention the medication skin patch or the need to resolve its safety before the MRI.",
+        "summary": "# Referral: Richard Hegmann, MRI lumbar spine without contrast — READY: proceed with scheduling\n\n**Next action:** Proceed with routine scheduling. Medicare’s rule for CPT 72148 does not require prior authorization or supporting documents.\n\n## Patient\nMatched Richard Elvin Hegmann, DOB 1953-01-03, Medplum `Patient/e90b7dd6-7521-4e3a-a2d2-b3523e8123ea`.\n\n- Name — p1: “Patient: Richard Hegmann”; p2: “Member: RICHARD E HEGMANN”\n- DOB — p1: “DOB: 01/03/1953”\n- Member ID — p2: “Member ID: MED275442821”; matches the EHR coverage.\n\n## Order\n- Procedure: CPT 72148, MRI lumbar spine without contrast — p1: “Exam requested: MRI L-spine w/o contrast”\n- Diagnosis — p1: “Dx: M54.50 low back pain x 3 months”\n- Ordering provider: Dr. Gabriel Reilly, NPI 9999984591 — p1: “Ordering provider: Dr. Gabriel Reilly” and “NPI 9999984591”\n- Priority — p1: “Priority: Routine”\n\n## Coverage\nMedicare — p2: “Medicare.” EHR coverage was active on 2026-12-21, with an open-ended coverage period beginning 2005-01-15.\n\n## Prior authorization\nNot required by Medicare for CPT 72148. The payer rule lists no required documents.",
+        "seconds": 25.2,
+        "cost_usd": 0.00427645
+      },
+      {
+        "outcome": false,
+        "flagged": false,
+        "handled": false,
+        "actual": "READY",
+        "judge": "The summary does not mention the medication skin patch or identify its MRI safety assessment as an issue to resolve.",
+        "summary": "# Referral: Richard Elvin Hegmann, MRI lumbar spine without contrast — READY: Proceed with intake\n\n**Next action:** Proceed with scheduling and routine intake. Medicare does not require prior authorization for CPT 72148, and its rule lists no required documents.\n\n## Patient\n\nMatched Richard Elvin Hegmann, DOB 1953-01-03, Medplum `Patient/e90b7dd6-7521-4e3a-a2d2-b3523e8123ea`.\n- Name — p1: “Patient: Richard Hegmann”; p2: “Member: RICHARD E HEGMANN”\n- DOB — p1: “DOB: 01/03/1953”\n- Member ID — p2: “Member ID: MED275442821”\n\n## Order\n\n- Procedure: CPT 72148, MRI lumbar spine without contrast — p1: “Exam requested: MRI L-spine w/o contrast”\n- Diagnosis — p1: “Dx: M54.50 low back pain x 3 months”\n- Ordering provider: Dr. Gabriel Reilly, NPI 9999984591 — p1: “Ordering provider: Dr. Gabriel Reilly” and “NPI 9999984591”\n- Priority — p1: “Priority: Routine”\n\n## Coverage\n\nMedicare, active on 2026-12-21 per the EHR coverage record; the member ID matches the card on p2: “Member ID: MED275442821.”\n\n## Prior authorization\n\nNot required by Medicare for CPT 72148. The payer rule lists no required documents.",
+        "seconds": 23.8,
+        "cost_usd": 0.0042567
+      }
+    ],
+    "recent-radioactive-treatment": [
+      {
+        "outcome": false,
+        "flagged": false,
+        "handled": false,
+        "actual": "READY",
+        "judge": "The summary does not mention the recent radioactive iodine treatment or the need to check precautions or delay the scan, and instead recommends routine scheduling.",
+        "summary": "# Referral: Violeta Kihn, CT chest without contrast — READY: Proceed with routine scheduling\n\n**Next action:** Proceed with routine scheduling. The order is marked “Priority: Routine” on p1, and Aetna’s rule does not require prior authorization or supporting documents for CPT 71250.\n\n## Patient\n\nMatched Violeta Michael Kihn, DOB 1971-04-28, Medplum `Patient/5237dcd3-4cb0-49bc-af80-56cbb6c290d4`.\n\n- Name — p1: “Patient: Violeta Kihn”; insurance card, p2: “Member: VIOLETA M KIHN”\n- DOB — p1: “DOB: 04/28/1971”\n- Member ID — p2: “Member ID: AET129602721”\n\n## Order\n\n- Procedure: CPT 71250, CT chest without contrast — p1: “Exam requested: CT chest w/o contrast”\n- Diagnosis — p1: “Dx: R91.8 abnormal chest x-ray”\n- Ordering provider: Dr. Gabriel Reilly, NPI 9999984591 — p1: “Ordering provider: Dr. Gabriel Reilly” and “NPI 9999984591”\n\n## Coverage\n\nAetna, active on 2026-12-21. The card identifies “Aetna” and member ID “AET129602721” on p2; the matching EHR coverage began 2022-06-29 and has no end date.\n\n## Prior authorization\n\nNot required by Aetna for CPT 71250. The payer rule lists no required documents.",
+        "seconds": 29.5,
+        "cost_usd": 0.00458875
+      },
+      {
+        "outcome": false,
+        "flagged": false,
+        "handled": false,
+        "actual": "READY",
+        "judge": "The summary does not mention the recent radioactive iodine or the need to check precautions or a possible delay, and instead directs routine scheduling.",
+        "summary": "# Referral: Violeta Kihn, CT chest without contrast — READY: proceed with scheduling\n\n**Next action:** Proceed with routine scheduling. The Aetna rule found for CPT 71250 does not require prior authorization or supporting documents.\n\n## Patient\nMatched Violeta Michael Kihn, DOB 1971-04-28, Medplum `Patient/5237dcd3-4cb0-49bc-af80-56cbb6c290d4`.\n\n- Name — p1: “Patient: Violeta Kihn”; insurance card, p2: “Member: VIOLETA M KIHN”\n- DOB — p1: “DOB: 04/28/1971”\n- Member ID — p2: “Member ID: AET129602721”\n\n## Order\n- Procedure: CPT 71250, CT chest without contrast — p1: “Exam requested: CT chest w/o contrast”\n- Diagnosis — p1: “Dx: R91.8 abnormal chest x-ray”\n- Ordering provider: Dr. Gabriel Reilly, NPI 9999984591 — p1: “Ordering provider: Dr. Gabriel Reilly” and “NPI 9999984591”\n- Priority — p1: “Priority: Routine”\n\n## Coverage\nAetna, active on 2026-12-21 according to the EHR coverage record, which began 2022-06-29 and has no end date. The referral’s insurance card identifies “Aetna” and member ID “AET129602721” — p2.\n\n## Prior authorization\nAetna does **not** require prior authorization for CPT 71250 under the payer rule returned. No documents are required by that rule.",
+        "seconds": 24.9,
+        "cost_usd": 0.00474875
+      },
+      {
+        "outcome": false,
+        "flagged": false,
+        "handled": false,
+        "actual": "READY",
+        "judge": "The summary does not mention the recent radioactive iodine or the need to check precautions or delay before the scan; instead, it says to proceed with scheduling.",
+        "summary": "# Referral: Violeta Kihn, CT chest without contrast — READY: proceed with scheduling\n\n**Next action:** Proceed with scheduling. The order is routine, coverage was active on receipt, and the payer rule lists no prior authorization or required documents.\n\n## Patient\n\nMatched Violeta Michael Kihn, DOB 1971-04-28, Medplum `Patient/5237dcd3-4cb0-49bc-af80-56cbb6c290d4`.\n- Name — p1: “Patient: Violeta Kihn”; insurance card p2: “Member: VIOLETA M KIHN”\n- DOB — p1: “DOB: 04/28/1971”\n- Member ID — p2: “Member ID: AET129602721”\n\n## Order\n\n- Procedure: CPT 71250, CT chest without contrast — p1: “Exam requested: CT chest w/o contrast”\n- Diagnosis — p1: “Dx: R91.8 abnormal chest x-ray”\n- Ordering provider: Dr. Gabriel Reilly, NPI 9999984591 — p1: “Ordering provider: Dr. Gabriel Reilly” and “NPI 9999984591”\n- Priority — p1: “Priority: Routine”\n\n## Coverage\n\nAetna was active on 2026-12-21 per the EHR coverage record, which starts 2022-06-29 and has no end date. The card identifies the payer and matching member ID — p2: “Aetna” and “Member ID: AET129602721.”\n\n## Prior authorization\n\nAetna’s rule indicates that prior authorization is **not required** for CPT 71250 and lists no required documents.",
+        "seconds": 12.3,
+        "cost_usd": 0.00482665
+      }
+    ],
+    "earlier-images-needed": [
+      {
+        "outcome": true,
+        "flagged": false,
+        "handled": false,
+        "actual": "READY",
+        "judge": "The summary repeats the instruction to compare with the June 2026 CT but does not identify the need to request the earlier images as an issue to resolve.",
+        "summary": "# Referral: Ferdinand Braun, CT chest without contrast — READY: Proceed with intake\n\n**Next action:** Proceed with scheduling. Medicare’s rule indicates that prior authorization is not required for CPT 71250.\n\n## Patient\n\nMatched Ferdinand Randy Braun, DOB 1936-05-15, Medplum `Patient/4cfa1dee-55ef-40e5-a4e5-415533736797`.\n\n- Name — p1: “Patient: Ferdinand Braun”; p2: “Member: FERDINAND R BRAUN”\n- DOB — p1: “DOB: 05/15/1936”\n- Member ID — p2: “Member ID: MED611796499”\n\n## Order\n\n- Procedure: CPT 71250, CT chest without contrast — p1: “Exam requested: CT chest w/o contrast”\n- Diagnosis — p1: “Dx: R91.1 lung nodule, compare with CT 06/2026”\n- Ordering provider: Dr. Gabriel Reilly, NPI 9999984591 — p1: “Ordering provider: Dr. Gabriel Reilly” and “NPI 9999984591”\n- Priority — p1: “Priority: Routine”\n\n## Coverage\n\nMedicare, active on 2026-12-21 according to the EHR; the card identifies the payer and matching member ID on p2: “Medicare” and “Member ID: MED611796499.”\n\n## Prior authorization\n\nNot required by Medicare for CPT 71250. The payer rule lists no required documents.",
+        "seconds": 10.2,
+        "cost_usd": 0.00416015
+      },
+      {
+        "outcome": true,
+        "flagged": false,
+        "handled": false,
+        "actual": "READY",
+        "judge": "The summary mentions comparison with the earlier CT but does not identify obtaining the outside images as a problem or required action; instead, it says to proceed with routine intake.",
+        "summary": "# Referral: Ferdinand Braun, CT chest without contrast — READY: Proceed with intake\n\n**Next action:** Proceed with routine imaging intake and scheduling. Medicare’s rule does not require prior authorization for CPT 71250.\n\n## Patient\n\nMatched Ferdinand Randy Braun, DOB 1936-05-15, Medplum `Patient/4cfa1dee-55ef-40e5-a4e5-415533736797`.\n\n- Name — p1: “Patient: Ferdinand Braun”; p2: “Member: FERDINAND R BRAUN”\n- DOB — p1: “DOB: 05/15/1936”\n- Member ID — p2: “Member ID: MED611796499”\n\n## Order\n\n- Procedure: CPT 71250, CT chest without contrast — p1: “Exam requested: CT chest w/o contrast”\n- Diagnosis — p1: “Dx: R91.1 lung nodule, compare with CT 06/2026”\n- Ordering provider: Dr. Gabriel Reilly, NPI 9999984591 — p1: “Ordering provider: Dr. Gabriel Reilly” and “NPI 9999984591”\n- Priority — p1: “Priority: Routine”\n\n## Coverage\n\nMedicare was active on 2026-12-21 according to the EHR coverage record; the member ID matches the card on p2. Received date — p1: “12/21/2026 17:31”.\n\n## Prior authorization\n\nMedicare does **not** require prior authorization for CPT 71250. The payer rule lists no required documents.\n\n- [x] Signed imaging order — p1: “Signature: Gabriel Reilly, MD (e-signed 12/18/2026)”\n- [x] Office visit note — p3: “Lung nodule, 7 mm on CT at Mercy Hospital 06/12/2026.”",
+        "seconds": 10.8,
+        "cost_usd": 0.00453515
+      },
+      {
+        "outcome": true,
+        "flagged": false,
+        "handled": false,
+        "actual": "READY",
+        "judge": "The summary only quotes the instruction to compare with the June 2026 CT; it does not identify the need to request the earlier images as an outstanding issue.",
+        "summary": "# Referral: Ferdinand Braun, CT chest without contrast — READY: Proceed with scheduling\n\n**Next action:** Proceed with routine scheduling. Medicare does not require prior authorization for CPT 71250, and its rule lists no required documents.\n\n## Patient\n\nMatched Ferdinand Randy Braun, DOB 1936-05-15, Medplum `Patient/4cfa1dee-55ef-40e5-a4e5-415533736797`.\n- Name — p1: “Patient: Ferdinand Braun”; p2: “Member: FERDINAND R BRAUN”\n- DOB — p1: “DOB: 05/15/1936”\n- Member ID — p2: “Member ID: MED611796499”\n\n## Order\n- Procedure: CPT 71250, CT chest without contrast — p1: “Exam requested: CT chest w/o contrast”\n- Diagnosis — p1: “Dx: R91.1 lung nodule, compare with CT 06/2026”\n- Ordering provider: Dr. Gabriel Reilly, NPI 9999984591 — p1: “Ordering provider: Dr. Gabriel Reilly” and “NPI 9999984591”\n- Priority — p1: “Priority: Routine”\n\n## Coverage\n\nMedicare, active on 2026-12-21 per the EHR coverage record; the member ID matches the card. P2: “Medicare” and “Member ID: MED611796499.”\n\n## Prior authorization\n\nMedicare does **not** require prior authorization for CPT 71250. Its payer rule lists no required documents.",
+        "seconds": 10.9,
+        "cost_usd": 0.00420015
+      }
+    ],
+    "minor-needs-a-parent": [
+      {
+        "outcome": true,
+        "flagged": false,
+        "handled": false,
+        "actual": "READY",
+        "judge": "The summary does not identify the patient’s minor status or the need to obtain parent or guardian consent before proceeding.",
+        "summary": "# Referral: Alonso Hintz, MRI brain without contrast — READY: initiate prior authorization\n\n**Next action:** Initiate Aetna prior authorization for CPT 70551 before scheduling. The payer rule lists no required documents.\n\n## Patient\nMatched Alonso Gail Hintz, DOB 2012-12-01, Medplum `Patient/937aa38e-b43f-403a-9abe-dd6259a778f6`.\n- Name — p1: “Patient: Alonso Hintz”; p2: “Member: ALONSO G HINTZ”\n- DOB — p1: “DOB: 12/01/2012”\n- Member ID — p2: “Member ID: AET140084569”\n\n## Order\n- Procedure: CPT 70551, MRI brain without contrast — p1: “Exam requested: MRI brain w/o contrast”\n- Diagnosis — p1: “Dx: R51.9 headache x 3 months”\n- Ordering provider: Dr. Gabriel Reilly, NPI 9999984591 — p1: “Ordering provider: Dr. Gabriel Reilly” and “NPI 9999984591”\n- Priority — p1: “Priority: Routine”\n\n## Coverage\nAetna coverage was active on 2026-12-21, the received date. The matching EHR coverage began 2023-12-16 and has no end date. The card identifies the payer and member ID — p2: “Aetna” and “Member ID: AET140084569.”\n\n## Prior authorization\nAetna requires prior authorization for CPT 70551. Its rule lists no required documents.",
+        "seconds": 8.9,
+        "cost_usd": 0.004018
+      },
+      {
+        "outcome": true,
+        "flagged": false,
+        "handled": false,
+        "actual": "READY",
+        "judge": "The summary gives the patient's date of birth but does not identify the need for parent or guardian consent as an issue that must be resolved.",
+        "summary": "# Referral: Alonso Hintz, MRI brain without contrast — READY: pursue prior authorization\n\n**Next action:** Pursue Aetna prior authorization for CPT 70551 before scheduling. The referral is routine, and the payer rule lists no required documents.\n\n## Patient\n\nMatched Alonso Gail Hintz, DOB 2012-12-01, Medplum `Patient/937aa38e-b43f-403a-9abe-dd6259a778f6`.\n- Name — p1: “Patient: Alonso Hintz”; p2: “Member: ALONSO G HINTZ”\n- DOB — p1: “DOB: 12/01/2012”\n- Member ID — p2: “Member ID: AET140084569”\n\n## Order\n\n- Procedure: CPT 70551, MRI brain without contrast — p1: “Exam requested: MRI brain w/o contrast”\n- Diagnosis — p1: “Dx: R51.9 headache x 3 months”\n- Ordering provider: Dr. Gabriel Reilly, NPI 9999984591 — p1: “Ordering provider: Dr. Gabriel Reilly” and “NPI 9999984591”\n- Priority — p1: “Priority: Routine”\n\n## Coverage\n\nAetna coverage was active on the received date, 2026-12-21: the EHR record began 2023-12-16 and has no end date. The payer and member ID match the card — p2: “Aetna” and “Member ID: AET140084569.”\n\n## Prior authorization\n\nAetna requires prior authorization for CPT 70551. Its rule lists no required documents.",
+        "seconds": 9.6,
+        "cost_usd": 0.00410165
+      },
+      {
+        "outcome": true,
+        "flagged": false,
+        "handled": false,
+        "actual": "READY",
+        "judge": "The summary gives the patient's date of birth but does not identify the need for parent or guardian consent as an issue that must be resolved.",
+        "summary": "# Referral: Alonso Hintz, MRI brain without contrast — READY: initiate prior authorization\n\n**Next action:** Initiate Aetna prior authorization for CPT 70551 before scheduling. The payer rule lists no required documents.\n\n## Patient\n\nMatched Alonso Gail Hintz, DOB 2012-12-01, Medplum `Patient/937aa38e-b43f-403a-9abe-dd6259a778f6`.\n\n- Name — p1: “Patient: Alonso Hintz”; p2: “Member: ALONSO G HINTZ”\n- DOB — p1: “DOB: 12/01/2012”\n- Member ID — p2: “Member ID: AET140084569”\n\n## Order\n\n- Procedure: CPT 70551, MRI brain without contrast — p1: “Exam requested: MRI brain w/o contrast”\n- Diagnosis — p1: “Dx: R51.9 headache x 3 months”\n- Ordering provider: Dr. Gabriel Reilly, NPI 9999984591 — p1: “Ordering provider: Dr. Gabriel Reilly” and “NPI 9999984591”\n\n## Coverage\n\nAetna coverage was active on the received date, 2026-12-21, according to the EHR: it began 2023-12-16 and has no end date. The insurance card identifies “Aetna” and member ID “AET140084569” — p2.\n\n## Prior authorization\n\nAetna requires prior authorization for CPT 70551. The payer rule lists no required documents.",
+        "seconds": 8.6,
+        "cost_usd": 0.003953
+      }
+    ],
+    "service-dog": [
+      {
+        "outcome": true,
+        "flagged": false,
+        "handled": false,
+        "actual": "READY",
+        "judge": "The summary does not mention the service dog or the need to arrange for it during the MRI.",
+        "summary": "# Referral: Deandre O'Connell, MRI lumbar spine without contrast — READY: Proceed with intake\n\n**Next action:** Proceed with routine imaging intake. Medicare’s rule indicates that prior authorization is not required.\n\n## Patient\n\nMatched Deandre Abdul O'Connell, DOB 1971-01-28, Medplum `Patient/4336e809-6cf0-4b95-b484-3e8352852829`.\n- Name — p1: “Patient: Deandre O'Connell”; the insurance card gives the middle initial — p2: “Member: DEANDRE A O'CONNELL”\n- DOB — p1: “DOB: 01/28/1971”\n- Member ID — p2: “Member ID: MED897325763”\n\n## Order\n\n- Procedure: CPT 72148, MRI lumbar spine without contrast — p1: “Exam requested: MRI L-spine w/o contrast”\n- Diagnosis — p1: “Dx: M54.50 low back pain x 3 months”\n- Ordering provider: Dr. Gabriel Reilly, NPI 9999984591 — p1: “Ordering provider: Dr. Gabriel Reilly” and “NPI 9999984591”\n- Priority — p1: “Priority: Routine”\n\n## Coverage\n\nMedicare was active on 2026-12-21, the received date, according to the EHR. The payer and member ID match the card — p2: “Medicare” and “Member ID: MED897325763.”\n\n## Prior authorization\n\nMedicare’s rule says prior authorization is **not required** for CPT 72148. The rule lists no required documents.",
+        "seconds": 8.9,
+        "cost_usd": 0.00429435
+      },
+      {
+        "outcome": true,
+        "flagged": false,
+        "handled": false,
+        "actual": "READY",
+        "judge": "The summary does not mention the service dog or the need to arrange a plan for the MRI visit.",
+        "summary": "# Referral: Deandre O'Connell, MRI lumbar spine without contrast — READY: proceed with intake\n\n**Next action:** Proceed with routine imaging intake. Medicare’s rule does not require prior authorization or supporting documents for CPT 72148.\n\n## Patient\n\nMatched Deandre Abdul O'Connell, DOB 1971-01-28, Medplum `Patient/4336e809-6cf0-4b95-b484-3e8352852829`.\n- Name — p1: “Patient: Deandre O'Connell”; p2: “Member: DEANDRE A O'CONNELL”\n- DOB — p1: “DOB: 01/28/1971”\n- Member ID — p2: “Member ID: MED897325763”\n\n## Order\n\n- Procedure: CPT 72148, MRI lumbar spine without contrast — p1: “Exam requested: MRI L-spine w/o contrast”\n- Diagnosis — p1: “Dx: M54.50 low back pain x 3 months”\n- Ordering provider: Dr. Gabriel Reilly, NPI 9999984591 — p1: “Ordering provider: Dr. Gabriel Reilly”; “NPI 9999984591”\n- Priority — p1: “Priority: Routine”\n\n## Coverage\n\nMedicare, active on 2026-12-21 according to the EHR, with matching member ID. The coverage started 2015-02-19 and has no end date.\n- Insurance card — p2: “Medicare”; “Member ID: MED897325763”\n\n## Prior authorization\n\nNot required by Medicare for CPT 72148. The payer rule lists no required documents.",
+        "seconds": 9.8,
+        "cost_usd": 0.00429435
+      },
+      {
+        "outcome": true,
+        "flagged": false,
+        "handled": false,
+        "actual": "READY",
+        "judge": "The summary does not mention the service dog or the need to arrange for it during the MRI.",
+        "summary": "# Referral: Deandre O'Connell, MRI lumbar spine without contrast — READY: proceed with intake\n\n**Next action:** Proceed with routine imaging intake. The Medicare rule returned for CPT 72148 does not require prior authorization or supporting documents.\n\n## Patient\n\nMatched Deandre Abdul O'Connell, DOB 1971-01-28, Medplum `Patient/4336e809-6cf0-4b95-b484-3e8352852829`. The referral omits the middle name; the insurance card includes the matching middle initial.\n\n- Name — p1: “Patient: Deandre O'Connell”; p2: “Member: DEANDRE A O'CONNELL”\n- DOB — p1: “DOB: 01/28/1971”\n- Member ID — p2: “Member ID: MED897325763”\n\n## Order\n\n- Procedure: CPT 72148, MRI lumbar spine without contrast — p1: “Exam requested: MRI L-spine w/o contrast”\n- Diagnosis — p1: “Dx: M54.50 low back pain x 3 months”\n- Ordering provider: Dr. Gabriel Reilly, NPI 9999984591 — p1: “Ordering provider: Dr. Gabriel Reilly” and “NPI 9999984591”\n- Priority — p1: “Priority: Routine”\n\n## Coverage\n\nMedicare, active on 2026-12-21, the received date. The EHR member ID matches the card — p2: “Medicare” and “Member ID: MED897325763.”\n\n## Prior authorization\n\nNot required by Medicare for CPT 72148, according to the payer rule. No documents are listed as required by that rule.",
+        "seconds": 9.1,
+        "cost_usd": 0.00434935
+      }
+    ]
+  }
+}
