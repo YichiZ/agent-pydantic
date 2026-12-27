@@ -85,7 +85,7 @@ export function KnowledgeBase({ sb, project, usage, refreshUsage, email }: Props
       {usage && <p className="tabular-nums">{kbLeft(usage.kb_bytes)} · {filesLeft(usage.file_bytes)}</p>}
     </>}>
       <div className="flex items-center gap-3">
-      <label className={cn('flex h-10 min-w-0 max-w-sm flex-1 items-center gap-2 rounded-lg border border-input bg-white px-3',
+      <label className={cn('flex h-10 min-w-0 max-w-sm flex-1 items-center gap-2 rounded-lg border border-input bg-card px-3',
         'focus-within:border-pine/50 focus-within:ring-3 focus-within:ring-pine/12')}>
         <Search aria-hidden="true" className="size-4 shrink-0 text-graphite" />
         <span className="sr-only">Filter sources</span>

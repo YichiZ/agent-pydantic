@@ -66,7 +66,7 @@ function ChatCard() {
           </div>
           <div className="flex flex-wrap gap-1.5">
             {FOLLOW_UPS.map((f, i) => (
-              <span key={f} className="ld-in inline-flex items-center gap-1.5 rounded-full border border-border bg-white px-2.5 py-1 text-[12.5px]" style={delay(T.chips + i * 120)}>
+              <span key={f} className="ld-in inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-2.5 py-1 text-[12.5px]" style={delay(T.chips + i * 120)}>
                 <CornerDownRight className="size-3 shrink-0 text-pine/70" />{f}
               </span>
             ))}
@@ -83,7 +83,7 @@ function ChatCard() {
 
 function SourcePage() {
   return (
-    <div className="relative z-20 -mt-3 mr-0 ml-auto w-[88%] rotate-[-1deg] rounded-[6px] border border-border bg-[#FFFEFB] px-5 pt-4 pb-5 font-serif text-[14px] leading-[1.6] text-ink/85 shadow-[0_1px_2px_rgb(24_34_43/0.06),0_14px_30px_-12px_rgb(24_34_43/0.22)] sm:w-[72%] sm:px-6">
+    <div className="relative z-20 -mt-3 mr-0 ml-auto w-[88%] rotate-[-1deg] rounded-[6px] border border-border bg-[#FFFEFB] dark:bg-popover px-5 pt-4 pb-5 font-serif text-[14px] leading-[1.6] text-ink/85 dark:text-ink shadow-[0_1px_2px_rgb(24_34_43/0.06),0_14px_30px_-12px_rgb(24_34_43/0.22)] sm:w-[72%] sm:px-6">
       <div className="mb-2 flex justify-between font-sans text-[11.5px] text-graphite">
         <span>Interview Handbook</span>
         <span className="tabular-nums">112</span>

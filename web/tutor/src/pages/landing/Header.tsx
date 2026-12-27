@@ -30,7 +30,7 @@ export function Header() {
           </Link>
           <Link
             to={PATHS.signup}
-            className={cn('inline-flex h-9 items-center rounded-[9px] bg-pine px-4 text-[14.5px] font-medium text-paper transition-colors hover:bg-[#184A3B]', FOCUS)}
+            className={cn('inline-flex h-9 items-center rounded-[9px] bg-pine px-4 text-[14.5px] font-medium text-paper transition-colors hover:bg-[#184A3B] dark:hover:bg-pine/85', FOCUS)}
           >
             Join the waitlist
           </Link>

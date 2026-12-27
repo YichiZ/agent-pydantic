@@ -15,7 +15,7 @@ const QUIZ_BUTTONS: { id: QuizButton; label: string; text: string }[] = [
 const MAX_CHIPS = 3
 
 // Quiet pills, a step smaller than the Welcome starters; 40px tall on phones, 32px with a fine pointer's room.
-export const PILL = cn('inline-flex min-h-10 max-w-full items-center gap-1.5 rounded-full border border-border bg-white px-3',
+export const PILL = cn('inline-flex min-h-10 max-w-full items-center gap-1.5 rounded-full border border-border bg-card px-3',
   'py-1.5 text-left text-[13px] leading-snug text-ink transition-colors sm:min-h-8 sm:py-1',
   'hover:border-pine/40 hover:bg-accent', FOCUS)
 export const QUIET = cn('inline-flex min-h-10 items-center rounded-full px-3 text-[13px] text-graphite underline-offset-4',
@@ -48,7 +48,7 @@ function QuizButtons({ hintUsed, onSend }: { hintUsed: boolean; onSend: (out: Ou
           <button key={id} type="button" aria-disabled={off || undefined} title={off ? 'Hint already used' : undefined}
             onClick={() => { if (!off) onSend({ text, via: 'button', button: id }) }}
             className={id === 'end_quiz' ? QUIET
-              : cn(PILL, off && 'cursor-not-allowed opacity-50 hover:border-border hover:bg-white')}>
+              : cn(PILL, off && 'cursor-not-allowed opacity-50 hover:border-border hover:bg-card')}>
             {id === 'hint' && <Lightbulb aria-hidden="true" className="size-3.5 shrink-0 text-pine/70" />}{label}
           </button>
         )

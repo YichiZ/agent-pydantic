@@ -1,11 +1,12 @@
 import type { ReactNode } from 'react'
 import {
-  GraduationCap, LibraryBig, Mail, MessagesSquare, PanelLeftClose, PanelLeftOpen, Route as RouteIcon, Settings2,
+  GraduationCap, LibraryBig, Mail, MessagesSquare, Moon, PanelLeftClose, PanelLeftOpen, Route as RouteIcon, Settings2, Sun,
 } from 'lucide-react'
 import { BrandMark } from '@/components/brand'
 import { Link } from '@/components/link'
 import { supportAddress, supportHref } from '@/components/SupportLink'
 import { chatPath, type AppPage } from '@/lib/route'
+import { toggleTheme, useDark } from '@/lib/theme'
 import { cn } from '@/lib/utils'
 import { FOCUS } from '@/pages/landing/styles'
 
@@ -35,6 +36,8 @@ function Tag({ rail, text }: { rail: boolean; text: string }) {
 
 /** The left sidebar (design doc §3.2.3): brand, project switcher, nav, and the footer. */
 export function Sidebar({ page, chatId, email, rail, onToggleRail, onNavigate, switcher }: Props) {
+  const dark = useDark()
+  const themeLabel = dark ? 'Light mode' : 'Dark mode'
   const nav = (to: string, here: boolean, icon: ReactNode, label: string, soon = false, tag?: string) => (
     <Link to={to} onClick={onNavigate} aria-current={here ? 'page' : undefined} title={rail ? label : undefined}
       aria-label={rail ? (soon ? `${label} (coming soon)` : label) : undefined}
@@ -71,6 +74,10 @@ export function Sidebar({ page, chatId, email, rail, onToggleRail, onNavigate, s
 
       <div className="mt-auto flex flex-col gap-0.5 border-t border-border/80 pt-3">
         {nav('/app/settings', page === 'settings', <Settings2 />, 'Settings')}
+        <button type="button" onClick={toggleTheme} title={rail ? themeLabel : undefined}
+          aria-label={rail ? themeLabel : undefined} className={cn(ITEM, rail && 'justify-center px-0')}>
+          {dark ? <Sun /> : <Moon />}{!rail && <span className="truncate">{themeLabel}</span>}
+        </button>
         {supportAddress() && (
           <a href={supportHref('Tutor: hello', email)} title={rail ? 'Contact the founder' : undefined}
             aria-label={rail ? 'Contact the founder' : undefined} className={cn(ITEM, rail && 'justify-center px-0')}>

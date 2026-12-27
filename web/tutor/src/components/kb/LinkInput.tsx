@@ -66,7 +66,7 @@ export function LinkInput({ links, onRetry, disabled }: {
       </div>
       <Textarea id="add-links" value={links.text} onChange={(e) => links.setText(e.target.value)}
         disabled={disabled || links.running} rows={2} spellCheck={false} autoComplete="off"
-        placeholder="https://example.com/article" className="max-h-32 bg-white font-mono text-[13px] md:text-[13px]" />
+        placeholder="https://example.com/article" className="max-h-32 bg-card font-mono text-[13px] md:text-[13px]" />
       {rows.length > 0 && (
         <ul aria-label="Links to add" className="flex max-h-48 flex-col overflow-y-auto rounded-lg border border-border [&>li+li]:border-t [&>li+li]:border-border/70">
           {rows.map((r, i) => (

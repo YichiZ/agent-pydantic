@@ -92,6 +92,18 @@ test('the docked chat on KB shares the thread with Chats, and Expand carries the
   await expect(mainNav(page).getByRole('link', { name: 'Chats' })).toHaveAttribute('aria-current', 'page')
 })
 
+test('dragging the docked chat\'s left edge resizes it', async ({ page }) => {
+  await fakeSupabase(page)
+  await logIn(page)
+  await page.goto('/app/kb')
+  const before = (await dock(page).boundingBox())!
+  await page.mouse.move(before.x, 400)
+  await page.mouse.down()
+  await page.mouse.move(before.x - 80, 400)
+  await page.mouse.up()
+  expect((await dock(page).boundingBox())!.width).toBe(before.width + 80)
+})
+
 test('after a reload the docked chat reopens the last thread, not a new chat', async ({ page }) => {
   await fakeSupabase(page, { chats: [
     { id: 'c1', title: 'Caching basics', messages: [['user', 'hi'], ['assistant', 'hello there']] },
@@ -195,6 +207,21 @@ test('rename and delete a project from the switcher; Start from brings the start
   expect(PROJECT_PROMPTS).toHaveLength(2)
 })
 
+test('the sidebar switch goes dark and back, and the choice outlives a reload', async ({ page }) => {
+  await fakeSupabase(page)
+  await logIn(page)
+  const html = page.locator('html')
+  await expect(html).not.toHaveClass(/dark/)
+  await page.getByRole('button', { name: 'Dark mode' }).click()
+  await expect(html).toHaveClass(/dark/)
+  await page.reload()
+  await expect(html).toHaveClass(/dark/)
+  await page.getByRole('button', { name: 'Collapse sidebar' }).click()
+  await page.getByRole('button', { name: 'Light mode' }).click()  // the icon rail names it too
+  await expect(page.getByRole('button', { name: 'Dark mode' })).toBeVisible()
+  await expect(html).not.toHaveClass(/dark/)
+})
+
 test.describe('phone', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
 
@@ -204,6 +231,8 @@ test.describe('phone', () => {
     await expect(mainNav(page)).toBeHidden()
     await page.getByRole('button', { name: 'Menu' }).click()
     const drawer = page.getByRole('dialog', { name: 'Menu' })
+    await drawer.getByRole('button', { name: 'Dark mode' }).click()
+    await expect(drawer.getByRole('button', { name: 'Light mode' })).toBeVisible()
     await drawer.getByRole('link', { name: 'Knowledge Base' }).click()
     await expect(drawer).toBeHidden()
     await expect(page).toHaveURL('/app/kb')

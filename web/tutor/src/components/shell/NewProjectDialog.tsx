@@ -88,7 +88,7 @@ export function NewProject({ sb, usage, templates, onDone, onCancel }: {
           <div className="mt-1.5 flex flex-wrap gap-1.5">
             {templates.map((slug) => (
               <button key={slug} type="button" disabled={busy} onClick={() => void start(slug)}
-                className={cn('inline-flex h-8 items-center gap-1.5 rounded-lg border border-border bg-white px-2.5 text-[13px] text-ink',
+                className={cn('inline-flex h-8 items-center gap-1.5 rounded-lg border border-border bg-card px-2.5 text-[13px] text-ink',
                   'hover:border-input hover:bg-ink/[0.03] disabled:opacity-50 [&>svg]:size-3.5 [&>svg]:text-pine', FOCUS)}>
                 <BookOpen />Start from {templateName(slug)}
               </button>

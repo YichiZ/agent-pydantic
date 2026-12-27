@@ -29,6 +29,17 @@ test('landing: Log in and Join the waitlist sit top right; joining from there wo
   await expect(page.getByRole('status')).toContainText('You’re on the list')
 })
 
+for (const [colorScheme, src] of [['light', '/tour/chat.webp'], ['dark', '/tour/chat-dark.webp']] as const) {
+  test(`landing: the tour shows the app in ${colorScheme} mode`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme })
+    await page.goto('/')
+    const shot = page.getByRole('img', { name: /^The Chats page/ })
+    await shot.scrollIntoViewIfNeeded()
+    await expect(shot).toHaveAttribute('src', src)
+    await expect.poll(() => shot.evaluate((i: HTMLImageElement) => i.naturalWidth)).toBe(1280)
+  })
+}
+
 test('an invite link asks for a password, also after a reload, then opens the app', async ({ page }) => {
   await fakeSupabase(page)
   await page.goto(`/#access_token=${JWT}&expires_at=${EXP}&expires_in=3600&refresh_token=refresh&token_type=bearer&type=invite`)

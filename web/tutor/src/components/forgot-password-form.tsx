@@ -36,12 +36,12 @@ export function ForgotPasswordForm({ sb }: { sb: SupabaseClient }) {
     <form onSubmit={submit} className="flex flex-col gap-6">
       <AuthHeader title="Reset your password" subtitle="We’ll email you a link to choose a new one." />
       {sent ? (
-        <p role="status" className="rounded-lg border bg-white p-4 text-sm">Check your email for a reset link.</p>
+        <p role="status" className="rounded-lg border bg-card p-4 text-sm">Check your email for a reset link.</p>
       ) : (
         <>
           <div className="flex flex-col gap-2">
             <Label htmlFor="email">Email</Label>
-            <Input id="email" type="email" autoComplete="email" required value={email} className="h-11 bg-white"
+            <Input id="email" type="email" autoComplete="email" required value={email} className="h-11 bg-card"
               onChange={(e) => setEmail(e.target.value)} />
           </div>
           {captcha.widget}

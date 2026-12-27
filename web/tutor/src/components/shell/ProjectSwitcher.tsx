@@ -73,7 +73,7 @@ export function ProjectSwitcher({ sb, projects, current, templates, usage = null
     <>
       <Popover open={open} onOpenChange={(o) => { setOpen(o); setError('') }}>
         <PopoverTrigger aria-label={`Project: ${current.name}`} title={rail ? current.name : undefined}
-          className={cn('flex items-center gap-2.5 rounded-lg border border-border bg-white text-left text-sm text-ink',
+          className={cn('flex items-center gap-2.5 rounded-lg border border-border bg-card text-left text-sm text-ink',
             'shadow-xs transition-colors hover:border-input', rail ? 'mx-auto size-10 justify-center' : 'h-11 w-full px-2.5', FOCUS)}>
           <Monogram name={current.name} />
           {!rail && <>
