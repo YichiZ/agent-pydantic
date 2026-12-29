@@ -1,3 +1,4 @@
+import { COLUMN } from '@/components/TurnActions'
 import { phaseLabel, round, ROUND, type LearnView } from '@/lib/learn'
 import { cn } from '@/lib/utils'
 import { FOCUS } from '@/pages/landing/styles'
@@ -8,8 +9,8 @@ export function RoundBar({ view, onReview }: { view: LearnView; onReview: (round
   const { number, done } = round(view.results)
   if (view.phase === 'mastered' && view.next_action === 'review' && number === 1) return null
   return (
-    <section aria-label="Round" className="border-b border-border bg-card">
-      <div className="mx-auto w-full max-w-3xl px-4 py-2.5">
+    <section aria-label="Round" className="border-b border-border bg-card md:border-b-0">
+      <div className={cn(COLUMN, 'py-2.5')}>
         <div className="flex items-baseline justify-between gap-3 text-[13px]">
           <span className="min-w-0 truncate text-graphite">
             <span className="font-medium text-ink">Round {number}</span> · {phaseLabel(view.phase)}</span>

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { answerHistory,
-  groupChapters, nextChapter, parseLearnView, phaseLabel, progress, round, viewFromChat, type Chapter, type Phase,
+  groupChapters, nextChapter, parseLearnView, phaseLabel, progress, round, suggestChapter, viewFromChat, type Chapter, type Phase,
 } from './learn'
 
 const skill = (level: number, placed = true) => ({ name: `s${level}`, level, placed, gaps: [] })
@@ -94,6 +94,24 @@ describe('groupChapters', () => {
     expect(groupChapters(rows).map((g) => [g.title, g.rows.map((r) => r.source)])).toEqual([
       ['Hello Interview', ['Intro', 'RAG']], ['Added by you', ['Notes']],
     ])
+  })
+
+  it("puts a book's chapters under its name", () => {
+    const book = (c: string) => ({ ...chapter('DDIA.pdf', null), chapter: c })
+    expect(groupChapters([chapter('Notes', null), book('1'), book('2')]).map((g) => [g.title, g.rows.length]))
+      .toEqual([['Added by you', 1], ['DDIA.pdf', 2]])
+  })
+})
+
+describe('suggestChapter', () => {
+  const at = (c: Chapter, updated_at: string): Chapter => ({ ...c, session: { ...c.session!, updated_at } })
+  it('is the unfinished session used last, else the first chapter not started', () => {
+    const done = at(chapter('A', 'c', 'mastered'), '2026-12-09')
+    const older = at(chapter('B', 'c', 'learning'), '2026-12-01'), newer = at(chapter('D', 'c', 'final'), '2026-12-05')
+    expect(suggestChapter([done, older, chapter('C', 'c'), newer])).toBe(newer)
+    expect(suggestChapter([done, chapter('C', 'c'), chapter('E', 'c')])?.source).toBe('C')
+    expect(suggestChapter([done])).toBeNull()
+    expect(suggestChapter([])).toBeNull()
   })
 })
 

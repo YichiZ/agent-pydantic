@@ -11,6 +11,8 @@ const LEARNING: LearnPreset = {
   lesson: 'LLM Fundamentals', phase: 'learning', levels: [4, 3, 1, 0],
   messages: [['user', "Let's begin."], ['assistant', LEARN_DIAGNOSTIC[0]], ['user', 'A piece of a word.'], ['assistant', LEARN_QUESTION]],
 }
+// The fake's clock starts here, so the chats just made are listed under Today.
+test.beforeEach(({ page }) => page.clock.setFixedTime(new Date('2026-12-01T00:30:00Z')))
 test.use({ viewport: { width: 1280, height: 800 }, colorScheme: process.env.SHOTS_DARK ? 'dark' : 'light' })
 
 test('shots: chat and quiz', async ({ page }) => {

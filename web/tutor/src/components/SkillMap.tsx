@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Check, ChevronDown } from 'lucide-react'
+import { COLUMN } from '@/components/TurnActions'
 import { LEVELS, MAX_LEVEL, percent, progress, type LearnView, type Subskill } from '@/lib/learn'
 import { cn } from '@/lib/utils'
 import { FOCUS } from '@/pages/landing/styles'
@@ -12,9 +13,9 @@ export function SkillMap({ view, open: initial = true, className }: { view: Lear
   const showGaps = view.phase !== 'diagnostic' && view.phase !== 'mastered'
   const overall = progress(view.subskills, view.goal_level)
   return (
-    <section aria-label="Skill map" className={cn('border-b border-border bg-paper/60', className)}>
+    <section aria-label="Skill map" className={cn('border-border bg-card', className)}>
       <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}
-        className={cn('mx-auto flex h-11 w-full max-w-3xl items-center gap-3 px-4 text-left', FOCUS)}>
+        className={cn(COLUMN, 'flex h-11 items-center gap-3 text-left', FOCUS)}>
         <span className="shrink-0 text-sm font-medium text-ink">Skill map</span>
         <span className="ml-auto flex shrink-0 items-center gap-2 text-[13px] text-graphite tabular-nums">
           <span aria-hidden="true" className="h-1.5 w-16 overflow-hidden rounded-full bg-ink/[0.08] sm:w-24">
@@ -25,7 +26,7 @@ export function SkillMap({ view, open: initial = true, className }: { view: Lear
         </span>
       </button>
       {open && (
-        <ul className="mx-auto grid max-h-[40dvh] w-full max-w-3xl gap-y-1.5 overflow-y-auto px-4 pb-3.5">
+        <ul className={cn(COLUMN, 'grid max-h-[30dvh] gap-y-1.5 overflow-y-auto pb-3.5 md:max-h-[40dvh]')}>
           {view.subskills.map((s) => <Row key={s.name} skill={s} goal={view.goal_level} gaps={showGaps ? s.gaps : []} />)}
         </ul>
       )}

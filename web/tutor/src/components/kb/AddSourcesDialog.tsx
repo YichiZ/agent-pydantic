@@ -57,7 +57,7 @@ function AddSources({ sb, projectId, sources, usage, onDone, onCancel }: {
           {linksEnabled ? 'PDFs and links are' : 'PDFs are'} indexed in the background. You can close this once they're added.
         </DialogDescription>
       </DialogHeader>
-      {usage && <p className="text-xs text-graphite tabular-nums">{kbLeft(usage.kb_bytes)} · {filesLeft(usage.file_bytes)}</p>}
+      {usage && <p className="text-xs text-graphite tabular-nums">{usage.kb_bytes.max !== null && 'Text: '}{kbLeft(usage.kb_bytes)} · {filesLeft(usage.file_bytes)}</p>}
       <PdfDrop onFiles={uploads.add} disabled={running} />
       <UploadList uploads={uploads} onRetry={async (key) => onDone(await uploads.retry(key, deps) && !others(key))} />
       <LinkInput links={links} disabled={uploads.running}

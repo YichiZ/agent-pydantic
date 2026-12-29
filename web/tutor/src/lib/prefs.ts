@@ -21,6 +21,7 @@ export function readJson<T extends object>(key: string, fallback: T): T {
 export const PREFS = {
   projectId: 'tutor.projectId',
   sidebar: 'tutor.sidebar',  // 'rail' | 'full'
+  chats: 'tutor.chats',  // 'open' | 'closed': the Chats page's panel; unset follows the width
   dock: 'tutor.dock',  // {width, minimized}
   dockStartMinimized: 'tutor.dock.startMinimized',  // '1' | '0'
   lastChat: 'tutor.lastChat',  // + .{userId}.{projectId}: the active thread's id

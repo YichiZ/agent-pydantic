@@ -39,6 +39,18 @@ export async function listProjects(sb: SupabaseClient): Promise<Project[]> {
   return must(await tutor(sb).from('projects').select('id, name, template_id, starter_prompts, created_at').order('name', { ascending: true }))
 }
 
+/** The chat list under Today, Yesterday, Previous 7 days and Older (local calendar days), empty groups left out. */
+export function groupChats(chats: Chat[], now = new Date()): { label: string; chats: Chat[] }[] {
+  const midnight = (daysAgo: number) => new Date(now.getFullYear(), now.getMonth(), now.getDate() - daysAgo).getTime()
+  const groups = [
+    { label: 'Today', from: midnight(0) }, { label: 'Yesterday', from: midnight(1) },
+    { label: 'Previous 7 days', from: midnight(7) }, { label: 'Older', from: -Infinity },
+  ]
+  const labelOf = (c: Chat) => groups.find((g) => new Date(c.updated_at).getTime() >= g.from)?.label ?? 'Older'
+  return groups.map(({ label }) => ({ label, chats: chats.filter((c) => labelOf(c) === label) }))
+    .filter((g) => g.chats.length > 0)
+}
+
 /** The Chats thread list: plain chats only (Learn sessions are listed on Learn). */
 export async function listChats(sb: SupabaseClient, projectId: string): Promise<Chat[]> {
   return must(await tutor(sb).from('chats').select('id, title, updated_at')

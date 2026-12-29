@@ -30,20 +30,19 @@ export function groupSources(sources: Source[], filter: string) {
   }
 }
 
-export function sourceSubtitle(s: Source): string {
-  if (s.kind === 'web') return domainOf(s.origin)
-  return s.byte_size ? size(s.byte_size) : 'PDF'
-}
+const STATUS: Record<string, string> = { ready: 'Ready', pending: 'Pending', indexing: 'Indexing…', failed: 'Failed' }
+export const sourceStatus = (s: Source): string => STATUS[s.status] ?? s.status
 
-const STATUS: Record<string, string> = { pending: 'Pending', indexing: 'Indexing…', failed: 'Failed' }
-
-export function sourceStatus(s: Source): string {
-  if (s.status !== 'ready') return STATUS[s.status] ?? s.status
+/** A row's quiet line: where it is from, and once ready how much of it is searchable. */
+export function sourceFacts(s: Source): string[] {
+  const from = s.kind === 'web' ? domainOf(s.origin) : s.byte_size ? `${size(s.byte_size)} PDF` : 'PDF'
   const n = s.meta?.passages
-  const parts = ['Ready']
-  if (typeof n === 'number') parts.push(`${n} ${n === 1 ? 'passage' : 'passages'}`)
-  if (s.db_bytes) parts.push(size(s.db_bytes))
-  return parts.join(' · ')
+  const ready = s.status === 'ready'
+  return [
+    from,
+    ready && typeof n === 'number' ? plural(n, 'passage') : '',
+    ready && s.db_bytes ? `${size(s.db_bytes)} of text` : '',
+  ].filter(Boolean)
 }
 
 /** When the row was last indexed: `meta.indexed_at` once indexing has run, else when it was added. */

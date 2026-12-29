@@ -179,7 +179,7 @@ Pages (`web/tutor/src/lib/route.ts`):
 |---|---|
 | `/` | Landing page, with Log in and Join the waitlist at the top right |
 | `/login`, `/signup`, `/forgot-password` | Log in, join the waitlist, reset a password |
-| `/app`, `/app/chats`, `/app/chats/:chatId` | Chats (the default page): thread list and chat |
+| `/app`, `/app/chats`, `/app/chats/:chatId` | Chats (the default page): the chat, and the list of chats in a collapsible panel on the right |
 | `/app/learn`, `/app/learn/:chatId` | Learn: chapter list and a Learn session |
 | `/app/kb` | Knowledge Base, with a docked chat |
 | `/app/plan`, `/app/settings`, `/app/profile` | Plan (coming soon), Settings (Delete my account), Profile (usage) |
@@ -194,7 +194,7 @@ In a chat, citations show as short highlighter chips (the section, plus the page
 for screen readers), and a quiz reply that opens with a bold score (`**1/2 — Partial.**` or `**Score: 0/2.**`) gets a
 Got it / Partial / Missed badge (`web/tutor/src/lib/answer.ts`). While a reply is pending the box stays usable;
 after 20 s the status says some answers take up to a minute, and a sleeping tutor says it's waking. On phones the sidebar
-is a drawer behind the button at the top left, and on Chats a threads button opens the thread list as a drawer.
+is a drawer behind the button at the top left, and on Chats a button at the top right opens the list of chats as a drawer.
 
 Tests: `npm test` runs the unit tests (Vitest); `npm run test:e2e` runs the Playwright tests in `web/tutor/e2e/`,
 which drive the real app in Chromium against a fake Supabase (`e2e/fake-supabase.ts`), so they need no account and

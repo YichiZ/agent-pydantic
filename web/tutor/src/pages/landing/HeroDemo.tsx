@@ -41,13 +41,6 @@ function ChatCard() {
         </span>
       </div>
       <div className="flex">
-        <ul className="hidden w-[164px] shrink-0 space-y-0.5 border-r border-border bg-paper/60 p-2 text-[12.5px] sm:block">
-          {CHATS.map((c, i) => (
-            <li key={c} className={i === 0 ? 'truncate rounded-md bg-accent px-2 py-1.5 font-medium' : 'truncate px-2 py-1.5 text-graphite'}>
-              {c}
-            </li>
-          ))}
-        </ul>
         <div className="flex min-w-0 flex-1 flex-col gap-3 p-4 pb-10">
           <p className="ld-in ml-auto max-w-[85%] rounded-[12px] rounded-br-[4px] bg-secondary px-3 py-2" style={delay(T.question)}>
             When would I pick write-through over write-back caching?
@@ -58,7 +51,7 @@ function ChatCard() {
               <span className="size-1.5 rounded-full bg-graphite" />
               <span className="size-1.5 rounded-full bg-graphite" />
             </span>
-            <p className="max-w-[60ch]">
+            <p className="max-w-[60ch] font-serif text-[15px]">
               <Words words={wordsA} start={T.answer} />
               <Cite className="ld-in" style={delay(T.cite)} path="Interview Handbook › Caching › Write policies, p. 112">Write policies, p. 112</Cite>{' '}
               <Words words={wordsB} start={T.answer + wordsA.length * STEP} />
@@ -76,6 +69,13 @@ function ChatCard() {
             <span className="grid size-6 shrink-0 place-items-center rounded-md bg-secondary"><ArrowUp className="size-3.5" /></span>
           </div>
         </div>
+        <ul className="hidden w-[164px] shrink-0 space-y-0.5 border-l border-border bg-paper/60 p-2 text-[12.5px] sm:block">
+          {CHATS.map((c, i) => (
+            <li key={c} className={i === 0 ? 'truncate rounded-md bg-accent px-2 py-1.5 font-medium' : 'truncate px-2 py-1.5 text-graphite'}>
+              {c}
+            </li>
+          ))}
+        </ul>
       </div>
     </div>
   )

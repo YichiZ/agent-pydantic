@@ -29,7 +29,7 @@ test('Add Sources: a picked PDF goes Pending, Indexing…, then Ready', async ({
   const row = added(page).getByRole('listitem').filter({ hasText: 'paper.pdf' })
   await expect(row).toContainText('Pending')
   await expect(row).toContainText('Indexing…', POLLED)
-  await expect(row).toContainText(`Ready · ${READY_PASSAGES} passages · 1.2 MB`, POLLED)
+  await expect(row).toContainText(new RegExp(`Ready.*${READY_PASSAGES} passages.*1[.]2 MB of text`), POLLED)
   await expect(page.getByText('23.8 of 25 MB left · Files: 25 of 25 MB left')).toBeVisible()  // usage refreshed
 })
 
@@ -78,7 +78,7 @@ test('rename a PDF; a duplicate name is refused', async ({ page }) => {
   await dialog(page).getByLabel('Name').fill('Caching paper.pdf')
   await dialog(page).getByRole('button', { name: 'Save' }).click()
   await expect(added(page).getByText('Caching paper.pdf', { exact: true })).toBeVisible()
-  await expect(added(page).getByRole('listitem').filter({ hasText: 'Caching paper.pdf' })).toContainText('Ready · 30 passages · 2 MB')
+  await expect(added(page).getByRole('listitem').filter({ hasText: 'Caching paper.pdf' })).toContainText(/Ready.*30 passages.*2 MB of text/)
 })
 
 test('delete a PDF after confirming; its Storage file is removed', async ({ page }) => {
@@ -117,7 +117,7 @@ test('a failed PDF shows its reason; Retry re-indexes it', async ({ page }) => {
   await row.getByRole('button', { name: 'Retry broken scan.pdf' }).click()
   await expect(row).toContainText('Pending')
   expect(store.uploads.indexed).toEqual([['src-scan']])
-  await expect(row).toContainText(`Ready · ${READY_PASSAGES} passages`, POLLED)
+  await expect(row).toContainText(new RegExp(`Ready.*${READY_PASSAGES} passages`), POLLED)
   await expect(row.getByRole('button', { name: /Retry/ })).toHaveCount(0)
 })
 

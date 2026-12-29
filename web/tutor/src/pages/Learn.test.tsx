@@ -41,12 +41,35 @@ function renderLearn(chatId: string | null) {
 }
 
 describe('Learn page', () => {
-  it('lists chapters and asks to pick one', async () => {
+  it('lists chapters and, with none unfinished, suggests the first not started', async () => {
     vi.mocked(listChapters).mockResolvedValue(ROWS)
     renderLearn(null)
     expect(await screen.findByRole('button', { name: 'Intro, mastered' })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'RAG, not started' })).toBeTruthy()
-    expect(screen.getByText('Pick a chapter to start or carry on where you stopped.')).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'RAG' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Start chapter' }))
+    expect(screen.getByRole('radio', { name: /Solid/ })).toBeTruthy()
+  })
+
+  it('offers to continue the unfinished session used last', async () => {
+    const at = (chat_id: string, updated_at: string): Chapter['session'] =>
+      ({ chat_id, phase: 'learning', goal_level: 4, subskills: [{ name: 'Tokens', level: 2, placed: true }], updated_at })
+    vi.mocked(listChapters).mockResolvedValue([...ROWS, chapter('Old', at('l3', '2026-12-01')), chapter('Recent', at('l4', '2026-12-05'))])
+    renderLearn(null)
+    expect(await screen.findByRole('heading', { name: 'Recent' })).toBeTruthy()
+    expect(screen.getByText('50% to goal')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
+    expect(window.location.pathname).toBe('/app/learn/l4')
+  })
+
+  it('says so when there is no chapter, or none left to master', async () => {
+    vi.mocked(listChapters).mockResolvedValue([])
+    renderLearn(null)
+    expect(await screen.findByText('Chapters you add will open here.')).toBeTruthy()
+    cleanup()
+    vi.mocked(listChapters).mockResolvedValue([ROWS[0]])
+    renderLearn(null)
+    expect(await screen.findByText('Every chapter is mastered. Pick one to review it.')).toBeTruthy()
   })
 
   it('a new chapter: goal Solid by default, Start creates the session and sends the opening turn', async () => {

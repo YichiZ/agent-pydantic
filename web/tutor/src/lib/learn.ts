@@ -116,11 +116,12 @@ export const chapterTitle = (c: Chapter) => c.chapter ?? c.source
 export const chapterKey = (c: Chapter) => `${c.source_id}\u0000${c.chapter ?? ''}`
 export const isMastered = (c: Chapter) => c.session?.phase === 'mastered'
 
-/** Groups in list order, by collection; the user's own sources (no collection) under "Added by you". */
+/** Groups in list order: a book's chapters under its name, whole sources by collection, the user's own ones (no
+ * collection) under "Added by you". */
 export function groupChapters(rows: Chapter[]): { title: string; rows: Chapter[] }[] {
   const groups = new Map<string, Chapter[]>()
   for (const r of rows) {
-    const title = r.collection ?? 'Added by you'
+    const title = r.chapter ? r.source : r.collection ?? 'Added by you'
     groups.set(title, [...(groups.get(title) ?? []), r])
   }
   return [...groups].map(([title, rows]) => ({ title, rows }))
@@ -131,6 +132,13 @@ export function nextChapter(rows: Chapter[], current: Chapter): Chapter | null {
   const i = rows.findIndex((r) => chapterKey(r) === chapterKey(current))
   const order = [...rows.slice(i + 1), ...rows.slice(0, Math.max(i, 0))]
   return order.find((r) => !isMastered(r)) ?? null
+}
+
+/** What to open next: the unfinished session used last, else the first chapter not started; null when neither. */
+export function suggestChapter(rows: Chapter[]): Chapter | null {
+  const open = rows.filter((r) => r.session && !isMastered(r))
+    .toSorted((a, b) => b.session!.updated_at.localeCompare(a.session!.updated_at))
+  return open[0] ?? rows.find((r) => !r.session) ?? null
 }
 
 type Result<T> = { data: T | null; error: { message: string } | null }

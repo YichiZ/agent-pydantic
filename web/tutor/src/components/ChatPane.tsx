@@ -2,7 +2,7 @@ import {
   isValidElement, useEffect, useRef, useState, type ComponentProps, type FormEvent, type KeyboardEvent, type ReactNode,
 } from 'react'
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { ArrowUp, Check, Copy } from 'lucide-react'
+import { ArrowDownLeft, ArrowUp, Check, Copy } from 'lucide-react'
 import Markdown from 'react-markdown'
 import { Bubble, BubbleContent } from '@/components/ui/bubble'
 import { Button } from '@/components/ui/button'
@@ -12,7 +12,7 @@ import {
   MessageScroller, MessageScrollerButton, MessageScrollerContent, MessageScrollerItem,
   MessageScrollerProvider, MessageScrollerViewport,
 } from '@/components/ui/message-scroller'
-import { QuizLabel, TurnActions, type Outgoing } from '@/components/TurnActions'
+import { COLUMN, QuizLabel, TurnActions, type Outgoing } from '@/components/TurnActions'
 import { SupportLink } from '@/components/SupportLink'
 import { WorkedExample } from '@/components/WorkedExample'
 import {
@@ -22,6 +22,7 @@ import { left, limitMessage, messagesLeft, type Allowance, type LimitHit } from 
 import { prewarm, SendError, sendMessage } from '@/lib/send'
 import { CITE_HREF, citeLabel, isCitation, linkBareCitations, parseGrade, type Grade } from '@/lib/answer'
 import { parseExample } from '@/lib/example'
+import { splitTables, type Table } from '@/lib/table'
 import { cn } from '@/lib/utils'
 import { FOCUS } from '@/pages/landing/styles'
 
@@ -57,10 +58,7 @@ type Props = {
 
 // Markdown without raw HTML (react-markdown escapes it by default) and without images, which would fetch a URL the
 // model wrote with no click (a prompt-injected page could leak the chat that way); links open in a new tab.
-const markdownClass = '[&_a:not([data-cite])]:underline [&_code]:font-mono [&_ol]:list-decimal [&_ol]:pl-5 [&_p:not(:first-child)]:mt-2 '
-  + '[&_pre]:overflow-x-auto [&_ul]:list-disc [&_ul]:pl-5 [&_:is(ul,ol)]:my-2 [&_li]:mt-1.5 [&_li]:pl-0.5 '
-  + '[&_:is(h1,h2,h3)]:mt-4 [&_:is(h1,h2,h3)]:mb-1 [&_:is(h1,h2,h3)]:font-serif [&_:is(h1,h2,h3)]:text-[1.15em] '
-  + '[&_:is(h1,h2,h3)]:font-medium [&_:is(h1,h2,h3):first-child]:mt-0 [&_strong]:font-semibold'
+// Its look on the page is .answer in index.css.
 const markdownComponents = {
   // Learn's worked examples arrive as ```example blocks; any other code block stays one.
   pre: ({ children }: ComponentProps<'pre'>) => {
@@ -85,8 +83,8 @@ const markdownComponents = {
 }
 
 // A citation: a highlighter chip with the section (and page); the full path is in its title and accessible name.
-const CHIP = 'mx-px inline-flex max-w-[34ch] whitespace-nowrap rounded-[4px] bg-highlighter/35 px-1.5 align-text-bottom '
-  + 'text-[0.8em] leading-normal font-medium text-ink no-underline'
+const CHIP = 'mx-px inline-flex max-w-[min(34ch,100%)] whitespace-nowrap rounded-[4px] bg-highlighter/35 px-1.5 align-baseline '
+  + 'font-sans text-[0.72em] leading-normal font-medium text-ink no-underline'
 
 function textOf(node: ReactNode): string {
   if (typeof node === 'string' || typeof node === 'number') return String(node)
@@ -257,7 +255,7 @@ export function ChatPane({
       <MessageScrollerProvider autoScroll>
         <MessageScroller className="flex-1">
           <MessageScrollerViewport>
-            <MessageScrollerContent className="mx-auto flex w-full max-w-3xl flex-col gap-4 p-4">
+            <MessageScrollerContent className={cn(COLUMN, 'gap-5 py-6')}>
               {shown.length === 0 && !sending && failedText === undefined && (chatId
                 ? <p className="py-12 text-center text-muted-foreground">No messages yet.</p>
                 : <Welcome projectName={projectName} prompts={used ? null : projectPrompts ?? []} onPick={(s) => {
@@ -271,7 +269,7 @@ export function ChatPane({
                   copy={m.role === 'assistant' && shown[i + 1]?.role !== 'assistant' ? replyRun(shown, i) : undefined} />
               ))}
               {latestReply !== null && !sending && (
-                <MessageScrollerItem messageId="turn-actions">
+                <MessageScrollerItem messageId="turn-actions" className={cn(ITEM, 'py-1')}>
                   {actions ? actions(sendOut)
                     : <TurnActions state={used && !quizOpen ? {} : turnState} onSend={sendOut} />}
                 </MessageScrollerItem>
@@ -285,7 +283,7 @@ export function ChatPane({
               {pending && (
                 <>
                   <Turn id="pending-user" role="user" text={pending.text} />
-                  <MessageScrollerItem messageId="pending-reply">
+                  <MessageScrollerItem messageId="pending-reply" className={ITEM}>
                     <PendingReply waking={pending.waking} since={pending.since} />
                   </MessageScrollerItem>
                 </>
@@ -297,15 +295,15 @@ export function ChatPane({
       </MessageScrollerProvider>
 
       {aboveInput}
-      {instead?.(sendOut) || (used ? <LimitReached hit={used} email={email} quiz={quizOpen} /> : <form onSubmit={send} className="mx-auto w-full max-w-3xl p-4 pt-0">
+      {instead?.(sendOut) || (used ? <LimitReached hit={used} email={email} quiz={quizOpen} /> : <form onSubmit={send} className={cn(COLUMN, 'pb-4')}>
         {/* Never disabled while sending (that would drop focus): only the submit is blocked. */}
-        <div className={cn('flex items-end gap-2 rounded-2xl border border-input bg-card py-1.5 pr-1.5 pl-2',
-          'shadow-[0_1px_2px_rgb(24_34_43/0.05),0_6px_20px_-12px_rgb(24_34_43/0.18)] transition-[border-color,box-shadow]',
+        <div className={cn('flex items-end gap-2 rounded-[1.25rem] border border-input bg-card p-2 pl-2.5',
+          'shadow-[0_1px_2px_rgb(24_34_43/0.06),0_10px_28px_-14px_rgb(24_34_43/0.28)] transition-[border-color,box-shadow]',
           'focus-within:border-pine/50 focus-within:ring-3 focus-within:ring-pine/12')}>
           <InputGroupTextarea ref={box} aria-label="Message" placeholder={placeholder ?? (quizOpen ? 'Type your answer…' : 'Ask the tutor…')} value={text} rows={1}
             onChange={(e) => setDraft(key, e.target.value)} onKeyDown={onKeyDown}
-            className="min-h-9 max-h-48 py-1.5 text-[15px] leading-6 md:text-[15px]" />
-          <Button type="submit" size="icon-sm" aria-label="Send" className="mb-px rounded-full"
+            className="max-h-48 min-h-10 py-2 text-base leading-6 md:text-[15px]" />
+          <Button type="submit" aria-label="Send" className="size-10 rounded-full disabled:bg-muted disabled:text-graphite disabled:opacity-100 [&_svg]:size-[18px]"
             disabled={sending || !trimmed || tooLong}><ArrowUp /></Button>
         </div>
         <p className="mt-1.5 flex justify-between gap-3 px-2 text-xs text-graphite">
@@ -333,21 +331,43 @@ type TurnProps = { id: string; role: ChatMessage['role']; text: string; fresh?: 
 
 /** The tutor's markdown, its citations drawn as chips. */
 export function AnswerMarkdown({ text }: { text: string }) {
-  return <Markdown components={markdownComponents} disallowedElements={['img']}>{linkBareCitations(text)}</Markdown>
+  return splitTables(linkBareCitations(text)).map((part, i) => (typeof part === 'string'
+    ? <Markdown key={i} components={markdownComponents} disallowedElements={['img']}>{part}</Markdown>
+    : <AnswerTable key={i} table={part} />))
 }
+
+const cellComponents = { ...markdownComponents, p: ({ children }: ComponentProps<'p'>) => <>{children}</> }
+
+function AnswerTable({ table: { head, rows } }: { table: Table }) {
+  const cell = (text: string) => <Markdown components={cellComponents} disallowedElements={['img']}>{text}</Markdown>
+  return (
+    <div className="answer-table">
+      <table>
+        <thead><tr>{head.map((c, i) => <th key={i} scope="col">{cell(c)}</th>)}</tr></thead>
+        <tbody>{rows.map((row, i) => <tr key={i}>{row.map((c, j) => <td key={j}>{cell(c)}</td>)}</tr>)}</tbody>
+      </table>
+    </div>
+  )
+}
+
+// An item clips what's outside its box (content-visibility), so it reaches past the column to leave focus rings room.
+const ITEM = '-mx-2 px-2'
 
 function Turn({ id, role, text, fresh, copy, quiz }: TurnProps) {
   const mine = role === 'user'
   const { score, body } = mine ? { score: null, body: text } : parseGrade(text)
   return (
-    <MessageScrollerItem messageId={id} scrollAnchor={mine}>
+    <MessageScrollerItem messageId={id} scrollAnchor={mine}
+      className={cn(ITEM, copy !== undefined && '-mb-5')}>{/* the Copy row is the gap to the next turn */}
       <Message align={mine ? 'end' : 'start'}
         className={cn(fresh && 'animate-in fade-in-0 slide-in-from-bottom-1.5 duration-[220ms] ease-out')}>
-        <MessageContent className={cn(quiz !== undefined && 'gap-1.5 border-l-2 border-pine pl-3.5')}>
-          {quiz !== undefined && <QuizLabel section={quiz} />}
+        <MessageContent className={cn(copy !== undefined && 'gap-1')}>
           {score !== null && <GradeMark score={score} />}
-          <Bubble align={mine ? 'end' : 'start'} variant={mine ? 'muted' : 'ghost'}>
-            <BubbleContent className={mine ? 'whitespace-pre-wrap' : markdownClass}>
+          <Bubble align={mine ? 'end' : 'start'} variant={mine ? 'muted' : 'ghost'}
+            className={cn(!mine && 'w-full', quiz !== undefined && 'gap-2 border-l-2 border-solid border-pine py-0.5 pl-4')}>
+            {quiz !== undefined && <QuizLabel section={quiz} />}
+            <BubbleContent className={mine ? 'px-3.5 text-[15px] whitespace-pre-wrap'
+              : cn('answer w-full overflow-visible', quiz !== undefined && 'answer-quiz')}>
               {mine ? text : <AnswerMarkdown text={body} />}
             </BubbleContent>
           </Bubble>
@@ -390,8 +410,8 @@ function CopyAnswer({ text }: { text: string }) {
   }
   return (
     <Button type="button" variant="ghost" size="icon-xs" onClick={copy} aria-label={copied ? 'Copied' : 'Copy answer'}
-      className={cn('-mt-1 text-graphite opacity-0 transition-opacity group-hover/message:opacity-100',
-        'group-focus-within/message:opacity-100 [@media(hover:none)]:opacity-100')}>
+      className={cn('-ml-1.5 text-graphite opacity-0 transition-opacity group-hover/message:opacity-100',
+        'group-focus-within/message:opacity-100 [@media(hover:none)]:-ml-3 [@media(hover:none)]:size-10 [@media(hover:none)]:opacity-100')}>
       {copied ? <Check /> : <Copy />}
     </Button>
   )
@@ -421,7 +441,7 @@ function PendingReply({ waking, since }: { waking: boolean; since: number }) {
 /** In place of the input once the month's messages are used up (design doc §3.5, §4.5.1 rule 5). */
 function LimitReached({ hit, email, quiz }: { hit: LimitHit; email: string; quiz: boolean }) {
   return (
-    <div role="status" className="mx-auto w-full max-w-3xl p-4 pt-0">
+    <div role="status" className={cn(COLUMN, 'pb-4')}>
       <div className="rounded-2xl border border-dashed border-input px-4 py-3.5">
         <p className="text-[15px] text-ink">{limitMessage(hit)}</p>
         <p className="mt-1 flex flex-wrap items-baseline gap-x-3 text-sm text-graphite">
@@ -433,29 +453,37 @@ function LimitReached({ hit, email, quiz }: { hit: LimitHit; email: string; quiz
   )
 }
 
-const STARTER_BUTTON = cn('max-w-full rounded-full border border-border bg-card px-3.5 py-1.5 text-left text-sm text-ink',
-  'transition-colors hover:border-pine/40 hover:bg-accent', FOCUS)
+const STARTER_ROW = cn('group/row flex min-h-11 w-full items-center justify-between gap-4 border-t border-border py-2.5 text-left',
+  'text-[15px] leading-snug text-ink transition-colors hover:text-pine', FOCUS)
 
 /** `prompts`: the project's own starters; null hides every starter (no messages left). */
 function Welcome({ projectName, prompts, onPick }: {
   projectName?: string; prompts: string[] | null; onPick: (starter: string) => void
 }) {
   const own = (prompts ?? []).slice(0, 2)
+  const rows = (starters: string[]) => starters.map((s) => (
+    <button key={s} type="button" onClick={() => onPick(s)} className={STARTER_ROW}>
+      {s}<ArrowDownLeft aria-hidden="true" className="size-4 shrink-0 text-graphite/60 transition-colors group-hover/row:text-pine" />
+    </button>
+  ))
   return (
-    <div className="flex min-h-[50dvh] flex-col justify-center py-8">
-      <h2 className="font-serif text-[1.75rem] leading-tight font-medium text-ink sm:text-[2rem]">
+    <div className="my-auto py-4">
+      <h2 className="font-serif text-[1.625rem] leading-[1.12] max-md:text-[2rem] font-medium tracking-[-0.015em] text-balance text-ink @2xl:text-[2.75rem]">
         {projectName ? `Ask about ${projectName}` : 'Ask the tutor'}
       </h2>
-      <p className="mt-2 text-sm text-graphite">
+      <p className="mt-3 text-[15px] text-graphite">
         Answers cite the page they come from. Ask for a quiz whenever you're ready.
       </p>
-      {prompts && <div className="mt-6 flex flex-col items-start gap-2">
-        {STARTERS.map((s) => <button key={s} type="button" onClick={() => onPick(s)} className={STARTER_BUTTON}>{s}</button>)}
-      </div>}
       {own.length > 0 && (
-        <div role="group" aria-labelledby="project-starters" className="mt-5 flex flex-col items-start gap-2">
-          <p id="project-starters" className="text-xs font-medium text-graphite">For this project</p>
-          {own.map((s) => <button key={s} type="button" onClick={() => onPick(s)} className={STARTER_BUTTON}>{s}</button>)}
+        <div role="group" aria-labelledby="project-starters" className="mt-8">
+          <p id="project-starters" className="pb-2 text-[13px] text-graphite">For this project</p>
+          {rows(own)}
+        </div>
+      )}
+      {prompts && (
+        <div role="group" aria-labelledby="general-starters" className="mt-8">
+          <p id="general-starters" className="pb-2 text-[13px] text-graphite">For any project</p>
+          {rows(STARTERS)}
         </div>
       )}
     </div>

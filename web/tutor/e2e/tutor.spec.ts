@@ -210,21 +210,32 @@ test('a failed turn shows an error and puts the question back in the box', async
   await expect(box(page)).toHaveValue(question)
 })
 
-test('rename and delete a chat from the sidebar', async ({ page }) => {
+test('rename and delete a chat from its menu in the list', async ({ page }) => {
   await fakeSupabase(page, { chats: [{ id: 'c1', title: 'Caching basics', messages: [['user', 'hi'], ['assistant', 'hello']] }] })
   await logIn(page)
-  await sidebar(page).getByRole('button', { name: 'Rename Caching basics' }).click()
+  await sidebar(page).getByRole('button', { name: 'More for Caching basics' }).click()
+  await page.getByRole('menuitem', { name: 'Rename' }).click()
   const rename = page.getByRole('dialog', { name: 'Rename chat' })
   await rename.getByLabel('Title').fill('Write policies')
   await rename.getByRole('button', { name: 'Save' }).click()
   await expect(rename).toBeHidden()
   await expect(sidebar(page).getByRole('button', { name: 'Write policies', exact: true })).toBeVisible()
 
-  await sidebar(page).getByRole('button', { name: 'Delete Write policies' }).click()
+  await sidebar(page).getByRole('button', { name: 'More for Write policies' }).click()
+  await page.getByRole('menuitem', { name: 'Delete' }).click()
   const del = page.getByRole('dialog', { name: 'Delete chat?' })
   await del.getByRole('button', { name: 'Delete' }).click()
   await expect(del).toBeHidden()
   await expect(sidebar(page).getByRole('button', { name: 'Write policies', exact: true })).toHaveCount(0)
+})
+
+test("an answer's table is a table, with its citations", async ({ page }) => {
+  await fakeSupabase(page, { reply: `Compare:\n\n| Policy | Source |\n|---|---|\n| Write-through | [${PDF_CITE}] |` })
+  await logIn(page)
+  await ask(page, 'Compare the policies')
+  await expect(page.getByRole('columnheader')).toHaveText(['Policy', 'Source'])
+  await expect(page.getByRole('cell', { name: 'Write-through' })).toBeVisible()
+  await expect(page.getByRole('cell').getByTitle(PDF_CITE)).toBeVisible()
 })
 
 test.describe('phone', () => {
@@ -235,8 +246,10 @@ test.describe('phone', () => {
     await logIn(page)
     await expect(page.getByRole('heading', { name: `Ask about ${PROJECT.name}` })).toBeVisible()
     await expect(sidebar(page)).toBeHidden()
-    await page.getByRole('button', { name: 'Threads' }).click()
-    const drawer = page.getByRole('dialog', { name: 'Threads' })
+    await page.getByRole('button', { name: 'Chats' }).click()
+    const drawer = page.getByRole('dialog', { name: 'Chats' })
+    // It comes from the right: once in, its right edge is the screen's.
+    await expect.poll(async () => { const b = await drawer.boundingBox(); return b && b.x > 0 && Math.round(b.x + b.width) }).toBe(375)
     await drawer.getByRole('button', { name: 'Caching basics', exact: true }).click()
     await expect(drawer).toBeHidden()
     await expect(page.getByText('hello there')).toBeVisible()

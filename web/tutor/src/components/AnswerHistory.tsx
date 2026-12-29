@@ -1,6 +1,8 @@
 import { AnswerCard } from '@/components/AnswerCard'
 import { Button } from '@/components/ui/button'
+import { COLUMN } from '@/components/TurnActions'
 import { ROUND, type Answer } from '@/lib/learn'
+import { cn } from '@/lib/utils'
 
 /** Every answer given in this chapter, the latest round first; a finished round's real answers come from its review. */
 export function AnswerHistory({ answers, onClose }: { answers: Answer[]; onClose: () => void }) {
@@ -9,7 +11,7 @@ export function AnswerHistory({ answers, onClose }: { answers: Answer[]; onClose
   return (
     <section aria-label="Your answers" className="flex min-h-0 flex-1 flex-col">
       <div className="flex-1 overflow-y-auto">
-        <div className="mx-auto w-full max-w-3xl px-4 py-6 sm:py-8">
+        <div className={cn(COLUMN, 'py-6 sm:py-8')}>
           <h3 className="font-serif text-[1.75rem] leading-tight font-medium text-ink">Your answers</h3>
           <p className="mt-2 text-sm text-graphite">Every question you've answered in this chapter, newest round first.</p>
           {rounds.map(({ number, items }) => (
@@ -28,7 +30,7 @@ export function AnswerHistory({ answers, onClose }: { answers: Answer[]; onClose
         </div>
       </div>
       <div className="border-t bg-card">
-        <div className="mx-auto flex w-full max-w-3xl justify-end px-4 py-3">
+        <div className={cn(COLUMN, 'flex justify-end py-3')}>
           <Button type="button" onClick={onClose}>Back to the chapter</Button>
         </div>
       </div>

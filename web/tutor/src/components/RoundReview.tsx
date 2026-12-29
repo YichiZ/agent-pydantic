@@ -1,4 +1,5 @@
 import { AnswerCard } from '@/components/AnswerCard'
+import { COLUMN } from '@/components/TurnActions'
 import { Button } from '@/components/ui/button'
 import { GRADES, ROUND, roundCount, type Grade, type LearnView } from '@/lib/learn'
 import { cn } from '@/lib/utils'
@@ -20,7 +21,7 @@ export function RoundReview({ view, number, error, onRetry, onPick, onClose }: {
   return (
     <section aria-label={`Round ${number} review`} className="flex min-h-0 flex-1 flex-col">
       <div className="flex-1 overflow-y-auto">
-        <div className="mx-auto w-full max-w-3xl px-4 py-6 sm:py-8">
+        <div className={cn(COLUMN, 'py-6 sm:py-8')}>
           {rounds.length > 1 && (
             <nav aria-label="Reviews" className="mb-5 flex flex-wrap gap-1.5">
               {rounds.map((n) => (
@@ -51,7 +52,7 @@ export function RoundReview({ view, number, error, onRetry, onPick, onClose }: {
         </div>
       </div>
       <div className="border-t bg-card">
-        <div className="mx-auto flex w-full max-w-3xl items-center justify-between gap-3 px-4 py-3">
+        <div className={cn(COLUMN, 'flex items-center justify-between gap-3 py-3')}>
           <p className="text-[13px] text-graphite">Saved with this chapter.</p>
           <Button type="button" onClick={onClose}>Continue</Button>
         </div>

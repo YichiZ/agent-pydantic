@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import {
-  chatTitle, createChat, deleteChat, ensureStarterProjects, getTurnState, listChats, listMessages, listProjects, parseTurnState, renameChat,
+  chatTitle, createChat, deleteChat, ensureStarterProjects, getTurnState, groupChats, listChats, listMessages, listProjects, parseTurnState, renameChat,
 } from './chats'
 
 type Call = [string, ...unknown[]]
@@ -17,6 +17,29 @@ function fakeClient(result: { data: unknown; error: { message: string } | null }
   const client = { schema: (s: string) => { calls.push(['schema', s]); return chain } }
   return { client: client as unknown as SupabaseClient, calls }
 }
+
+describe('groupChats', () => {
+  const now = new Date(2026, 2, 10, 9, 30)  // local time, as are the days below
+  const chat = (id: string, y: number, month: number, day: number, h = 0, m = 0, s = 0) =>
+    ({ id, title: id, updated_at: new Date(y, month, day, h, m, s).toISOString() })
+  const ids = (chats: ReturnType<typeof chat>[]) => groupChats(chats, now).map((g) => [g.label, g.chats.map((c) => c.id)])
+
+  it('splits at local midnight, keeping the order within a group', () => {
+    expect(ids([
+      chat('future', 2026, 2, 11), chat('midnight', 2026, 2, 10), chat('last-minute', 2026, 2, 9, 23, 59, 59),
+      chat('yesterday-start', 2026, 2, 9), chat('two-days', 2026, 2, 8, 23, 59, 59), chat('seven-days', 2026, 2, 3),
+      chat('eight-days', 2026, 2, 2, 23, 59, 59), chat('last-year', 2025, 11, 31),
+    ])).toEqual([
+      ['Today', ['future', 'midnight']], ['Yesterday', ['last-minute', 'yesterday-start']],
+      ['Previous 7 days', ['two-days', 'seven-days']], ['Older', ['eight-days', 'last-year']],
+    ])
+  })
+
+  it('leaves empty groups out', () => {
+    expect(ids([])).toEqual([])
+    expect(ids([chat('old', 2020, 0, 1)])).toEqual([['Older', ['old']]])
+  })
+})
 
 describe('chatTitle', () => {
   it('keeps short text', () => {

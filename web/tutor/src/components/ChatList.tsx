@@ -1,14 +1,15 @@
-import { useState, type FormEvent } from 'react'
+import { useId, useState, type FormEvent } from 'react'
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { Pencil, Plus, Trash2 } from 'lucide-react'
+import { MoreHorizontal, Pencil, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/menu'
 import { cn } from '@/lib/utils'
-import { deleteChat, renameChat, TITLE_MAX, type Chat } from '@/lib/chats'
+import { deleteChat, groupChats, renameChat, TITLE_MAX, type Chat } from '@/lib/chats'
 
 /** A rename or delete waiting for the user to confirm. */
 export type ChatEdit = { kind: 'rename' | 'delete'; chat: Chat } | null
@@ -23,42 +24,70 @@ type Props = {
   onChanged: () => void
 }
 
-/** The thread list (from the project's chat state); rows rename and delete in place. */
+const ROW_BUTTON = 'rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset'
+
+/** The project's chats by day (from its chat state); each row's menu renames or deletes it. */
 export function ChatList({ sb, chats, error, selectedId, onSelect, onChanged }: Props) {
   const [edit, setEdit] = useState<ChatEdit>(null)
+  const id = useId()
   return (
-    <nav aria-label="Threads" className="flex flex-col gap-2">
-      <Button variant="outline" className="justify-start bg-card" onClick={() => onSelect(null)}><Plus />New chat</Button>
-      {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-      {!error && chats.length === 0 && <p className="px-2.5 py-1 text-sm text-muted-foreground">Your chats will appear here.</p>}
-      <ul className="flex flex-col gap-1">
-        {chats.map((chat) => {
-          const selected = chat.id === selectedId
-          // Row actions show on hover or keyboard focus; always for the selected row and on touch screens.
-          const actions = cn('text-graphite opacity-0 group-hover:opacity-100 group-focus-within:opacity-100',
-            '[@media(hover:none)]:opacity-100', selected && 'opacity-100')
-          return (
-            <li key={chat.id} className={cn('group flex items-center gap-0.5 rounded-md border pr-0.5 transition-colors',
-              selected ? 'border-border bg-card shadow-xs' : 'border-transparent hover:bg-muted/70')}>
-              <button type="button" onClick={() => onSelect(chat.id)} aria-current={selected}
-                className={cn('min-w-0 flex-1 truncate rounded-md px-2 py-1.5 text-left text-sm text-ink',
-                  'outline-none focus-visible:ring-2 focus-visible:ring-ring', selected && 'font-medium')}>
-                {chat.title}
-              </button>
-              <Button size="icon-sm" variant="ghost" aria-label={`Rename ${chat.title}`} className={actions}
-                onClick={() => setEdit({ kind: 'rename', chat })}><Pencil /></Button>
-              <Button size="icon-sm" variant="ghost" aria-label={`Delete ${chat.title}`} className={actions}
-                onClick={() => setEdit({ kind: 'delete', chat })}><Trash2 /></Button>
-            </li>
-          )
-        })}
-      </ul>
+    <nav aria-label="Threads" className="flex h-full min-h-0 flex-col">
+      <h2 className="flex h-12 shrink-0 items-center px-4 text-sm font-medium text-ink">Chats</h2>
+      <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-2 pt-1 pb-4">
+        {error && <p role="alert" className="px-2 text-sm text-destructive">{error}</p>}
+        {!error && chats.length === 0 && (
+          <p className="px-2 text-sm leading-relaxed text-graphite">No chats yet. Ask a question and it stays here to come back to.</p>
+        )}
+        {groupChats(chats).map((group, i) => (
+          <section key={group.label} aria-labelledby={`${id}-${i}`}>
+            <h3 id={`${id}-${i}`} className="px-2 pb-1 text-xs text-graphite">{group.label}</h3>
+            <ul className="flex flex-col gap-px">
+              {group.chats.map((chat) => (
+                <ChatRow key={chat.id} chat={chat} selected={chat.id === selectedId} onSelect={onSelect} onEdit={setEdit} />
+              ))}
+            </ul>
+          </section>
+        ))}
+      </div>
       <ChatEditDialog sb={sb} edit={edit} onClose={() => setEdit(null)} onDone={(deleted) => {
         if (deleted && deleted === selectedId) onSelect(null)
         onChanged()
       }} />
     </nav>
   )
+}
+
+function ChatRow({ chat, selected, onSelect, onEdit }: {
+  chat: Chat; selected: boolean; onSelect: (id: string) => void; onEdit: (edit: ChatEdit) => void
+}) {
+  return (
+    <li className={cn('group flex items-center rounded-lg transition-colors',
+      selected ? 'bg-pine/[0.08]' : 'hover:bg-ink/[0.045] has-aria-expanded:bg-ink/[0.045]')}>
+      <button type="button" onClick={() => onSelect(chat.id)} aria-current={selected} title={chat.title}
+        className={cn(ROW_BUTTON, 'h-10 min-w-0 flex-1 truncate pl-2 text-left text-sm text-ink md:h-8', selected && 'font-medium')}>
+        {chat.title}
+      </button>
+      <DropdownMenu>
+        {/* Shown on hover or keyboard focus; always for the selected row and on touch screens. */}
+        <DropdownMenuTrigger aria-label={`More for ${chat.title}`} title="More"
+          className={cn(ROW_BUTTON, 'grid size-10 shrink-0 place-items-center text-graphite opacity-0 hover:text-ink md:size-8',
+            'group-hover:opacity-100 group-focus-within:opacity-100 aria-expanded:opacity-100 [@media(hover:none)]:opacity-100',
+            selected && 'opacity-100')}>
+          <MoreHorizontal className="size-4" />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="min-w-36"><ChatMenuItems chat={chat} onEdit={onEdit} /></DropdownMenuContent>
+      </DropdownMenu>
+    </li>
+  )
+}
+
+/** Rename and Delete, for a row's menu and the conversation header's. */
+export function ChatMenuItems({ chat, onEdit }: { chat: Chat; onEdit: (edit: ChatEdit) => void }) {
+  return <>
+    <DropdownMenuItem onSelect={() => onEdit({ kind: 'rename', chat })}><Pencil />Rename</DropdownMenuItem>
+    <DropdownMenuItem onSelect={() => onEdit({ kind: 'delete', chat })}
+      className="text-red-pencil data-highlighted:bg-red-pencil/[0.07] [&_svg]:text-red-pencil"><Trash2 />Delete</DropdownMenuItem>
+  </>
 }
 
 /** Rename or delete one chat. `onDone(deletedId)`: the change is saved; the id is set for a delete. */

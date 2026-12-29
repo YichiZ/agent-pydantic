@@ -14,7 +14,10 @@ const QUIZ_BUTTONS: { id: QuizButton; label: string; text: string }[] = [
 ]
 const MAX_CHIPS = 3
 
-// Quiet pills, a step smaller than the Welcome starters; 40px tall on phones, 32px with a fine pointer's room.
+/** The width of the conversation, and of what sits under it (the input, or the note in its place). */
+export const COLUMN = 'mx-auto w-full max-w-[41rem] px-4 @2xl:px-6'
+
+// Quiet pills; 40px tall on phones, 32px with a fine pointer's room.
 export const PILL = cn('inline-flex min-h-10 max-w-full items-center gap-1.5 rounded-full border border-border bg-card px-3',
   'py-1.5 text-left text-[13px] leading-snug text-ink transition-colors sm:min-h-8 sm:py-1',
   'hover:border-pine/40 hover:bg-accent', FOCUS)
@@ -57,15 +60,12 @@ function QuizButtons({ hintUsed, onSend }: { hintUsed: boolean; onSend: (out: Ou
   )
 }
 
-/** The eyebrow over an open quiz question: "QUIZ · section", the section truncating with its full text in the title. */
+/** The line over an open quiz question: "Quiz" and its section, the section truncating with its full text in the title. */
 export function QuizLabel({ section }: { section: string }) {
   return (
-    <p className="flex min-w-0 items-baseline gap-1.5 text-xs font-medium text-pine">
-      <span className="text-[11px] tracking-[0.12em] uppercase">Quiz</span>
-      {section && <>
-        <span aria-hidden="true" className="text-pine/50">·</span>
-        <span className="min-w-0 truncate text-graphite" title={section}>{section}</span>
-      </>}
+    <p className="flex min-w-0 items-baseline gap-2 text-[13px]">
+      <span className="font-medium text-pine">Quiz</span>
+      {section && <span className="min-w-0 truncate text-graphite" title={section}>{section}</span>}
     </p>
   )
 }
