@@ -14,7 +14,10 @@ describe('left wording', () => {
   })
 
   it('says unlimited, never "of null" or NaN', () => {
+    expect(messagesLeft({ used: 150, max: null })).toBe('Unlimited messages')
     expect(projectsLeft({ used: 7, max: null })).toBe('Unlimited new projects')
+    expect(kbLeft({ used: 7, max: null })).toBe('Unlimited space')
+    expect(filesLeft({ used: 7, max: null })).toBe('Files: unlimited')
     expect(left({ used: 7, max: null })).toBe(Infinity)
   })
 
@@ -77,15 +80,17 @@ describe('parseUsage', () => {
     expect(parseUsage(raw)).toEqual(raw)
   })
 
-  it('reads a premium reply: unlimited projects only', () => {
+  it('reads a premium reply: everything is unlimited', () => {
     const raw = {
-      plan: 'premium', messages: { used: 13, max: 100, resets_on: '2027-01-01' },
+      plan: 'premium', messages: { used: 150, max: null, resets_on: '2027-01-01' },
       projects: { used: 5, max: null, resets_on: '2027-01-01' },
-      kb_bytes: { used: 0, max: MAX }, file_bytes: { used: 0, max: MAX }, templates: [],
+      kb_bytes: { used: 2 * MAX, max: null }, file_bytes: { used: 2 * MAX, max: null }, templates: [],
     }
     expect(parseUsage(raw)).toEqual(raw)
-    expect(() => parseUsage({ ...raw, messages: { used: 0, max: null } })).toThrow(/usage/)
-    expect(() => parseUsage({ ...raw, projects: { used: 0 } })).toThrow(/usage/)
+    for (const k of ['messages', 'projects', 'kb_bytes', 'file_bytes']) {
+      expect(() => parseUsage({ ...raw, [k]: { used: 0 } })).toThrow(/usage/)
+      expect(() => parseUsage({ ...raw, [k]: { used: 0, max: '100' } })).toThrow(/usage/)
+    }
   })
 
   it('refuses a malformed reply', () => {

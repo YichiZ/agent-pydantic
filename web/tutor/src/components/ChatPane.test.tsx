@@ -417,6 +417,12 @@ describe('ChatPane message limit', () => {
     expect(screen.getByText('87 of 100 messages left this month')).toBeTruthy()
   })
 
+  it('unlimited: keeps the input however many messages were used', () => {
+    render(<ChatPane {...props} chatId={null} allowance={{ ...allowance(150), max: null }} />)
+    expect(screen.getByText('Unlimited messages')).toBeTruthy()
+    expect(box()).toBeTruthy()
+  })
+
   it('at the limit, the message replaces the input and the starters, while the quiz buttons stay', async () => {
     await openChat([user(0, 'Quiz me'), msg(1, 'What does write-through cost?')], QUIZ, { allowance: allowance(100) })
     expect(screen.getByText("You've used all 100 messages this month. More on January 1.")).toBeTruthy()

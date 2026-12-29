@@ -242,10 +242,10 @@ def test_user_plan_is_premium_only_when_app_metadata_says_exactly_premium(conn, 
     assert conn.execute("SELECT tutor.user_plan(%s)", (uid,)).fetchone()[0] == expected
 
 
-def test_limit_value_premium_has_unlimited_projects_only(conn):
+def test_limit_value_premium_has_no_limits(conn):
     assert conn.execute("SELECT tutor.limit_value('premium', 'messages'), tutor.limit_value('premium', 'projects'), "
                         "tutor.limit_value('premium', 'kb_bytes'), tutor.limit_value('premium', 'file_bytes')"
-                        ).fetchone() == (100, None, 25 * MiB, 25 * MiB)
+                        ).fetchone() == (None, None, None, None)
 
 
 def test_my_usage_premium(conn):
@@ -253,7 +253,8 @@ def test_my_usage_premium(conn):
     usage = call(conn, uid, "SELECT tutor.my_usage()")
     assert usage["plan"] == "premium"
     assert usage["projects"] == {"used": 0, "max": None, "resets_on": resets_on()}
-    assert usage["messages"]["max"] == 100
+    assert usage["messages"] == {"used": 0, "max": None, "resets_on": resets_on()}
+    assert usage["kb_bytes"] == usage["file_bytes"] == {"used": 0, "max": None}
 
 
 BEGIN_COUNTED = "SELECT tutor.begin_turn(%s, NULL, '{}', counts => true)"
@@ -273,6 +274,17 @@ def test_a_counted_turn_takes_the_allowance_until_the_limit(conn):
     assert set(free) == {"id", "today"}  # free buttons never hit the limit
     conn.execute("SELECT tutor.finish_turn(%s, 'failed', '{}')", (first["id"],))  # a failed turn stops counting
     assert set(conn.execute(BEGIN_COUNTED, (uid,)).fetchone()[0]) == {"id", "today"}
+
+
+def test_premium_turns_have_no_monthly_limit_but_are_still_counted(conn):
+    premium(conn, uid := user(conn))
+    conn.execute("INSERT INTO activity_log (user_id, kind, counted, outcome) "
+                 "SELECT %s, 'turn', true, 'ok' FROM generate_series(1, 150)", (uid,))
+    begun = conn.execute(BEGIN_COUNTED, (uid,)).fetchone()[0]
+    assert set(begun) == {"id", "today"} and begun["today"] == 151  # what the site-wide daily cap reads
+    assert conn.execute("SELECT counted, outcome FROM activity_log WHERE id = %s", (begun["id"],)).fetchone() == (
+        True, "pending")
+    assert call(conn, uid, "SELECT tutor.my_usage()")["messages"]["used"] == 151
 
 
 def test_parallel_turns_cannot_both_take_the_last_message(conn):

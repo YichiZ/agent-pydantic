@@ -169,8 +169,9 @@ export function ChatPane({
   const quizOpen = turnState.mode === 'quiz_question'
   const quizOrd = quizOpen ? quizQuestionOrd(shown, turnState.questionOrd) : null
   // Out of messages: the input goes, starters and chips hide; quiz buttons are free, so they stay (§3.5).
+  // Never for unlimited: left is Infinity.
   const used = limitHit ?? (allowance && left(allowance) === 0 && allowance.resets_on
-    ? { limit: 'messages', used: allowance.used, max: allowance.max, resets_on: allowance.resets_on } : null)
+    ? { limit: 'messages', used: allowance.used, max: allowance.max ?? 0, resets_on: allowance.resets_on } : null)
 
   /** Re-reads `id`'s messages; applies them only if the pane still shows `view` when the read lands. `answered`:
    * the last message is the reply that was just sent for, so it fades in. */

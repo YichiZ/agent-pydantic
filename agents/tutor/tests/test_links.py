@@ -16,7 +16,8 @@ from agents.tutor.tests.conftest import JWT_SECRET, project, user
 from agents.tutor.tests.test_projects import as_user
 from agents.tutor.tests.test_security import refused, two  # noqa: F401 (two is a fixture)
 from agents.tutor.tests.test_server import rest_url, wait_for_functions  # noqa: F401 (rest_url is a fixture)
-from agents.tutor.tests.test_uploads import MiB, add_pdf, chunk_versions, fake_embed, row, source_row
+from agents.tutor.tests.test_shell import premium
+from agents.tutor.tests.test_uploads import MiB, add_pdf, chunk_versions, fake_embed, fill, row, source_row
 
 ARTICLE = " ".join(["Write-back caches acknowledge a write before it reaches the backing store."] * 6)
 HTML = (f"<html><head><title>Caching [Guide]</title></head><body><nav>Home</nav><article><h1>Caching [Guide]</h1>"
@@ -140,6 +141,16 @@ def test_a_snapshot_that_does_not_fit_file_storage_fails_no_storage(conn):
     assert (r["status"], r["meta"]["error"], r["byte_size"]) == ("failed", "no_storage", 0)
     with pytest.raises(psycopg.errors.RaiseException, match="no longer holds"):
         st.record_snapshot(sid, lease, 10, "Title")  # the lease is gone
+
+
+def test_a_premium_snapshot_is_kept_past_the_free_space(conn):
+    st = stores.local(conn)
+    uid, pid, sid = pending_link(conn)
+    premium(conn, uid)
+    fill(conn, pid)
+    lease = st.claim_source(sid, uid, None)["lease"]
+    assert st.record_snapshot(sid, lease, 100, "Title")
+    assert source_row(conn, sid)["byte_size"] == 100
 
 
 # --- extraction (§5.3) ---

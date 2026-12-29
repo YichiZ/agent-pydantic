@@ -1,10 +1,9 @@
 /** The four user limits and their one wording, always counting what is left (design doc §4.5.1 rules 4 and 5). */
 
-export type Allowance = { used: number; max: number; resets_on?: string }
-/** The projects allowance: max null is unlimited (premium). */
-export type MaybeUnlimited = Omit<Allowance, 'max'> & { max: number | null }
+/** max null is unlimited (premium). */
+export type Allowance = { used: number; max: number | null; resets_on?: string }
 export type Usage = {
-  plan: string; messages: Allowance; projects: MaybeUnlimited; kb_bytes: Allowance; file_bytes: Allowance; templates: string[]
+  plan: string; messages: Allowance; projects: Allowance; kb_bytes: Allowance; file_bytes: Allowance; templates: string[]
 }
 /** The 429 body of a request-time limit, without its `error: "limit"` tag. */
 export type LimitHit = { limit: string; used: number; max: number; resets_on: string }
@@ -12,7 +11,7 @@ export type LimitHit = { limit: string; used: number; max: number; resets_on: st
 const MB = 1_048_576
 const THINGS: Record<string, string> = { messages: 'messages', projects: 'new projects' }
 
-export const left = ({ used, max }: MaybeUnlimited) => (max === null ? Infinity : Math.max(0, max - used))
+export const left = ({ used, max }: Allowance) => (max === null ? Infinity : Math.max(0, max - used))
 
 /** Megabytes with at most one decimal: "25", "12.6". */
 export const mb = (bytes: number) => String(Math.round(bytes / MB * 10) / 10)
@@ -23,11 +22,12 @@ export function size(bytes: number): string {
   return kb < 1024 ? `${bytes > 0 ? Math.max(1, kb) : 0} KB` : `${mb(bytes)} MB`
 }
 
-export const messagesLeft = (a: Allowance) => `${left(a)} of ${a.max} messages left this month`
-export const projectsLeft = (a: MaybeUnlimited) =>
+export const messagesLeft = (a: Allowance) =>
+  a.max === null ? 'Unlimited messages' : `${left(a)} of ${a.max} messages left this month`
+export const projectsLeft = (a: Allowance) =>
   a.max === null ? 'Unlimited new projects' : `${left(a)} of ${a.max} new projects left this month`
-export const kbLeft = (a: Allowance) => `${mb(left(a))} of ${mb(a.max)} MB left`
-export const filesLeft = (a: Allowance) => `Files: ${kbLeft(a)}`
+export const kbLeft = (a: Allowance) => (a.max === null ? 'Unlimited space' : `${mb(left(a))} of ${mb(a.max)} MB left`)
+export const filesLeft = (a: Allowance) => `Files: ${a.max === null ? 'unlimited' : kbLeft(a)}`
 
 /** "January 1": the UTC day a monthly allowance resets. */
 export function resetDate(iso: string): string {
@@ -49,18 +49,17 @@ export function parseLimit(status: number, body: unknown): LimitHit | null {
 export const limitMessage = (hit: LimitHit) =>
   `You've used all ${hit.max} ${THINGS[hit.limit] ?? hit.limit} this month. More on ${resetDate(hit.resets_on)}.`
 
-function allowance(raw: unknown, unlimitedOk = false): MaybeUnlimited | null {
+function allowance(raw: unknown): Allowance | null {
   const r = raw as Record<string, unknown> | null
-  if (!r || !isNum(r.used) || !(isNum(r.max) || (unlimitedOk && r.max === null))) return null
-  const a = { used: r.used, max: r.max as number | null }
+  if (!r || !isNum(r.used) || !(isNum(r.max) || r.max === null)) return null
+  const a = { used: r.used, max: r.max }
   return typeof r.resets_on === 'string' ? { ...a, resets_on: r.resets_on } : a
 }
 
-/** Reads `my_usage()`; a reply missing any limit throws. Only projects may be unlimited (max null). */
+/** Reads `my_usage()`; a reply missing any limit throws. */
 export function parseUsage(raw: unknown): Usage {
   const r = (raw ?? {}) as Record<string, unknown>
-  const [messages, kb_bytes, file_bytes] = ['messages', 'kb_bytes', 'file_bytes'].map((k) => allowance(r[k]) as Allowance | null)
-  const projects = allowance(r.projects, true)
+  const [messages, projects, kb_bytes, file_bytes] = ['messages', 'projects', 'kb_bytes', 'file_bytes'].map((k) => allowance(r[k]))
   if (!messages || !projects || !kb_bytes || !file_bytes) throw new Error('usage reply is malformed')
   const templates = Array.isArray(r.templates) ? r.templates.filter((t): t is string => typeof t === 'string') : []
   return { plan: typeof r.plan === 'string' ? r.plan : 'free', messages, projects, kb_bytes, file_bytes, templates }

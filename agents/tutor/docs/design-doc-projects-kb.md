@@ -546,8 +546,8 @@ the existence of a `seed` row.
 
 - **Limit values** come from `tutor.limit_value(plan, name)`, a small immutable SQL function (`messages` 100,
   `projects` 2, `kb_bytes` 25 MB, `file_bytes` 25 MB for `free`). Changing a number is one line in a migration.
-  `premium` is the same with unlimited `projects` (NULL); `tutor.user_plan(uid)` is `premium` only when the plan key
-  is exactly `premium`, else `free` (§10).
+  `premium` has none of the four limits (NULL); `tutor.user_plan(uid)` is `premium` only when the plan key is
+  exactly `premium`, else `free` (§10).
 - **Per-user lock:** functions that check an allowance or a space limit first take
   `pg_advisory_xact_lock(hashtextextended(uid::text, 0))`, so two parallel requests can't both take the last unit.
 
@@ -1015,12 +1015,12 @@ invalid ones become `[]` and never fail the turn. When `mode = quiz_question`, s
 
 | Risk | Mitigation |
 |---|---|
-| **Supabase Free fills up** (1 GB files, 500 MB database for the whole site) | Per-user limits: 25 MB of database and 25 MB of files; inactive free accounts deleted (L14); CAPTCHA and email confirmation on sign-up; uploads and seeding pause at 95%, before Supabase turns the database read-only. |
+| **Supabase Free fills up** (1 GB files, 500 MB database for the whole site) | Free-plan limits: 25 MB of database and 25 MB of files per user; inactive free accounts deleted (L14); CAPTCHA and email confirmation on sign-up; uploads and seeding pause at 95%, before Supabase turns the database read-only. |
 | **Starter copies fill the database** (~2 MB per account, ~15 MB for existing users with *AI Engineering*) | About 200 accounts active in the last 45 days fit (plus premium), less whatever users add. Alert at 80%; if active accounts alone approach it, move to a paid plan. |
 | **One user reads or overwrites another's files** | File paths are a fixed rule (`{uid}/{source_id}`), never sent by the browser; Storage policies check the user's folder and an own pending source; `tutor-index` builds the path itself before minting a URL; two-user security tests gate steps 2 and 5. |
 | **An active user's account is deleted by mistake** | Activity recorded on every app load and turn; re-check right before deleting; at most 50 per run; the run stops above 20 accounts and 20% of free accounts until the owner approves; `never_delete` for test and owner accounts; no deletion until a warning went out at least 6 days earlier. Deletion cannot be undone. |
 | **Free buttons abused for model calls** | Button ids with server-written text; only while a question is open; one Hint per question; the site-wide daily cap as a backstop. If abuse shows up in `activity_log`, add a per-user daily limit then. |
-| **Embedding and chat cost** | 100 messages/month per user; 25 MB knowledge base per user; existing site-wide daily cap stays. |
+| **Embedding and chat cost** | 100 messages/month and a 25 MB knowledge base per free user; existing site-wide daily cap stays. |
 | **Migration breaks existing chats or quiz history** | One transaction, rehearsed on a copy; per-user chat and attempt counts must match before and after. |
 | **Per-lesson split changes agent behavior** | Collection alias, citation trim, fixed lesson names; re-run the judged evals. |
 | **Quiz mode stuck open** | **End quiz** always visible while open; a new `start_quiz` replaces the open question. |
@@ -1197,8 +1197,9 @@ Not in v1. If usage shows demand (many users hitting the message or storage limi
 could raise the limits (more messages, more space, more projects). The Free-plan limits in L10 are designed so a
 paid tier is a change of numbers per user, not a redesign. A paid tier would also need a paid Supabase plan for
 storage beyond 1 GB. Premium accounts are never deleted for inactivity (L14), and their limits are the `premium`
-branch of `limit_value()`. Built so far: a `premium` plan with unlimited new projects a month (set by the owner in
-app_metadata, no billing).
+branch of `limit_value()`. Built so far: a `premium` plan with unlimited messages, new projects, knowledge base
+and file storage (set by the owner in app_metadata, no billing). The safety limits, the site-wide daily cap and the
+pause at 95% (§4.5.1) still apply to it.
 
 ---
 

@@ -3,14 +3,14 @@ import { Page } from '@/components/shell/Page'
 import { SupportLink } from '@/components/SupportLink'
 import { INACTIVE_RULE } from '@/components/DeleteAccount'
 import {
-  filesLeft, kbLeft, left, messagesLeft, projectsLeft, resetDate, type MaybeUnlimited, type Usage,
+  filesLeft, kbLeft, left, messagesLeft, projectsLeft, resetDate, type Allowance, type Usage,
 } from '@/lib/limits'
 
 type Props = { email: string; usage: Usage | null; usageError: string; onSignOut: () => void; signOutError: string }
 
 /** Profile (§3.2.3, §4.5.1 rule 5): email, plan, the four limits counting what's left, sign out. */
 export function Profile({ email, usage, usageError, onSignOut, signOutError }: Props) {
-  const rows: [string, MaybeUnlimited, string][] = usage ? [
+  const rows: [string, Allowance, string][] = usage ? [
     ['Messages', usage.messages, messagesLeft(usage.messages)],
     ['New projects', usage.projects, projectsLeft(usage.projects)],
     ['Knowledge base', usage.kb_bytes, kbLeft(usage.kb_bytes)],
@@ -40,7 +40,7 @@ export function Profile({ email, usage, usageError, onSignOut, signOutError }: P
                 </span>
               </span>
               <span className="text-xs text-graphite sm:text-right">
-                {a.resets_on ? `Resets ${resetDate(a.resets_on)}` : 'Frees up when you remove a source'}
+                {a.max !== null && (a.resets_on ? `Resets ${resetDate(a.resets_on)}` : 'Frees up when you remove a source')}
               </span>
             </li>
           ))}
