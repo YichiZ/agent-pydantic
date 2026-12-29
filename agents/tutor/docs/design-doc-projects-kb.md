@@ -342,7 +342,7 @@ predict and explain, and keeps going until every part of the chapter is mastered
 ```
 
 - **Chapter list** (middle column): the project's chapters, grouped by source. A chapter is a Hello Interview lesson
-  (e.g. *LLM Fundamentals*), a top-level chapter of a PDF (e.g. *AI Engineering › 6. RAG and Agents*), or a user link.
+  (e.g. *LLM Fundamentals*), a top-level chapter of a PDF (e.g. *AI Engineering › 6. RAG and Agents*; in a book of Parts, the chapters inside them), or a user link.
   Each shows `–` (not started), a progress bar (in progress) or `✓` (mastered). Hidden starter lessons are not listed.
 - **Skill map** (top of the conversation): the chapter's 4–10 subskills, each at level 0–5:
   0 unaware · 1 heard of it · 2 can follow along · 3 can do with help · 4 can do on their own · 5 can teach it.

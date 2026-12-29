@@ -7,8 +7,9 @@ import bisect
 import logging
 import re
 import uuid
+from collections import Counter
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import cache
 from pathlib import Path
 
@@ -30,6 +31,9 @@ SKIP_TITLES = frozenset({
     "cover", "title page", "copyright", "table of contents", "contents", "index",
     "about the author", "about the authors", "colophon",
 })
+
+# "Part I. Foundations", "PART 2: Storage", "Part Three": a group of chapters, not one.
+_PART = re.compile(r"part\s+(\d+|[ivx]+|one|two|three|four|five|six|seven|eight|nine|ten)\b", re.IGNORECASE)
 
 _QUOTES = {"‘": "'", "’": "'", "“": '"', "”": '"'}
 _QUOTE_CLASS = {"'": "['‘’]", '"': '["“”]'}
@@ -92,6 +96,21 @@ def _slice(pages: list[str], start: tuple[int, int], end: tuple[int, int]) -> tu
     return "\n".join([pages[sp][so:], *pages[sp + 1:ep], pages[ep][:eo]]), ep
 
 
+def _chapters_of_parts(entries: list[OutlineEntry]) -> list[OutlineEntry]:
+    """The outline with each Part's chapters moved to the top level; the Part keeps only its own opening text. Chapters
+    of different Parts with the same title get the Part's name, so they don't become one chapter."""
+    out, part = [], None
+    for e in entries:
+        if e.depth == 0:
+            part = e.title if _PART.match(e.title) else None
+            out.append((e, None))
+        else:
+            out.append((replace(e, depth=e.depth - 1), part) if part else (e, None))
+    times = Counter(e.title for e, _ in out if e.depth == 0)
+    return [replace(e, title=f"{e.title} ({part})") if part and e.depth == 0 and times[e.title] > 1 else e
+            for e, part in out]
+
+
 def build_nodes(pages: list[str], entries: list[OutlineEntry]) -> list[Node]:
     for e in entries:
         if not 1 <= e.page <= len(pages):
@@ -105,7 +124,7 @@ def build_nodes(pages: list[str], entries: list[OutlineEntry]) -> list[Node]:
     ends = [(p, cut) for p, cut, _ in cuts[1:]] + [(len(pages) - 1, len(pages[-1]))]
 
     nodes, stack, skipping = [], [], False
-    for e, (p, _, start), end in zip(entries, cuts, ends):
+    for e, (p, _, start), end in zip(_chapters_of_parts(entries), cuts, ends):
         stack = stack[:e.depth] + [e.title]
         if e.depth == 0:
             skipping = " ".join(e.title.split()).lower() in SKIP_TITLES

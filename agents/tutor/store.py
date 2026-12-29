@@ -65,7 +65,7 @@ class LearnContext:
     source_id: uuid.UUID
     source: str
     source_kind: Literal["pdf", "web"]
-    chapter: str | None  # a PDF's top-level chapter; None: the whole (web) source
+    chapter: str | None  # a PDF's chapter (see ingest); None: the whole (web) source
     state: dict[str, Any]
     outline: list[str]  # the chapter's section paths, in reading order
     words: int
