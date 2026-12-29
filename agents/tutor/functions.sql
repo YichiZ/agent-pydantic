@@ -208,10 +208,11 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = tutor, extensions, public
 $$;
 
 -- The plan's value for one of the four user limits: messages and projects a month, kb_bytes and file_bytes in total.
--- Premium is free with unlimited projects (NULL). Else NULL for an unknown plan or name. Internal.
+-- NULL, unlimited, for premium; the space checks rely on that: IF x > NULL is not taken. Also NULL for an unknown name.
+-- Internal.
 CREATE FUNCTION tutor.limit_value(plan text, what text) RETURNS bigint
 LANGUAGE sql IMMUTABLE SECURITY DEFINER SET search_path = tutor, extensions, public, pg_temp AS $$
-  SELECT CASE WHEN plan = 'free' OR (plan = 'premium' AND what <> 'projects') THEN
+  SELECT CASE WHEN plan = 'free' THEN
     CASE what WHEN 'messages' THEN 100 WHEN 'projects' THEN 2
               WHEN 'kb_bytes' THEN 25 * 1024 * 1024 WHEN 'file_bytes' THEN 25 * 1024 * 1024 END
   END::bigint
@@ -374,8 +375,9 @@ BEGIN
 END $$;
 
 -- The caller's plan, allowances, space and Start from … choices (Profile, chat input, Knowledge Base header):
--- {"plan": "free"|"premium", "messages": {used, max, resets_on}, "projects": {…, max null for premium}, "kb_bytes": {used, max}, "file_bytes": {used, max},
---  "templates": [slug]}. Space counts the caller's own sources, not starter rows.
+-- {"plan": "free"|"premium", "messages": {used, max, resets_on}, "projects": {…}, "kb_bytes": {used, max}, "file_bytes": {used, max},
+--  "templates": [slug]}. Every max is null, unlimited, for premium. Space counts the caller's own sources, not
+-- starter rows.
 CREATE FUNCTION tutor.my_usage() RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = tutor, extensions, public, pg_temp AS $$
 DECLARE uid uuid := auth.uid(); kb bigint; files bigint;
@@ -385,8 +387,8 @@ BEGIN
   FROM sources s JOIN projects p ON p.id = s.project_id WHERE p.user_id = uid AND s.template_source_id IS NULL;
   RETURN jsonb_build_object('plan', user_plan(uid),
     'messages', allowance(uid, 'turn') - 'limit', 'projects', allowance(uid, 'project') - 'limit',
-    'kb_bytes', jsonb_build_object('used', kb, 'max', limit_value('free', 'kb_bytes')),
-    'file_bytes', jsonb_build_object('used', files, 'max', limit_value('free', 'file_bytes')),
+    'kb_bytes', jsonb_build_object('used', kb, 'max', limit_value(user_plan(uid), 'kb_bytes')),
+    'file_bytes', jsonb_build_object('used', files, 'max', limit_value(user_plan(uid), 'file_bytes')),
     'templates', to_jsonb(allowed_templates(uid)));
 END $$;
 
@@ -524,7 +526,8 @@ $$;
 CREATE FUNCTION tutor.can_add_source(uid uuid, size bigint) RETURNS void
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = tutor, extensions, public, pg_temp AS $$
 DECLARE kb bigint; files bigint; pending int;
-  kb_max bigint := limit_value('free', 'kb_bytes'); files_max bigint := limit_value('free', 'file_bytes');
+  kb_max bigint := limit_value(user_plan(uid), 'kb_bytes');
+  files_max bigint := limit_value(user_plan(uid), 'file_bytes');
 BEGIN
   PERFORM pg_advisory_xact_lock(hashtextextended(uid::text, 0));
   PERFORM expire_pending(uid);
@@ -592,7 +595,7 @@ BEGIN
   DELETE FROM chunks c WHERE c.source_id = source AND c.version > src.version;
   SELECT coalesce(sum(s.byte_size), 0) INTO files FROM sources s JOIN projects p ON p.id = s.project_id
   WHERE p.user_id = uid AND s.template_source_id IS NULL AND s.id <> source;
-  IF files + coalesce(real_size, src.byte_size) > limit_value('free', 'file_bytes') THEN
+  IF files + coalesce(real_size, src.byte_size) > limit_value(user_plan(uid), 'file_bytes') THEN
     UPDATE sources s SET status = 'failed', byte_size = coalesce(real_size, s.byte_size), job_started_at = NULL,
                          meta = s.meta || '{"error": "no_storage"}'
     WHERE s.id = source;
@@ -629,7 +632,7 @@ BEGIN
   PERFORM leased_source(source, lease);
   SELECT coalesce(sum(s.db_bytes), 0) INTO used FROM sources s JOIN projects p ON p.id = s.project_id
   WHERE p.user_id = uid AND s.template_source_id IS NULL AND s.id <> source;
-  IF used + estimate > limit_value('free', 'kb_bytes') THEN
+  IF used + estimate > limit_value(user_plan(uid), 'kb_bytes') THEN
     PERFORM fail_source(source, lease, 'too_big');
     RETURN false;
   END IF;
@@ -706,7 +709,7 @@ BEGIN
   src := leased_source(source, lease);
   SELECT coalesce(sum(s.byte_size), 0) INTO files FROM sources s JOIN projects p ON p.id = s.project_id
   WHERE p.user_id = uid AND s.template_source_id IS NULL AND s.id <> source;
-  IF size < 0 OR files + size > limit_value('free', 'file_bytes') THEN
+  IF size < 0 OR files + size > limit_value(user_plan(uid), 'file_bytes') THEN
     PERFORM fail_source(source, lease, 'no_storage');
     RETURN false;
   END IF;

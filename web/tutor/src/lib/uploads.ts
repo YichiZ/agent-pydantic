@@ -16,9 +16,9 @@ const tutor = (sb: SupabaseClient) => sb.schema('tutor')
 
 export const isPdf = (f: File) => f.type === 'application/pdf' || /\.pdf$/i.test(f.name)
 
-const space = (a: Allowance) => `(${mb(left(a))} of ${mb(a.max)} MB)`
-export const noFileSpace = (a: Allowance) => `Not enough file storage left ${space(a)}. Remove a source to make room.`
-export const noKbSpace = (a: Allowance) => `Not enough knowledge base space left ${space(a)}. Remove a source to make room.`
+const space = (a: Allowance) => (a.max === null ? '' : ` (${mb(left(a))} of ${mb(a.max)} MB)`)
+export const noFileSpace = (a: Allowance) => `Not enough file storage left${space(a)}. Remove a source to make room.`
+export const noKbSpace = (a: Allowance) => `Not enough knowledge base space left${space(a)}. Remove a source to make room.`
 
 /** One chosen file and why it can't go (`error`) or might not be wanted (`warning`). */
 export type Check = { file: File; error?: string; warning?: string }
@@ -26,25 +26,26 @@ export type Check = { file: File; error?: string; warning?: string }
 /** The checks made before anything is sent, in order; each message names the limit hit. File storage is exact: the
  * chosen files are counted together, first come first served. The server enforces the same limits again. */
 export function checkFiles(files: File[], sources: Source[], usage: Usage | null): Check[] {
-  let filesFree = usage ? left(usage.file_bytes) : Infinity
+  let storage = usage?.file_bytes
   return files.map((file) => {
     if (!isPdf(file)) return { file, error: 'This isn\'t a PDF. Only PDF files can be added.' }
     if (file.size > FILE_MAX) return { file, error: 'This PDF is over 25 MB. Try splitting or compressing it.' }
     if (file.size === 0) return { file, error: 'This file is empty.' }
     if (usage && left(usage.kb_bytes) <= 0) return { file, error: noKbSpace(usage.kb_bytes) }
-    if (usage && file.size > filesFree) {
-      return { file, error: noFileSpace({ used: usage.file_bytes.max - filesFree, max: usage.file_bytes.max }) }
-    }
-    filesFree -= file.size
+    if (storage && file.size > left(storage)) return { file, error: noFileSpace(storage) }
+    if (storage) storage = { ...storage, used: storage.used + file.size }
     const twin = sources.some((s) => s.kind === 'pdf' && s.name === file.name && s.byte_size === file.size)
     return twin ? { file, warning: 'A file with this name and size is already in this project.' } : { file }
   })
 }
 
+/** With unlimited space, a space failure is from before the user's plan changed (or a file over 25 MB): Try again. */
 const REASONS: Record<string, (u: Usage | null) => string> = {
-  too_big: (u) => `This is too big for the space you have left${u ? ` ${space(u.kb_bytes)}` : ''}. Remove a source to make room.`,
+  too_big: (u) => (u?.kb_bytes.max === null ? 'This was too big when it was last indexed. Try again. A PDF can be up to 25 MB.'
+    : `This is too big for the space you have left${u ? space(u.kb_bytes) : ''}. Remove a source to make room.`),
   no_text: () => 'No selectable text found (this PDF may be a scanned image)',
-  no_storage: (u) => (u ? noFileSpace(u.file_bytes) : 'Not enough file storage left. Remove a source to make room.'),
+  no_storage: (u) => (u?.file_bytes.max === null ? "There wasn't enough file storage when this was last indexed. Try again."
+    : u ? noFileSpace(u.file_bytes) : 'Not enough file storage left. Remove a source to make room.'),
   too_many_pages: () => 'This PDF has over 2,000 pages. Try splitting it.',
   unreadable: () => "This file couldn't be read as a PDF.",
   no_file: () => 'The uploaded file is missing. Delete this source and add the PDF again.',

@@ -9,6 +9,10 @@ const usage = (kbUsed: number, filesUsed: number): Usage => ({
   plan: 'free', messages: { used: 0, max: 100 }, projects: { used: 0, max: 2 },
   kb_bytes: { used: kbUsed, max: 25 * MB }, file_bytes: { used: filesUsed, max: 25 * MB }, templates: [],
 })
+const premium: Usage = {
+  ...usage(0, 0), plan: 'premium', messages: { used: 0, max: null }, projects: { used: 0, max: null },
+  kb_bytes: { used: 30 * MB, max: null }, file_bytes: { used: 30 * MB, max: null },
+}
 const source = (over: Partial<Source>): Source => ({
   id: 's1', project_id: 'p', name: 'a.pdf', kind: 'pdf', origin: 'u/s1.pdf', status: 'ready', byte_size: 10,
   db_bytes: 0, hidden_at: null, meta: {}, template_source_id: null, created_at: '2026-12-01T00:00:00Z', ...over,
@@ -36,6 +40,13 @@ describe('checkFiles', () => {
       .toBe('Not enough knowledge base space left (0 of 25 MB). Remove a source to make room.')
   })
 
+  it('has no space limit on premium, but keeps the 25 MB file limit', () => {
+    const out = checkFiles([pdf('a.pdf', 20 * MB), pdf('b.pdf', 20 * MB), pdf('big.pdf', 25 * MB + 1)], [], premium)
+    expect(out.map((c) => c.error)).toEqual([
+      undefined, undefined, 'This PDF is over 25 MB. Try splitting or compressing it.',
+    ])
+  })
+
   it('warns about the same name and size already in the project', () => {
     const [same, other] = checkFiles([pdf('a.pdf', 10), pdf('a.pdf', 11)], [source({})], usage(0, 0))
     expect(same.warning).toMatch(/already in this project/)
@@ -55,6 +66,13 @@ describe('failureReason', () => {
     expect(failureReason(failed('timeout'), null)).toBe("Indexing didn't finish in time. Try again.")
     expect(failureReason(failed('failed'), null)).toBe('Indexing failed. Try again.')
     expect(failureReason(failed(), null)).toBe('Indexing failed. Try again.')
+  })
+
+  it('asks a premium user to try again, not to free space, after an old space failure', () => {
+    expect(failureReason(failed('too_big'), premium))
+      .toBe('This was too big when it was last indexed. Try again. A PDF can be up to 25 MB.')
+    expect(failureReason(failed('no_storage'), premium))
+      .toBe("There wasn't enough file storage when this was last indexed. Try again.")
   })
 
   it('gives links their own reasons, and says when the last copy is still searchable', () => {
