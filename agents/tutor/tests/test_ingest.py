@@ -154,6 +154,43 @@ def test_section_path_rolls_up():
     assert deep.section_path == "Delta › Delta Sub"
 
 
+def test_a_books_parts_are_not_its_chapters():
+    pages = ["Preface\nhello", "Part I. Basics\npart words\nChapter 1. Disks\ndisk words\nPlatters\nplatter words",
+             "Part II. More\nChapter 2. Trees\ntree words", "Glossary\nterms"]
+    entries = [OutlineEntry("Preface", 1, 0), OutlineEntry("Part I. Basics", 2, 0), OutlineEntry("Chapter 1. Disks", 2, 1),
+               OutlineEntry("Platters", 2, 2), OutlineEntry("Part II. More", 3, 0), OutlineEntry("Chapter 2. Trees", 3, 1),
+               OutlineEntry("Glossary", 4, 0)]
+    assert [(n.chapter, n.section_path, n.path, n.text) for n in build_nodes(pages, entries)] == [
+        ("Preface", "Preface › Introduction", "Preface", "hello"),
+        ("Part I. Basics", "Part I. Basics › Introduction", "Part I. Basics", "part words"),
+        ("Chapter 1. Disks", "Chapter 1. Disks › Introduction", "Chapter 1. Disks", "disk words"),
+        ("Chapter 1. Disks", "Chapter 1. Disks › Platters", "Chapter 1. Disks › Platters", "platter words"),
+        ("Chapter 2. Trees", "Chapter 2. Trees › Introduction", "Chapter 2. Trees", "tree words"),
+        ("Glossary", "Glossary › Introduction", "Glossary", "terms")]
+
+
+def test_same_named_chapters_of_two_parts_stay_apart():
+    pages = ["Part 1\nOverview\none words", "Part 2\nOverview\ntwo words"]
+    entries = [OutlineEntry("Part 1", 1, 0), OutlineEntry("Overview", 1, 1),
+               OutlineEntry("Part 2", 2, 0), OutlineEntry("Overview", 2, 1)]
+    assert [(n.chapter, n.text) for n in build_nodes(pages, entries)] == [
+        ("Overview (Part 1)", "one words"), ("Overview (Part 2)", "two words")]
+
+
+@pytest.mark.parametrize("title", ["Part", "Parts of Speech", "Part Time Work", "Partitioning", "Party 1", "Part of a Whole",
+                                   "Part in Practice", "Chapter 1"])
+def test_a_chapter_that_only_sounds_like_a_part_keeps_its_sections(title):
+    pages = [f"{title}\nwords\nOne\none words"]
+    nodes = build_nodes(pages, [OutlineEntry(title, 1, 0), OutlineEntry("One", 1, 1)])
+    assert {n.chapter for n in nodes} == {title}
+
+
+@pytest.mark.parametrize("title", ["Part I", "PART IV: Storage", "Part 2 - Queries", "Part Three. Scale", "Part\xa0III. Data"])
+def test_part_headings(title):
+    nodes = build_nodes([f"{title}\nOne\none words"], [OutlineEntry(title, 1, 0), OutlineEntry("One", 1, 1)])
+    assert [n.chapter for n in nodes] == ["One"]
+
+
 def test_heading_missing_falls_back_to_page_start(caplog):
     pages = ["Epsilon\nepsilon words", "orphan words on page two"]
     entries = [OutlineEntry("Epsilon", 1, 0), OutlineEntry("Vanished Heading", 2, 1)]
