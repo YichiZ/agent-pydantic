@@ -171,7 +171,7 @@ function Workspace({ sb, userId, email, project, switcher, usage, usageError, re
       onTurnDone={refreshUsage} />
   } else if (route.page === 'kb') page = <KnowledgeBase sb={sb} project={project} usage={usage} refreshUsage={refreshUsage} email={email} />
   else if (route.page === 'plan') page = <Plan />
-  else if (route.page === 'settings') page = <Settings dock={dock} sb={sb} email={email} onSignOut={onSignOut} />
+  else if (route.page === 'settings') page = <Settings dock={dock} sb={sb} email={email} plan={usage?.plan} onSignOut={onSignOut} />
   else if (route.page === 'profile') {
     page = <Profile email={email} usage={usage} usageError={usageError} onSignOut={onSignOut} signOutError={signOutError} />
   }
