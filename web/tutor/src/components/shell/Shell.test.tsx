@@ -106,6 +106,12 @@ describe('Shell limits notice', () => {
     expect(notice()).toBeNull()
   })
 
+  it('never shows it to a premium user: those limits are not theirs', async () => {
+    await load({ ...EXISTING, plan: 'premium' })
+    await new Promise((r) => setTimeout(r, 20))
+    expect(notice()).toBeNull()
+  })
+
   it('Got it hides it, and it stays hidden on reload', async () => {
     const view = await load(EXISTING)
     fireEvent.click(await screen.findByRole('button', { name: 'Got it' }))

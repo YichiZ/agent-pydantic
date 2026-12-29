@@ -22,12 +22,14 @@ it('shows a premium plan with everything unlimited', () => {
   expect(screen.getByText('Unlimited space')).toBeTruthy()
   expect(screen.getByText('Files: unlimited')).toBeTruthy()
   expect(screen.queryByText(/Frees up|Resets/)).toBeNull()
+  expect(screen.queryByText(/45 days/)).toBeNull()
   expect(document.body.innerHTML).not.toMatch(/NaN|null|Infinity/)
 })
 
 it('shows the free plan counting what is left', () => {
   show(usage('free', 100, 5, 26_214_400))
   expect(screen.getByText('Free')).toBeTruthy()
+  expect(screen.getByText(/45 days/)).toBeTruthy()
   expect(screen.getByText('2 of 5 new projects left this month')).toBeTruthy()
   expect(screen.getAllByText('Frees up when you remove a source')).toHaveLength(2)
 })

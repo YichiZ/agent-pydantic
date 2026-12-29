@@ -7,10 +7,10 @@ import { cn } from '@/lib/utils'
 import { FOCUS } from '@/pages/landing/styles'
 import type { SupabaseClient } from '@supabase/supabase-js'
 
-type Props = { dock: DockPrefs; sb: SupabaseClient; email: string; onSignOut: () => void }
+type Props = { dock: DockPrefs; sb: SupabaseClient; email: string; plan?: string; onSignOut: () => void }
 
 /** Settings (§3.2.3): docked chat preferences; the account section last, with the 45-day rule and Delete my account. */
-export function Settings({ dock, sb, email, onSignOut }: Props) {
+export function Settings({ dock, sb, email, plan, onSignOut }: Props) {
   return (
     <Page title="Settings">
       <section aria-labelledby="dock-settings">
@@ -42,7 +42,7 @@ export function Settings({ dock, sb, email, onSignOut }: Props) {
 
       <section aria-labelledby="account-settings" className="mt-12">
         <h2 id="account-settings" className="text-sm font-medium text-ink">Account</h2>
-        <p className="mt-1 text-sm text-graphite">{INACTIVE_RULE}</p>
+        {plan !== 'premium' && <p className="mt-1 text-sm text-graphite">{INACTIVE_RULE}</p>}
         <div className="mt-4 flex flex-col gap-4 border-y border-destructive/25 py-4 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
           <p className="text-sm">
             <span className="block text-ink">Delete my account</span>
