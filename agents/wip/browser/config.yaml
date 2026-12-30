@@ -14,3 +14,15 @@ models:
     # Codex/ChatGPT subscription, not the API key: reads the Codex CLI login at ~/.codex/auth.json (read-only).
     model: openai-codex:gpt-6.1-terra
     name: browser-agent-terra-codex
+  6.3-astra-xhigh-codex:
+    model: openai-codex:gpt-6.3-astra
+    name: browser-agent-astra-xhigh-codex
+    thinking: xhigh  # reasoning effort; the entries without it run at the provider's default
+    # pydantic-ai 2.75 does not know 6.3 Astra reasons and would drop `thinking`: borrow the 6.2 profile.
+    # Delete this line once an upgrade knows the model.
+    profile_of: gpt-6.2-astra
+  6.3-astra-medium-codex:
+    model: openai-codex:gpt-6.3-astra
+    name: browser-agent-astra-medium-codex
+    thinking: medium
+    profile_of: gpt-6.2-astra  # as above
