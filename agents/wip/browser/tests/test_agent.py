@@ -1,8 +1,10 @@
+import json
 import warnings
 from pathlib import Path
 
 import pytest
 from pydantic_ai import Agent
+from pydantic_ai.models import ModelRequestParameters
 from pydantic_ai.models.test import TestModel
 
 from agents.wip.browser.agent import agent, configured, main, trace_to_logfire
@@ -44,6 +46,19 @@ def test_the_default_config_entry_is_terra_on_codex():
 def test_a_config_key_picks_the_model_and_name():
     terra = configured('6.1-terra')
     assert (terra.model, terra.name) == ('openai:gpt-6.1-terra', 'browser-agent-terra')
+
+
+@pytest.mark.parametrize('effort', ['xhigh', 'medium'])
+def test_an_astra_entry_keeps_its_reasoning_effort(monkeypatch, tmp_path, effort):
+    # Offline, with a made-up Codex login. Without `profile_of`, pydantic-ai 2.75 drops the effort before the request.
+    tokens = {'access_token': 'a', 'refresh_token': 'r', 'account_id': 'i'}
+    (tmp_path / 'auth.json').write_text(json.dumps({'tokens': tokens}))
+    monkeypatch.setenv('CODEX_HOME', str(tmp_path))
+    astra = configured(f'6.3-astra-{effort}-codex')
+    assert (astra.model.model_id, astra.name) == ('openai-codex:gpt-6.3-astra', f'browser-agent-astra-{effort}-codex')
+    _, sent = astra.model.prepare_request(astra.model_settings, ModelRequestParameters())
+    assert sent.thinking == effort
+    assert configured('6.1-terra-codex').model_settings is None  # entries without `thinking` set nothing
 
 
 def test_chat_runs_on_the_default_or_on_the_model_flag(monkeypatch):

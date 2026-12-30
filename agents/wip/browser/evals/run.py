@@ -19,7 +19,7 @@ from pathlib import Path
 
 from cryptography.fernet import Fernet
 from dotenv import load_dotenv
-from genai_prices import Usage, calc_price
+from genai_prices import UpdatePrices, Usage, calc_price
 from pydantic_ai import Agent, UsageLimits
 from pydantic_ai.messages import ModelMessage, TextPart, ToolCallPart, ToolReturnPart
 from pydantic_evals import Case, Dataset
@@ -181,6 +181,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     dataset = Dataset(name='bu_bench_v2', cases=cases, evaluators=[BUBenchJudge(save=args.save)])
     print(f'model {args.model}: {chosen.model}, agent {chosen.name}')  # every saved report says what produced it
     print(f'tasks {args.tasks}: {len(cases)} to run, {len(ids) - len(cases)} already saved')
+    # Today's price list: the installed one lacks new models, which would be logged as $0. A failed fetch raises here,
+    # before anything is spent.
+    UpdatePrices().start(wait=True)
     started = time.perf_counter()
     # A task that raises or times out, or whose judge fails, is reported as a failure; the others go on.
     report = dataset.evaluate_sync(partial(run, agent=chosen), task_name='run', repeat=args.trials,
