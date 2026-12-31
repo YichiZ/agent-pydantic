@@ -515,11 +515,14 @@ type LearnPhase = 'diagnostic' | 'learning' | 'final' | 'mastered'
 /** A session that exists before the test starts, on a lesson of PROJECT. */
 export type LearnPreset = { lesson: string; phase: LearnPhase; levels: number[]; gaps?: string[][]; goal?: 4 | 5; messages?: [Msg['role'], string][]
   /** Grades of the answers so far; three opening ones when left out. */
-  results?: string[] }
+  results?: string[]
+  /** Which of `results` (from 0) are second tries, and where finished rounds ended; left out: an older session. */
+  retries?: number[]; round_ends?: number[] }
+type LearnCheck = { subskills: string[]; result: string; kind: string; turn: number; retry?: boolean; retry_due?: boolean }
 type LearnState = {
   chapter: string | null; goal_level: 4 | 5; phase: LearnPhase; turn: number
   subskills: { name: string; sections: string[]; level: number; placed: boolean; gaps: string[] }[]
-  checks: { subskills: string[]; result: string; kind: string; turn: number }[]; events: unknown[]
+  checks: LearnCheck[]; round_ends?: number[]; events: unknown[]
   question_open: boolean; hint_used: boolean; mastered_at: string | null; review: boolean
   reviews?: { round: number; items: Record<string, unknown>[] }[]
 }
@@ -532,6 +535,7 @@ export const LEARN_DIAGNOSTIC = [
   'Why might adding more examples to a prompt make the answer worse?',
 ]
 export const LEARN_QUESTION = 'A long chat starts forgetting its first instructions. What is happening, and what would you change?'
+export const LEARN_EASIER = 'That missed it. Smaller step: how many turns fit in the window?'
 export const LEARN_EXAMPLE = `Right idea, but not how it gets there.
 
 \`\`\`example
@@ -571,13 +575,28 @@ function learnView(s: LearnState, hasMessages: boolean) {
   }
 }
 
+/** Where finished rounds ended: every ten checks in a session saved without `round_ends`. */
+const roundEnds = (s: LearnState) =>
+  s.round_ends ?? Array.from({ length: Math.floor(s.checks.length / 10) }, (_, i) => (i + 1) * 10)
+
+/** Records an answer (learn.py `record_check`): a miss is due a second try; a round ends after 5 questions and theirs. */
+function record(s: LearnState, skill: string, result: string, kind: string): LearnCheck {
+  const ends = roundEnds(s), last = s.checks.at(-1)
+  const check: LearnCheck = { subskills: last?.retry_due ? last.subskills : [skill], result, kind, turn: s.turn,
+    ...(last?.retry_due ? { retry: true } : result === 'correct' ? {} : { retry_due: true }) }
+  s.checks.push(check)
+  const asked = s.checks.slice(ends.at(-1) ?? 0).filter((c) => !c.retry).length
+  s.round_ends = asked >= 5 && !check.retry_due ? [...ends, s.checks.length] : ends
+  return check
+}
+
 /** One Learn turn on `s` (mutated): the reply, or a 409 line. */
 function learnTurn(s: LearnState, body: { text?: string; button?: string }): string | { reply: string } {
   const b = body.button
   if (b === 'round_review') {
-    const round = Math.floor(s.checks.length / 10)
+    const ends = roundEnds(s), round = ends.length
     if (!round || s.reviews?.some((x) => x.round === round)) return 'no finished round is waiting for a review'
-    s.reviews = [...(s.reviews ?? []), { round, items: s.checks.slice((round - 1) * 10, round * 10).map((c, i) => ({
+    s.reviews = [...(s.reviews ?? []), { round, items: s.checks.slice(ends[round - 2] ?? 0, ends[round - 1]).filter((c) => !c.retry).map((c, i) => ({
       question: `Question ${i + 1} of the chapter?`, reply: c.result === 'wrong' ? "I don't know." : `My answer ${i + 1}`,
       result: c.result, answer: `The real answer ${i + 1}. [LLM Fundamentals › Sampling](https://example.com/llm)`,
       missing: c.result === 'correct' ? '' : 'You left out why it happens.', raised: i === 0,
@@ -605,22 +624,25 @@ function learnTurn(s: LearnState, body: { text?: string; button?: string }): str
   s.question_open = true
   if (b === 'just_tell_me') return { reply: LEARN_TOLD }
   if (b === 'harder' || b === 'easier') return { reply: `${b === 'harder' ? 'Harder' : 'Easier'}: ${LEARN_QUESTION}` }
-  const diag = s.checks.filter((c) => c.kind === 'diagnostic').length
+  const diag = s.checks.filter((c) => c.kind === 'diagnostic' && !c.retry).length
   if (s.phase === 'diagnostic') {
     if (s.turn === 1) return { reply: LEARN_DIAGNOSTIC[0] }  // "Let's begin."
     const skill = s.subskills[diag]
-    Object.assign(skill, { placed: true, level: b === 'idk' ? 0 : DIAGNOSTIC_LEVELS[diag] })
-    s.checks.push({ subskills: [skill.name], result: b === 'idk' ? 'wrong' : 'correct', kind: 'diagnostic', turn: s.turn })
-    if (diag + 1 < LEARN_DIAGNOSTIC.length) return { reply: LEARN_DIAGNOSTIC[diag + 1] }
+    const check = record(s, skill.name, b === 'idk' ? 'wrong' : 'correct', 'diagnostic')
+    if (!check.retry) Object.assign(skill, { placed: true, level: b === 'idk' ? 0 : DIAGNOSTIC_LEVELS[diag] })
+    if (check.retry_due) return { reply: LEARN_EASIER }
+    const next = check.retry ? diag : diag + 1
+    if (next < LEARN_DIAGNOSTIC.length) return { reply: LEARN_DIAGNOSTIC[next] }
     s.phase = 'learning'
     s.subskills.forEach((x) => { x.placed = true })
     return { reply: `Here is your starting map. Let's begin with the weakest part. ${LEARN_QUESTION}` }
   }
   // Learning: a typed answer raises the first subskill below the goal; all at the goal → mastered.
   const low = s.subskills.find((x) => x.level < s.goal_level)
-  if (low && b !== 'idk') {
-    low.level++
-    s.checks.push({ subskills: [low.name], result: 'correct', kind: 'practice', turn: s.turn })
+  if (low) {
+    const check = record(s, low.name, b === 'idk' ? 'wrong' : 'correct', 'practice')
+    if (check.retry_due) return { reply: LEARN_EASIER }
+    if (!check.retry) low.level++
   }
   if (s.subskills.every((x) => x.level >= s.goal_level)) {
     Object.assign(s, { phase: 'mastered', question_open: false, mastered_at: 'now', review: false })
@@ -655,7 +677,9 @@ function fakeLearn({ chats, messages, sources, now, store, presets }: LearnCtx) 
     Object.assign(chat.learn, {
       phase: p.phase, question_open: p.phase !== 'mastered', mastered_at: p.phase === 'mastered' ? now() : null,
       checks: (p.results ?? LEARN_DIAGNOSTIC.map(() => 'correct')).map((result, j) => ({
-        subskills: [LEARN_SUBSKILLS[j % LEARN_SUBSKILLS.length]], result, kind: j < 10 ? 'diagnostic' : 'practice', turn: j + 2 })),
+        subskills: [LEARN_SUBSKILLS[j % LEARN_SUBSKILLS.length]], result, kind: j < 10 ? 'diagnostic' : 'practice', turn: j + 2,
+        ...(p.retries?.includes(j) ? { retry: true } : {}) })),
+      ...(p.round_ends ? { round_ends: p.round_ends } : {}), turn: (p.results ?? LEARN_DIAGNOSTIC).length + 1,
     })
     p.messages?.forEach(([role, text], ord) => messages.push({ chat_id: chat.id, ord, role, text }))
   }

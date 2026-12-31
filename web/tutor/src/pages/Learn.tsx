@@ -13,7 +13,7 @@ import { Button } from '@/components/ui/button'
 import type { Project } from '@/lib/chats'
 import {
   chapterKey, chapterTitle, getLearnChat, groupChapters, isMastered, listChapters, nextChapter, percent, phaseLabel,
-  progress, round, roundCount, START_TEXT, startLearn, suggestChapter, type Chapter, type Goal, type LearnChat,
+  progress, round, ROUND, START_TEXT, startLearn, suggestChapter, type Chapter, type Goal, type LearnChat,
 } from '@/lib/learn'
 import type { Usage } from '@/lib/limits'
 import { learnPath, navigate } from '@/lib/route'
@@ -103,10 +103,10 @@ export function Learn({ sb, project, userId, email, usage, chatId, onTurnDone }:
   }
 
   const view = open?.view ?? null
-  const finished = view ? roundCount(view.results) : 0
+  const finished = view ? view.rounds.length - 1 : 0
   const showing = !view || !finished ? null
     : opened?.chat === chatId ? opened.round
-      : round(view.results).justFinished && closed !== `${chatId}:${finished}` ? finished : null
+      : round(view).justFinished && closed !== `${chatId}:${finished}` ? finished : null
   const unwritten = showing !== null && showing === finished && !view?.reviews.some((r) => r.round === showing)
 
   const writeReview = useCallback(async (id: string, key: string) => {
@@ -146,7 +146,7 @@ export function Learn({ sb, project, userId, email, usage, chatId, onTurnDone }:
     body = <Start title={title} source={current?.chapter ? current.source : null} goal={view?.goal_level ?? null}
       busy={starting} error={startError} onStart={(g) => void start(g)} />
   } else {
-    const over = history ? <AnswerHistory answers={open!.answers} onClose={() => setHistoryOf(null)} />
+    const over = history ? <AnswerHistory rounds={open!.answers} onClose={() => setHistoryOf(null)} />
       : chatId && showing !== null ? <RoundReview view={view} number={showing} error={reviewError}
         onRetry={() => setReviewError('')} onPick={(n) => setOpened({ chat: chatId, round: n })} onClose={closeReview} />
         : null
@@ -264,8 +264,8 @@ function Start({ title, source, goal, busy, error, onStart }: {
         {source && <p className="text-sm text-graphite">{source}</p>}
         <h3 className="font-serif text-[1.75rem] leading-tight font-medium text-ink sm:text-[2rem]">{title}</h3>
         <p className="mt-3 text-[15px] leading-relaxed text-graphite">
-          Rounds of 10 questions, one at a time. The first round finds your gaps; the next ones close them. After
-          each round you see your score and the real answers.</p>
+          Rounds of {ROUND} questions, one at a time. The first round finds your gaps; the next ones close them. Miss a
+          question and you get a second, easier try. After each round you see your score and the real answers.</p>
         {goal === null ? (
           <fieldset className="mt-8">
             <legend className="text-sm font-medium text-ink">Your goal</legend>
@@ -320,7 +320,7 @@ function Suggestion({ chapters, onOpen }: { chapters: Chapter[] | null; onOpen: 
               </span>
             </div>
           ) : <p className="mt-3 text-[15px] leading-relaxed text-graphite">
-            Ten questions find your gaps, then the next rounds close them.</p>}
+            {ROUND} questions find your gaps, then the next rounds close them.</p>}
           <Button type="button" size="lg" className="mt-8 px-5" onClick={() => onOpen(c)}>{s ? 'Continue' : 'Start chapter'}</Button>
         </>}
       </div>

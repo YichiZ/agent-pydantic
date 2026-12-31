@@ -1,14 +1,16 @@
 import { AnswerMarkdown } from '@/components/ChatPane'
-import { GRADES, type Answer } from '@/lib/learn'
+import { GRADES, type ReviewItem } from '@/lib/learn'
 import { cn } from '@/lib/utils'
 
-/** One graded question: the learner's answer, how it went, and the real answer once its round is reviewed. */
-export function AnswerCard({ item, number }: { item: Answer; number: number }) {
-  const { label, badge } = item.result ? GRADES[item.result] : { label: 'Graded after the round', badge: 'text-graphite' }
+/** One graded question: the learner's answer, how it went, and the real answer once its round is reviewed.
+ * `retry`: the second try at question `number`, outside the score. */
+export function AnswerCard({ item, number, retry }: { item: ReviewItem; number: number; retry?: boolean }) {
+  const { label, badge } = GRADES[item.result]
   return (
     <article className="rounded-xl border bg-card p-4">
       <div className="flex items-start justify-between gap-3">
-        <h4 className="text-[15px] leading-snug font-medium text-ink">{number}. {item.question}</h4>
+        <h4 className="text-[15px] leading-snug font-medium text-ink">{retry && <span className="block text-xs font-normal text-graphite">Second try at question {number}</span>}
+          {!retry && `${number}. `}{item.question}</h4>
         <span className={cn('shrink-0 rounded-full border px-2 py-px text-xs font-medium', badge)}>{label}</span>
       </div>
       <dl className="mt-3 grid gap-3 text-sm leading-relaxed">

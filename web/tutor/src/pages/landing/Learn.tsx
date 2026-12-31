@@ -4,7 +4,7 @@ import type { LearnView } from '@/lib/learn'
 import { Container, Heading } from './ui'
 
 const PHASES = [
-  ['Diagnostic', 'Ten questions, at least one on every part, with no teaching. They find the specific ideas you’re missing, so you skip what you already know.'],
+  ['Diagnostic', 'Five questions across the chapter. They find the specific ideas you’re missing, so you skip what you already know. Miss one and you get a second, easier try.'],
   ['Learning', 'One question at a time on those gaps, weakest part first. A gap closes only when you answer a fresh question on it without help.'],
   ['Final check', 'A question on every part, one that ties them together, and a teach-back: explain the chapter to a teammate who hasn’t read it.'],
   ['Mastered', 'Every part at your goal, with a short note on where you were weakest.'],
@@ -12,7 +12,7 @@ const PHASES = [
 
 // A picture of a session in progress, drawn by the app's own skill map.
 const VIEW: LearnView = {
-  phase: 'learning', goal_level: 4, diagnostic_checks: 10, question_open: true, hint_used: false, next_action: 'answer', results: [], reviews: [],
+  phase: 'learning', goal_level: 4, diagnostic_checks: 5, question_open: true, hint_used: false, next_action: 'answer', rounds: [[]], second_try: false, reviews: [],
   subskills: [
     { name: 'Tokens and context', level: 4, placed: true, gaps: [] },
     { name: 'Sampling', level: 1, placed: true, gaps: ['Expects the same answer every time at temperature 0'] },

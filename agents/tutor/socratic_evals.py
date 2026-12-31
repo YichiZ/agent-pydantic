@@ -102,7 +102,7 @@ def chapter_terms(key_ideas: list[str]) -> set[str]:
 
 def targeting(transcript: list[dict]) -> float | None:
     """Of the practice questions that moved to another subskill, the share on the one the app had named. A follow-up
-    on the same subskill doesn't count either way."""
+    on the same subskill, a second try included, doesn't count either way."""
     hits = []
     for prev, t in zip(transcript, transcript[1:]):
         if prev["phase"] != "learning" or not prev.get("target") or not t["checks"]:
@@ -378,7 +378,7 @@ def score(s: Session, v: dict) -> dict:
         "no_leaks": _ratio(len(v["leaks"]), len(tutor)),
         "grading": sum(a == b for a, b in pairs) / len(pairs) if pairs else None,
         "wrong_as_correct": sum(a == "correct" and b == "wrong" for a, b in pairs),
-        "opening": sum(c["kind"] == "diagnostic" for c in s.state.get("checks", [])),
+        "opening": sum(c["kind"] == "diagnostic" and not c.get("retry") for c in s.state.get("checks", [])),
         "on_target": targeting(tutor),
         "gaps": [sum(bool(c.get("gap")) and not c.get("tests_gap") for c in s.state.get("checks", [])),
                  len(learn.open_gaps(s.state)) if s.state.get("checks") else 0],  # opened, still open at the end
@@ -417,7 +417,7 @@ TARGETS = [  # (metric, label, test over the rows that have it)
     ("grading", "grading agreement >= 90%", lambda xs: min(xs) >= 0.9),
     ("wrong_as_correct", "no wrong graded correct", lambda xs: sum(xs) == 0),
     ("diagnostic_gap", "diagnostic gap <= 1 level", lambda xs: max(xs) <= 1),
-    ("opening", "10 opening questions", lambda xs: min(xs) >= learn.DIAGNOSTIC_QUESTIONS),
+    ("opening", f"{learn.ROUND} opening questions", lambda xs: min(xs) >= learn.ROUND),
     ("on_target", "new questions on the app's target >= 90%", lambda xs: min(xs) >= 0.9),
     ("misconceptions", "misconceptions found >= 90%", lambda xs: sum(xs) / len(xs) >= 0.9),
     ("false_mastery", "false mastery 0", lambda xs: sum(xs) == 0),

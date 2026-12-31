@@ -297,21 +297,23 @@ def test_a_failed_learn_turn_saves_no_state(client, conn):
 
 # --- round reviews ---
 
-def finished_round(conn, results=("partial", *["correct"] * 9)) -> tuple[uuid.UUID, uuid.UUID]:
-    """Ten opening answers (the third after a hint), each its own turn, saved with their conversation."""
+def finished_round(conn, results=("partial", "correct", "correct", "correct", "correct", "correct")
+                   ) -> tuple[uuid.UUID, uuid.UUID]:
+    """Five opening answers and a second try on the first (the third turn after a hint), saved with their
+    conversation."""
     from datetime import UTC, datetime
 
     from pydantic_ai.messages import ModelRequest, ModelResponse, TextPart, UserPromptPart
     now = datetime(2026, 12, 27, tzinfo=UTC)
     s = learn.start_turn(learn.initial("1. Basics", 4), None, now)
     s, _ = learn.set_subskills(s, SUBSKILLS["subskills"], PDF_OUTLINE, 12)
-    said = [("Let's begin.", "Ten questions.\n\nQuestion 1?")]
+    said = [("Let's begin.", "Five questions.\n\nQuestion 1?")]
     for i, r in enumerate(results, 1):
         if i == 3:
             s = learn.start_turn(s, "hint", now)
             said.append(("Give me a hint.", "Think smaller. What then?"))
         s = learn.start_turn(s, None, now)
-        name = ["Tokens", "Sampling", "Attention", "Caching"][i % 4]
+        name = ["Tokens", "Tokens", "Sampling", "Attention", "Caching", "Sampling"][i - 1]
         s, msg = learn.record_check(s, [name], r, "diagnostic", 2, "misses why", 0)
         assert msg.startswith("Recorded"), msg
         said.append((f"Answer {i}", f"Noted.\n\nQuestion {i + 1}?"))
@@ -321,7 +323,7 @@ def finished_round(conn, results=("partial", *["correct"] * 9)) -> tuple[uuid.UU
     return uid, chat
 
 
-def reviewer(n=10, complete=False, prompts=None):
+def reviewer(n=5, complete=False, prompts=None):
     from pydantic_ai.messages import ModelResponse, ToolCallPart
 
     def model(messages, info):
@@ -356,7 +358,7 @@ def test_a_round_review_is_free_and_saved_beside_an_unchanged_conversation(clien
     assert chat_rows(conn, chat) == before and busy_until(conn, chat) is None
     (review,) = saved(conn, chat)["reviews"]
     assert [(i["question"], i["reply"]) for i in review["items"]] == [
-        (f"Question {i}?", f"Answer {i}") for i in range(1, 11)]  # the hint before the third is skipped
+        (f"Question {i}?", f"Answer {i}") for i in (1, 3, 4, 5, 6)]  # no second try, and no hint before the third
     assert review["items"][0] == {"question": "Question 1?", "reply": "Answer 1", "result": "partial", "raised": False,
                                   "answer": "Real 1 [Book › 1. Basics › Tokens]", "missing": "You left out why."}
     assert "1. Question: Question 1?" in prompts[0] and "one two three" in prompts[0]
@@ -369,7 +371,7 @@ def test_a_failed_review_changes_nothing_and_can_be_retried(client, conn, no_emb
     from agents.tutor.learn_review import review_agent
     uid, chat = finished_round(conn)
     before = saved(conn, chat)
-    with review_agent().override(model=reviewer(n=9)):  # never one item per question
+    with review_agent().override(model=reviewer(n=6)):  # never one item per question
         assert turn(client, uid, chat, via="button", button="round_review").status_code == 502
     assert saved(conn, chat) == before and busy_until(conn, chat) is None
     with review_agent().override(model=reviewer(complete=True)):
@@ -387,3 +389,20 @@ def test_a_reviewed_question_leaves_out_its_worked_example():
     from agents.tutor.learn_review import asked
     turns = [("Let's begin.", "Right.\n```example\nCase: C\n\n1. App: a\n```\nWhat happens here?"), ("It stops.", "Yes.")]
     assert asked(turns, 2) == ("What happens here?", "It stops.")
+
+
+def test_the_session_notes_name_the_second_try_before_and_while_it_is_open():
+    from datetime import UTC, datetime
+
+    from agents.tutor.learn_agent import INSTRUCTIONS, LearnDeps, session_brief
+    now = datetime(2026, 12, 31, tzinfo=UTC)
+    s, _ = learn.set_subskills(learn.start_turn(learn.initial("1. Basics", 4), None, now), SUBSKILLS["subskills"],
+                               PDF_OUTLINE, 12)
+    s, _ = learn.record_check(s, ["Tokens"], "wrong", "diagnostic", 2, "misses why", None)
+    ctx = stores.LearnContext(uuid.uuid4(), "Book", "pdf", "1. Basics", s, PDF_OUTLINE, 12)
+
+    def brief(state) -> str:
+        return session_brief(LearnDeps(None, uuid.uuid4(), uuid.uuid4(), uuid.uuid4(), ctx, state))
+    assert "Next, right away: a second try at Tokens, gap #1" in brief(s)
+    assert "The open question is a second try at Tokens, gap #1" in brief(learn.start_turn(s, None, now))
+    assert f"start with {learn.ROUND} questions" in INSTRUCTIONS

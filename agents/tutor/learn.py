@@ -22,13 +22,15 @@ MIN_SUBSKILLS, MAX_SHORT, MAX_LONG = 4, 8, 10
 SHORT_WORDS = 6000  # chapters under this get at most MAX_SHORT subskills
 MAX_NAME = 60
 MAX_GAP = 160
-DIAGNOSTIC_QUESTIONS = 10  # the opening's length; it runs on only while a subskill hasn't been asked about
 DIAGNOSTIC_MAX = 3  # the diagnostic never places above 3
 SCAFFOLD_TURNS = 3  # a correct answer this close after a wrong or partial one on the subskill doesn't qualify
 SPACING_TURNS = 3  # the 2 checks for 4 and 5 are at least this far apart, with another subskill checked between
 HELP = ("hint", "just_tell_me")  # buttons after which the next answer doesn't qualify
-ROUND = 10  # graded answers per round; each finished round gets a review with the real answers
+ROUND = 5  # questions per round, second tries aside; the first round is the opening, and each gets a review
+LEGACY_ROUND = 10  # what it was in sessions saved without `round_ends`
+UNPLACED_LEVEL = 2  # a subskill the opening didn't reach starts here on its first answer that counts
 REVIEWED = "round_review"  # its button and event: the learner has just read answers, so the next one doesn't qualify
+NO_GIVEAWAY = ("The learner must supply what was missing: don't name it, hint at it or offer it as a choice in the question.")
 EXAMPLE = "example"  # event: a gap's worked example was shown; the next answer leans on it, so it doesn't qualify
 EXAMPLE_BLOCK = "```example"  # how the reply marks one (the page draws it as steps)
 RETURN_AFTER = timedelta(days=1)
@@ -67,10 +69,10 @@ def _unhelped(i: int, checks: list[dict], events: list[dict]) -> bool:
 
 
 def _qualifies(i: int, checks: list[dict], events: list[dict]) -> bool:
-    """Correct, unhelped and not scaffolded (no wrong or partial on one of its subskills within SCAFFOLD_TURNS before
-    it)."""
+    """Correct, unhelped, no second try and not scaffolded (no wrong or partial on one of its subskills within
+    SCAFFOLD_TURNS before it)."""
     names, t = set(checks[i]["subskills"]), checks[i]["turn"]
-    return _unhelped(i, checks, events) and not any(
+    return _unhelped(i, checks, events) and not checks[i].get("retry") and not any(
         p["result"] != "correct" and names & set(p["subskills"]) and t - p["turn"] <= SCAFFOLD_TURNS
         for p in checks[:i])
 
@@ -82,8 +84,10 @@ def _spaced(pending: list[int], checks: list[dict], name: str) -> bool:
                for x, a in enumerate(pending) for b in pending[x + 1:])
 
 
-def _level(name: str, checks: list[dict], qualifying: list[bool]) -> tuple[int, bool]:
-    mine = [i for i, c in enumerate(checks) if name in c["subskills"]]
+def _level(name: str, checks: list[dict], qualifying: list[bool], unplaced: bool) -> tuple[int, bool]:
+    """`unplaced`: the opening ended without a question on it, so its first answer that counts places it, unless a
+    miss came before."""
+    mine = [i for i, c in enumerate(checks) if name in c["subskills"] and not c.get("retry")]
     level = max((checks[i]["difficulty"] for i in mine if checks[i]["kind"] == "diagnostic" and qualifying[i]),
                 default=0)
     pending: list[int] = []  # qualifying checks at the current level (3 or 4)
@@ -91,7 +95,7 @@ def _level(name: str, checks: list[dict], qualifying: list[bool]) -> tuple[int, 
         c = checks[i]
         if qualifying[i]:
             if level < 3:
-                level, pending = level + 1, []
+                level, pending, unplaced = UNPLACED_LEVEL if unplaced else level + 1, [], False
             elif level < 5:
                 pending.append(i)
                 kinds = {checks[k]["kind"] for k in pending}
@@ -100,7 +104,7 @@ def _level(name: str, checks: list[dict], qualifying: list[bool]) -> tuple[int, 
         elif c["result"] != "correct":
             if c["kind"] == "review" and not (c.get("final") and c["result"] == "partial"):  # that gets a follow-up
                 level = max(level - 1, 0)
-            pending = []
+            pending, unplaced = [], False
     return level, bool(mine)
 
 
@@ -111,7 +115,7 @@ def _qualifying(state: State) -> list[bool]:
 def levels(state: State) -> dict[str, tuple[int, bool]]:
     """name -> (level 0-5, placed), computed only from the recorded checks."""
     qualifying = _qualifying(state)
-    return {n: _level(n, state["checks"], qualifying) for n in _names(state)}
+    return {n: _level(n, state["checks"], qualifying, n in state.get("unplaced", [])) for n in _names(state)}
 
 
 # --- gaps: the specific ideas missed, also computed only from the recorded checks ---
@@ -139,6 +143,30 @@ def _gap_list(gaps: list[dict]) -> str:
     return "; ".join(f"#{g['id']} {g['subskill']}: {g['text']}" for g in gaps)
 
 
+# --- second tries and rounds ---
+
+def second_try(state: State) -> dict | None:
+    """The miss just recorded, while its one second try is still to be answered."""
+    last = state["checks"][-1] if state["checks"] else {}
+    return last if last.get("retry_due") else None
+
+
+def _questions(checks: list[dict]) -> list[dict]:
+    return [c for c in checks if not c.get("retry")]
+
+
+def round_ends(state: State) -> list[int]:
+    """How many checks there were when each finished round ended."""
+    return state.get("round_ends", list(range(LEGACY_ROUND, len(state["checks"]) + 1, LEGACY_ROUND)))
+
+
+def _close_round(state: State, ends: list[int]) -> State:
+    """After a check: ends the open round once it has ROUND questions and no second try to come."""
+    asked = len(_questions(state["checks"][ends[-1] if ends else 0:]))
+    done = asked >= ROUND and not second_try(state)
+    return {**state, "round_ends": [*ends, len(state["checks"])] if done else ends}
+
+
 # --- what to ask next ---
 
 def _last_turn(state: State, name: str, missed: bool = False) -> int | None:
@@ -153,13 +181,27 @@ def _ready(state: State, name: str, level: int) -> bool:
             and (level < 3 or asked is None or turn - asked >= SPACING_TURNS))
 
 
+def _next_second_try(state: State, miss: dict) -> str:
+    # Its own number is the fallback: a late review can take away the older gap it tested.
+    gaps, ids = {g["id"]: g for g in open_gaps(state)}, (miss["tests_gap"], len(state["checks"]))
+    gap = next((gaps[i] for i in ids if i in gaps), None)
+    about = f"{gap['subskill']}, gap #{gap['id']} ({gap['text']})" if gap else miss["subskills"][0]
+    difficulty = f", at difficulty {max(miss['difficulty'] - 1, 1)}" if miss["difficulty"] else ""
+    return (f"a second try at {about}{difficulty}: one easier, narrower question on exactly this idea. Make it easier with "
+            f"a simpler, more concrete case or by asking for one step of it. {NO_GIVEAWAY}")
+
+
 def _next_diagnostic(state: State) -> str:
-    checks, names = state["checks"], _names(state)
-    unasked = [n for n in names if _last_turn(state, n) is None]
-    if unasked:
-        return f"opening question {len(checks) + 1}: ask about {unasked[0]}, at difficulty 2."
-    if len(checks) >= DIAGNOSTIC_QUESTIONS:
+    checks, names = _questions(state["checks"]), _names(state)
+    if _opening_done(state):
         return "the opening is done: call set_phase('learning')."
+    left, question = ROUND - len(checks), f"opening question {len(checks) + 1} of {ROUND}"
+    unasked = [n for n, (_, placed) in levels(state).items() if not placed]
+    if len(unasked) > left:
+        return (f"{question}: ask one question that needs both {unasked[0]} and {unasked[1]} (or only the first, if "
+                "they don't combine), at difficulty 2.")
+    if unasked:
+        return f"{question}: ask about {unasked[0]}, at difficulty 2."
     asked = {n: [c for c in checks if n in c["subskills"]] for n in names}
     last = checks[-1]["subskills"]
     # Dig where answers were missed, the least-asked first; a clean sheet gets harder questions the same way.
@@ -168,8 +210,7 @@ def _next_diagnostic(state: State) -> str:
     before = asked[name][-1]
     step = 1 if before["result"] == "correct" else -1
     difficulty = min(max(before["difficulty"] + step, 1), DIAGNOSTIC_MAX)
-    return (f"opening question {len(checks) + 1} of {DIAGNOSTIC_QUESTIONS}: ask about {name} from another angle, at "
-            f"difficulty {difficulty}.")
+    return f"{question}: ask about {name} from another angle, at difficulty {difficulty}."
 
 
 def _next_practice(state: State) -> tuple[str, int | None]:
@@ -189,9 +230,10 @@ def _next_practice(state: State) -> tuple[str, int | None]:
     name = (ready or fresh or todo)[0]
     gap = first_gap.get(name)
     if not gap:
-        return f"{name} (level {lv[name][0]}, no open gap).", None
+        level, placed = lv[name]
+        return f"{name} ({f'level {level}, no open gap' if placed else 'not placed yet: ask a medium question'}).", None
     shown = any(e["kind"] == EXAMPLE and e.get("gap") == gap["id"] for e in state["events"])
-    how = ("a fresh question that tests exactly this idea." if shown else
+    how = (f"a fresh question that tests exactly this idea. {NO_GIVEAWAY}" if shown else
            "show me first: a worked example of exactly this idea, then a question that needs it in a different case.")
     return f"{name}, gap #{gap['id']} ({gap['text']}): {how}", gap["id"]
 
@@ -226,6 +268,8 @@ def next_target(state: State) -> str | None:
     """What the tutor should ask about once it moves on from the current idea; None in a review and once mastered."""
     if not state["subskills"]:
         return None
+    if miss := second_try(state):
+        return _next_second_try(state, miss)
     if state["phase"] == "diagnostic":
         return _next_diagnostic(state)
     if state["phase"] == "final":
@@ -293,14 +337,13 @@ def _check_refusal(state: State, subskills: list[str], kind: str, difficulty: in
     if kind == "diagnostic" and difficulty not in range(1, DIAGNOSTIC_MAX + 1):
         return f"Refused: a diagnostic check needs the question's difficulty, 1-{DIAGNOSTIC_MAX}."
     if kind == "diagnostic" and _opening_done(state):
-        return (f"Refused: the {DIAGNOSTIC_QUESTIONS} opening questions are done; call set_phase('learning'), then "
+        return (f"Refused: the {ROUND} opening questions are done; call set_phase('learning'), then "
                 "record this answer as practice.")
     return None
 
 
 def _opening_done(state: State) -> bool:
-    asked = sum(c["kind"] == "diagnostic" for c in state["checks"])
-    return asked >= DIAGNOSTIC_QUESTIONS and all(placed for _, placed in levels(state).values())
+    return len(_questions(state["checks"])) >= ROUND and not second_try(state)
 
 
 def _gap_refusal(state: State, subskills: list[str], result: str, gap: str, tests_gap: int | None) -> str | None:
@@ -325,8 +368,9 @@ def record_check(state: State, subskills: list[str], result: str, kind: str,
                  tests_gap: int | None = None) -> tuple[State, str]:
     """Saves one graded answer for 1-2 subskills (a teach-back may name none: it covers the chapter). In the
     final check a partial answer gets one follow-up on the spot; a wrong one, or a follow-up missed again, sends the
-    session back to learning, and so does a failed review after mastery. `gap`: the idea a wrong or partial
-    answer missed. `tests_gap`: the open gap the question tested (0: none)."""
+    session back to learning, and so does a failed review after mastery. In the opening and in learning, a miss gets
+    one second try (`retry_due`), unless the learner pressed Just tell me; the next answer on it is that `retry`.
+    `gap`: the idea a wrong or partial answer missed. `tests_gap`: the open gap the question tested (0: none)."""
     if result not in RESULTS:
         return state, f"Refused: result must be one of {', '.join(RESULTS)}."
     if refused := _check_refusal(state, subskills, kind, difficulty):
@@ -337,7 +381,12 @@ def record_check(state: State, subskills: list[str], result: str, kind: str,
     check = {"subskills": list(subskills), "result": result, "kind": kind, "turn": state["turn"],
              "difficulty": difficulty if kind == "diagnostic" else None, "gap": gap or None,
              "tests_gap": tests_gap or None, **({"final": True} if state["phase"] == "final" else {})}
-    new = {**state, "checks": [*state["checks"], check]}
+    miss, told = second_try(state), {"kind": "just_tell_me", "turn": state["turn"]} in state["events"]
+    if miss and miss["turn"] < state["turn"] and set(miss["subskills"]) & set(subskills):
+        check = {**check, "retry": True}
+    elif result != "correct" and subskills and state["phase"] in ("diagnostic", "learning") and not told:
+        check = {**check, "retry_due": True}
+    new = _close_round({**state, "checks": [*state["checks"], check]}, round_ends(state))
     counts = _qualifies(len(new["checks"]) - 1, new["checks"], new["events"])
     note = "" if counts or result != "correct" else (
         " It doesn't count toward a level (it came right after a wrong or partial answer, a hint, Just tell me, a worked example or a review): "
@@ -358,13 +407,16 @@ def record_check(state: State, subskills: list[str], result: str, kind: str,
     new = _with_levels(new)
     if tests_gap and tests_gap not in {g["id"] for g in open_gaps(new)}:
         note += f" Gap #{tests_gap} is closed."
+    if check.get("retry") and result != "correct":
+        note += " Missed again: explain this idea now in 2-4 sentences with a citation. Its gap stays open for later."
     target = next_target(new)
+    when = "right away" if second_try(new) else "when you move on from this idea"
     return new, (f"Recorded.{note} Levels: {_map(new)}. Open gaps: {_gap_list(open_gaps(new)) or 'none'}."
-                 + (f" Next, when you move on from this idea: {target}" if target else ""))
+                 + (f" Next, {when}: {target}" if target else ""))
 
 
 def set_phase(state: State, phase: str) -> tuple[State, str]:
-    """diagnostic -> learning (after DIAGNOSTIC_QUESTIONS checks that reach every subskill) -> final (every
+    """diagnostic -> learning (after ROUND questions and their second tries) -> final (every
     subskill at the goal, no gap open) -> mastered (since the final began: a correct check per subskill and a teach-back,
     with no gap open). Only record_check moves final back to learning. In a review after mastery, 'mastered' ends the review."""
     cur, checks = state["phase"], state["checks"]
@@ -376,9 +428,9 @@ def set_phase(state: State, phase: str) -> tuple[State, str]:
         if not state["subskills"]:
             return state, "Refused: call set_subskills first."
         if not _opening_done(state):
-            return state, (f"Refused: ask all {DIAGNOSTIC_QUESTIONS} opening questions first ({len(checks)} recorded). "
+            return state, (f"Refused: ask all {ROUND} opening questions first ({len(_questions(checks))} recorded). "
                            f"Next: {next_target(state)}")
-        new = {**state, "phase": "learning"}
+        new = {**state, "phase": "learning", "unplaced": [n for n, (_, placed) in levels(state).items() if not placed]}
         return new, (f"Phase: learning. Open gaps: {_gap_list(open_gaps(new)) or 'none'}. "
                      f"Start with: {next_target(new)}")
     if phase == "final":
@@ -419,25 +471,32 @@ def _master(state: State) -> tuple[State, str]:
 
 def round_to_review(state: State) -> int | None:
     """The last finished round (from 1) if it has no review yet."""
-    number = len(state["checks"]) // ROUND
+    number = len(round_ends(state))
     return number if number and all(r["round"] != number for r in state.get("reviews", [])) else None
 
 
+def _round_indexes(state: State, number: int) -> list[int]:
+    start, end = [0, *round_ends(state)][number - 1:number + 1]
+    return [i for i in range(start, end) if not state["checks"][i].get("retry")]
+
+
 def round_checks(state: State, number: int) -> list[dict]:
-    return state["checks"][(number - 1) * ROUND:number * ROUND]
+    """The questions of a finished round (from 1), without the second tries."""
+    return [state["checks"][i] for i in _round_indexes(state, number)]
 
 
 def save_review(state: State, number: int, items: list[dict]) -> State:
-    """Saves a round's review: per check {question, reply, answer, missing, complete}. A partial answer the review
+    """Saves a round's review: per question {question, reply, answer, missing, complete}. A partial answer the review
     finds complete becomes correct and its gap goes; no grade is ever lowered or a wrong one raised."""
-    start, checks = (number - 1) * ROUND, round_checks(state, number)
+    checks = round_checks(state, number)
     raised = [c["result"] == "partial" and i["complete"] for c, i in zip(checks, items, strict=True)]
     graded = [{**c, "result": "correct", "gap": None} if up else c for c, up in zip(checks, raised)]
     saved = [{"question": i["question"], "reply": i["reply"], "result": c["result"], "answer": i["answer"],
               "missing": "" if c["result"] == "correct" else i["missing"], "raised": up}
              for c, i, up in zip(graded, items, raised)]
+    regraded = dict(zip(_round_indexes(state, number), graded))
     return _with_levels({
-        **state, "checks": [*state["checks"][:start], *graded, *state["checks"][start + ROUND:]],
+        **state, "checks": [regraded.get(i, c) for i, c in enumerate(state["checks"])],
         "reviews": [*state.get("reviews", []), {"round": number, "items": saved}],
         "events": [*state["events"], {"kind": REVIEWED, "turn": state["turn"] + 1}]})
 
