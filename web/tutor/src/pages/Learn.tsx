@@ -1,17 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { Check, ChevronLeft, GraduationCap, History } from 'lucide-react'
+import { Check, ChevronLeft, History } from 'lucide-react'
 import { AnswerHistory } from '@/components/AnswerHistory'
 import { ChatPane } from '@/components/ChatPane'
 import { LearnActions, Mastered } from '@/components/LearnActions'
 import { RoundBar } from '@/components/RoundBar'
 import { RoundReview } from '@/components/RoundReview'
+import { COLUMN } from '@/components/TurnActions'
+import { PageTitle } from '@/components/shell/Page'
 import { SkillMap } from '@/components/SkillMap'
 import { Button } from '@/components/ui/button'
 import type { Project } from '@/lib/chats'
 import {
-  chapterKey, chapterTitle, getLearnChat, groupChapters, isMastered, listChapters, nextChapter, percent, progress,
-  round, roundCount, START_TEXT, startLearn, type Chapter, type Goal, type LearnChat,
+  chapterKey, chapterTitle, getLearnChat, groupChapters, isMastered, listChapters, nextChapter, percent, phaseLabel,
+  progress, round, roundCount, START_TEXT, startLearn, suggestChapter, type Chapter, type Goal, type LearnChat,
 } from '@/lib/learn'
 import type { Usage } from '@/lib/limits'
 import { learnPath, navigate } from '@/lib/route'
@@ -135,7 +137,7 @@ export function Learn({ sb, project, userId, email, usage, chatId, onTurnDone }:
   const next = current && chapters ? nextChapter(chapters, current) : null
   let body: React.ReactNode
   let startShown = false  // the Start panel has its own big title: the bar is only for Back, below lg
-  if (!selected) body = <Empty />
+  if (!selected) body = <Suggestion chapters={chapters} onOpen={openChapter} />
   else if (chatId && chatError) body = <p role="alert" className="p-6 text-sm text-destructive">{chatError}</p>
   else if (chatId && !open) body = <p className="p-6 text-sm text-graphite">Loading…</p>
   else if (chatId && !view) body = <p className="p-6 text-sm text-graphite">This chat isn't a Learn session.</p>
@@ -151,14 +153,14 @@ export function Learn({ sb, project, userId, email, usage, chatId, onTurnDone }:
     // The conversation stays mounted under them: a half-typed answer or a reply on its way isn't lost.
     body = <>{over}<div className={cn('flex min-h-0 flex-1 flex-col', over && 'hidden')}>
       <RoundBar view={view} onReview={(n) => { if (chatId) setOpened({ chat: chatId, round: n }) }} />
-      <SkillMap view={view} className="hidden md:block" />
+      <SkillMap view={view} className="hidden border-b md:block" />
       <ChatPane key={chatId} sb={sb} projectId={project.id} userId={userId} chatId={chatId} email={email}
         allowance={usage?.messages} placeholder="Type your answer…"
         onChatCreated={() => {}} onTurnDone={() => { if (chatId) void loadChat(chatId); void loadChapters(); onTurnDone() }}
         actions={(send) => <LearnActions view={view} onSend={send} />}
         instead={(send) => view.next_action === 'review'
           ? <Mastered onSend={send} next={next ? () => openChapter(next) : null} /> : null}
-        aboveInput={<SkillMap view={view} open={false} className="border-t md:hidden" />} />
+        aboveInput={<SkillMap view={view} open={false} className="mb-3 border-y md:hidden" />} />
     </div></>
   }
 
@@ -167,18 +169,20 @@ export function Learn({ sb, project, userId, email, usage, chatId, onTurnDone }:
       <div className={cn('w-full overflow-y-auto bg-paper lg:block lg:w-80 lg:shrink-0 lg:border-r', selected && 'hidden')}>
         <ChapterList chapters={chapters} error={listError} selected={current} onOpen={openChapter} />
       </div>
-      <section aria-label="Session" className={cn('min-w-0 flex-1 flex-col bg-card', selected ? 'flex' : 'hidden lg:flex')}>
+      <section aria-label="Session" className={cn('@container min-w-0 flex-1 flex-col bg-card', selected ? 'flex' : 'hidden lg:flex')}>
         {selected && (
-          <header className={cn('flex h-12 shrink-0 items-center gap-1 border-b px-2 md:px-4', startShown && 'lg:hidden')}>
+          <header className={cn('shrink-0 border-b', startShown && 'lg:hidden')}>
+            <div className={cn(COLUMN, 'flex h-12 items-center gap-1')}>
             <button type="button" onClick={() => openChapter(null)} aria-label="Back to chapters"
-              className={cn('grid size-9 shrink-0 place-items-center rounded-lg text-graphite hover:bg-ink/[0.05] hover:text-ink lg:hidden', FOCUS)}>
+              className={cn('-ml-2.5 grid size-10 shrink-0 place-items-center rounded-lg text-graphite hover:bg-ink/[0.05] hover:text-ink lg:hidden', FOCUS)}>
               <ChevronLeft className="size-[18px]" /></button>
-            <h2 className="min-w-0 flex-1 truncate px-1 font-serif text-[1.15rem] font-medium text-ink">{title}</h2>
+            <h2 className="min-w-0 flex-1 truncate px-1 font-serif text-[1.15rem] font-medium text-ink lg:px-0" title={title}>{title}</h2>
             {!!open?.answers.length && !history && (
               <button type="button" onClick={() => setHistoryOf(chatId)}
-                className={cn('flex h-9 shrink-0 items-center gap-1.5 rounded-lg px-2 text-sm text-graphite hover:bg-ink/[0.05] hover:text-ink', FOCUS)}>
+                className={cn('flex h-9 shrink-0 items-center gap-1.5 rounded-lg px-2 text-sm text-graphite hover:bg-ink/[0.05] hover:text-ink pointer-coarse:h-10 -mr-2', FOCUS)}>
                 <History aria-hidden="true" className="size-4" />Your answers</button>
             )}
+            </div>
           </header>
         )}
         {body}
@@ -192,10 +196,9 @@ function ChapterList({ chapters, error, selected, onOpen }: {
 }) {
   const groups = groupChapters(chapters ?? [])
   return (
-    <div className="px-4 pt-7 pb-12 sm:px-8 lg:px-5 lg:pt-8">
-      <h1 className="flex items-center gap-2.5 font-serif text-[2rem] leading-tight font-medium tracking-[-0.01em] text-ink">Learn{' '}
-        <span className="rounded-full border border-border px-2 py-px font-sans text-xs font-normal tracking-normal text-graphite">Beta</span></h1>
-      <p className="mt-1.5 text-sm leading-relaxed text-graphite">
+    <div className="px-4 pt-7 pb-12 sm:px-8 sm:pt-12 lg:px-5">
+      <PageTitle tag="Beta">Learn</PageTitle>
+      <p className="mt-2 text-sm leading-relaxed text-graphite">
         Pick a chapter. The tutor asks questions until every part of it is solid.</p>
       {error && <p role="alert" className="mt-4 text-sm text-destructive">{error}</p>}
       {chapters === null && !error && <p className="mt-8 text-sm text-graphite">Loading…</p>}
@@ -205,10 +208,8 @@ function ChapterList({ chapters, error, selected, onOpen }: {
           const id = `chapters-${g.title.replace(/\W+/g, '-').toLowerCase()}`
           return (
             <section key={g.title} aria-labelledby={id}>
-              <h2 id={id} className="flex items-baseline gap-2 text-sm font-medium text-ink">
-                {g.title}<span className="text-xs font-normal text-graphite tabular-nums">{g.rows.length}</span>
-              </h2>
-              <ul className="mt-2 border-t border-border [&>li]:border-b [&>li]:border-border/70">
+              <h2 id={id} className="font-serif text-[1.05rem] leading-snug font-medium text-ink wrap-anywhere">{g.title.replace(/\.pdf$/i, '')}</h2>
+              <ul className="mt-1.5">
                 {g.rows.map((c) => (
                   <li key={chapterKey(c)}>
                     <ChapterRow chapter={c} current={selected !== null && chapterKey(selected) === chapterKey(c)} onOpen={() => onOpen(c)} />
@@ -229,22 +230,20 @@ function ChapterRow({ chapter: c, current, onOpen }: { chapter: Chapter; current
   const status = !s ? 'not started' : isMastered(c) ? 'mastered' : `${percent(p)} to goal`
   return (
     <button type="button" onClick={onOpen} aria-current={current || undefined} aria-label={`${chapterTitle(c)}, ${status}`}
-      className={cn('-mx-2 grid w-[calc(100%+1rem)] grid-cols-[minmax(0,1fr)_5.5rem] items-center gap-3 rounded-lg px-2 py-2.5',
+      title={chapterTitle(c)}
+      className={cn('-mx-2 flex w-[calc(100%+1rem)] items-start gap-3 rounded-lg px-2 py-2 pointer-coarse:py-2.5',
         'text-left transition-colors hover:bg-ink/[0.035] aria-current:bg-pine/[0.07]', FOCUS)}>
-      <span className="min-w-0">
-        <span className={cn('block truncate text-sm text-ink', current && 'font-medium')}>{chapterTitle(c)}</span>
-        {c.chapter && <span className="block truncate text-xs text-graphite">{c.source}</span>}
-      </span>
-      <span aria-hidden="true" className="flex items-center justify-end gap-2 text-xs text-graphite tabular-nums">
-        {!s ? <span className="pr-1">–</span> : isMastered(c) ? (
-          <span className="flex items-center gap-1 text-pine"><Check className="size-3.5" />{s.goal_level}/5</span>
-        ) : <>
-          <span className="h-1.5 w-12 overflow-hidden rounded-full bg-ink/[0.08]">
-            <span className="block h-full rounded-full bg-pine" style={{ width: percent(p) }} />
-          </span>
-          <span className="w-8 text-right">{percent(p)}</span>
-        </>}
-      </span>
+      <span className={cn('line-clamp-2 min-w-0 flex-1 text-sm leading-5 text-ink', current && 'font-medium')}>{chapterTitle(c)}</span>
+      {s && (
+        <span aria-hidden="true" className="shrink-0 text-right text-xs leading-4 text-graphite tabular-nums">
+          {isMastered(c) ? <span className="flex h-5 items-center gap-1 text-pine"><Check className="size-3.5" />{s.goal_level}/5</span> : <>
+            {percent(p)}
+            <span className="block h-1 w-8 overflow-hidden rounded-full bg-ink/[0.09]">
+              <span className="block h-full rounded-full bg-pine" style={{ width: percent(p) }} />
+            </span>
+          </>}
+        </span>
+      )}
     </button>
   )
 }
@@ -298,11 +297,33 @@ function Start({ title, source, goal, busy, error, onStart }: {
   )
 }
 
-function Empty() {
+/** Beside the list with nothing open: the session to carry on with, else the first chapter to start. */
+function Suggestion({ chapters, onOpen }: { chapters: Chapter[] | null; onOpen: (c: Chapter) => void }) {
+  if (!chapters) return null  // loading, or an error the list already shows
+  const c = suggestChapter(chapters)
+  const s = c?.session
+  const done = s ? percent(progress(s.subskills, s.goal_level)) : ''
   return (
-    <div className="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center">
-      <GraduationCap aria-hidden="true" className="size-6 text-pine/70" />
-      <p className="max-w-xs text-sm leading-relaxed text-graphite">Pick a chapter to start or carry on where you stopped.</p>
+    <div className="flex-1 overflow-y-auto">
+      <div className="mx-auto w-full max-w-xl px-8 py-16">
+        {!c ? <p className="text-sm text-graphite">
+          {chapters.length ? 'Every chapter is mastered. Pick one to review it.' : 'Chapters you add will open here.'}</p> : <>
+          <p className="text-sm text-graphite">{s ? 'Pick up where you stopped' : 'A good place to start'}</p>
+          <h2 className="mt-1 font-serif text-[2rem] leading-tight font-medium text-balance text-ink">{chapterTitle(c)}</h2>
+          {c.chapter && <p className="mt-2 text-sm text-graphite">{c.source}</p>}
+          {s ? (
+            <div className="mt-7 max-w-sm">
+              <p className="flex items-baseline justify-between gap-4 text-sm text-graphite">
+                {phaseLabel(s.phase)}<span className="tabular-nums">{done} to goal</span></p>
+              <span aria-hidden="true" className="mt-2 block h-1.5 overflow-hidden rounded-full bg-ink/[0.09]">
+                <span className="block h-full rounded-full bg-pine" style={{ width: done }} />
+              </span>
+            </div>
+          ) : <p className="mt-3 text-[15px] leading-relaxed text-graphite">
+            Ten questions find your gaps, then the next rounds close them.</p>}
+          <Button type="button" size="lg" className="mt-8 px-5" onClick={() => onOpen(c)}>{s ? 'Continue' : 'Start chapter'}</Button>
+        </>}
+      </div>
     </div>
   )
 }

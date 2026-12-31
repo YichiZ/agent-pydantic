@@ -57,7 +57,7 @@ type Msg = { chat_id: string; ord: number; role: 'user' | 'assistant'; text: str
 type FnReply = { status: number; json: unknown }
 
 export type Options = {
-  chats?: { id: string; title: string; messages?: [Msg['role'], string][]; turn_state?: TurnState; project_id?: string }[]
+  chats?: { id: string; title: string; messages?: [Msg['role'], string][]; turn_state?: TurnState; project_id?: string; updated_at?: string }[]
   /** Answer for the n-th tutor-turn call (from 1); undefined = success with `reply`. */
   turn?: (n: number) => FnReply | undefined
   reply?: string
@@ -351,7 +351,7 @@ export async function fakeSupabase(page: Page, opts: Options = {}) {
   const chats: Chat[] = []
   const messages: Msg[] = []
   for (const c of opts.chats ?? []) {
-    chats.push({ id: c.id, project_id: c.project_id ?? PROJECT.id, title: c.title, updated_at: now(), turn_state: c.turn_state ?? {} })
+    chats.push({ id: c.id, project_id: c.project_id ?? PROJECT.id, title: c.title, updated_at: c.updated_at ?? now(), turn_state: c.turn_state ?? {} })
     c.messages?.forEach(([role, text], ord) => messages.push({ chat_id: c.id, ord, role, text }))
   }
   const projects: Project[] = opts.newUser ? [] : [PROJECT]

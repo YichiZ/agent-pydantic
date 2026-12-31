@@ -158,3 +158,44 @@
 @media (prefers-reduced-motion: reduce) {
   .tutor-dot { animation: none !important; opacity: 0.5; }
 }
+
+/* The tutor's words, set like a book page (ChatPane). Its size is unlayered, to win over the bubble's; the elements
+   inside are in the components layer, so utilities on a citation or a worked example still win. */
+.answer {
+  font-family: 'Newsreader Variable', Georgia, serif;
+  font-size: 1.0625rem;
+  line-height: 1.6;
+  max-width: 31em;  /* about 68 characters */
+}
+.answer-quiz { font-size: 1.25rem; line-height: 1.4; letter-spacing: -0.005em; text-wrap: pretty; }
+@container (min-width: 36rem) {
+  .answer { font-size: 1.125rem; }
+  .answer-quiz { font-size: 1.5rem; line-height: 1.36; }
+}
+@layer components {
+  .answer :where(:is(p, ul, ol):not(:first-child)) { margin-top: 0.85em; }
+  .answer :where(:is(pre, blockquote, hr, .answer-table):not(:first-child), :is(pre, blockquote, hr, .answer-table) + *) { margin-top: 1.1em; }
+  .answer :where(h1, h2, h3, h4, h5, h6) { margin-bottom: 0.4em; font-size: 1.1em; line-height: 1.3; font-weight: 600; text-wrap: balance; }
+  .answer h1 { font-size: 1.4em; }
+  .answer h2 { font-size: 1.25em; }
+  .answer :where(:is(h1, h2, h3, h4, h5, h6):not(:first-child)) { margin-top: 1.5em; }
+  .answer :where(h1, h2, h3, h4, h5, h6) + * { margin-top: 0; }
+  .answer :where(ul, ol) { padding-left: 1.4em; }
+  .answer ul { list-style: disc; }
+  .answer ol { list-style: decimal; }
+  .answer li { padding-left: 0.2em; }
+  .answer li::marker { color: var(--graphite); font-variant-numeric: tabular-nums; }
+  .answer li + li, .answer li > :where(ul, ol) { margin-top: 0.4em; }
+  .answer strong { font-weight: 600; }
+  .answer a:not([data-cite]) { color: var(--pine); text-decoration: underline; text-underline-offset: 0.18em; text-decoration-thickness: 1px; }
+  .answer code { border-radius: 4px; background: var(--muted); padding: 0.12em 0.32em; font-family: var(--default-mono-font-family, ui-monospace, monospace); font-size: 0.8em; }
+  .answer pre { overflow-x: auto; border: 1px solid var(--border); border-radius: var(--radius); background: var(--paper); padding: 0.85rem 1rem; font-size: 0.8125rem; line-height: 1.6; }
+  .answer pre code { background: none; padding: 0; font-size: inherit; }
+  .answer blockquote { border-left: 2px solid var(--border); padding-left: 1em; color: var(--graphite); font-style: italic; }
+  .answer hr { border-color: var(--border); }
+  .answer-table { overflow-x: auto; }
+  .answer-table table { width: 100%; font-family: 'Geist Variable', sans-serif; font-size: 0.875rem; line-height: 1.45; font-variant-numeric: tabular-nums; }
+  .answer-table :where(th, td) { border-bottom: 1px solid var(--border); padding: 0.5rem 1.25rem 0.5rem 0; text-align: left; vertical-align: top; }
+  .answer-table th { border-color: var(--input); font-weight: 500; }
+  .answer-table tbody tr:last-child td { border-bottom: 0; }
+}

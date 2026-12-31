@@ -157,23 +157,26 @@ One chat state per project (`activeChatId`, thread list, latest suggestions, qui
 #### 3.2.1 Desktop — Chats page (default; docked chat hidden)
 
 ```text
-┌──────────────────────┬──────────────────────────┬──────────────────────────────────────────────┐
-│ ◧ Tutor         «    │ Chats                 +  │ What is ReAct?                          …    │
-│                      │──────────────────────────│──────────────────────────────────────────────│
-│ [ Agentic System   ▾]│ What is ReAct?        …  │  You: How does tool use differ from planning?│
-│                      │ 2 hours ago              │                                              │
-│ ▤ Chats          ●   │ Quiz: RAG             …  │  Tutor: Tool use lets the agent call         │
-│ ▦ Learn              │ Yesterday                │  functions…   [Agents and Harnesses › …] ↗   │
-│ ▣ Knowledge Base     │                          │                                              │
-│ ▥ Plan    Coming soon│                          │                                              │
-│                      │                          │  [Quiz me on tool use]                       │
-│                      │                          │  [Compare with planning]                     │
-│                      │                          │  [Go deeper: tool errors]                    │
-│──────────────────────│                          │──────────────────────────────────────────────│
-│ ⚙ Settings           │                          │  Ask anything…                           ➤   │
-│ ◉ Profile            │                          │  87 of 100 messages left this month          │
-└──────────────────────┴──────────────────────────┴──────────────────────────────────────────────┘
+┌──────────────────────┬──────────────────────────────────────────────┬──────────────────────────┐
+│ ◧ Tutor         «    │ What is ReAct?            …   + New chat   ⇥ │ Chats                    │
+│                      │──────────────────────────────────────────────│                          │
+│ [ Agentic System   ▾]│ You: How does tool use differ from planning? │ Today                    │
+│                      │                                              │   What is ReAct?        …│
+│ ▤ Chats          ●   │ Tutor: Tool use lets the agent call          │                          │
+│ ▦ Learn              │ functions…   [Agents and Harnesses › …] ↗    │ Yesterday                │
+│ ▣ Knowledge Base     │                                              │   Quiz: RAG              │
+│ ▥ Plan    Coming soon│ [Quiz me on tool use]                        │                          │
+│                      │ [Compare with planning]                      │ Previous 7 days          │
+│                      │ [Go deeper: tool errors]                     │   Tool errors            │
+│                      │                                              │                          │
+│──────────────────────│──────────────────────────────────────────────│                          │
+│ ⚙ Settings           │ Ask the tutor…                           ➤   │                          │
+│ ◉ Profile            │ 87 of 100 messages left this month           │                          │
+└──────────────────────┴──────────────────────────────────────────────┴──────────────────────────┘
 ```
+
+The list is on the right, grouped by day. The button at the end of the header hides and shows it; the choice is
+remembered per browser. It starts open from 1024 px and closed on tablets.
 
 #### 3.2.2 Desktop — Knowledge Base with docked chat
 

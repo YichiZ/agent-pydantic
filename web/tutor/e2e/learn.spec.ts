@@ -30,11 +30,18 @@ test('Learn lists the chapters by collection with progress, mastered and not-sta
   await openLearn(page)
   await expect(page.getByRole('heading', { name: 'Learn', level: 1 })).toBeVisible()
   await expect(chapters(page, 'Hello Interview').getByRole('listitem')).toHaveCount(LESSONS.length)
-  await expect(chapters(page, 'Added by you').getByRole('listitem')).toHaveCount(2)
+  await expect(chapters(page, 'My notes').getByRole('listitem')).toHaveCount(2)  // a book's chapters sit under its name
   await expect(row(page, 'Introduction, mastered')).toBeVisible()
   await expect(row(page, 'LLM Fundamentals, 38% to goal')).toBeVisible()  // (3+2+1+0) / (4 × 4)
   await expect(row(page, 'Tool Use, not started')).toBeVisible()
-  await expect(row(page, '1. Caching, not started')).toContainText('My notes.pdf')
+  await expect(row(page, '1. Caching, not started')).toHaveText('1. Caching')
+
+  // Beside the list: the unfinished session, one click away.
+  const session = page.getByRole('region', { name: 'Session' })
+  await expect(session.getByRole('heading', { name: 'LLM Fundamentals' })).toBeVisible()
+  await expect(session).toContainText('38% to goal')
+  await session.getByRole('button', { name: 'Continue' }).click()
+  await expect(page.getByText(LEARN_QUESTION)).toBeVisible()
 })
 
 test('start a chapter: goal, Start, a diagnostic question with buttons and a skill map; resumes after a reload', async ({ page }) => {

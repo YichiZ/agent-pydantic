@@ -5,7 +5,7 @@ import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
 } from '@/components/ui/dialog'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/menu'
-import { ENTER, PILL, QUIET, type Outgoing } from '@/components/TurnActions'
+import { COLUMN, ENTER, PILL, QUIET, type Outgoing } from '@/components/TurnActions'
 import { HINT_TEXT } from '@/lib/chats'
 import type { LearnView } from '@/lib/learn'
 import type { LearnButton } from '@/lib/send'
@@ -64,7 +64,7 @@ export function LearnActions({ view, onSend }: { view: LearnView; onSend: (out: 
 /** In place of the input once the chapter is mastered: Review (a counted turn) or the next unmastered chapter. */
 export function Mastered({ onSend, next }: { onSend: (out: Outgoing) => void; next: (() => void) | null }) {
   return (
-    <div role="status" className="mx-auto w-full max-w-3xl p-4 pt-0">
+    <div role="status" className={cn(COLUMN, 'pb-4')}>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-3 rounded-2xl border border-pine/25 bg-pine/[0.04] px-4 py-3.5">
         <p className="flex min-w-0 flex-1 basis-56 items-start gap-2.5 text-[15px] text-ink">
           <BadgeCheck aria-hidden="true" className="mt-0.5 size-[18px] shrink-0 text-pine" />

@@ -6,7 +6,7 @@ import { FOCUS } from './styles'
 
 // Real screenshots of the signed-in app in both themes, taken from the e2e fake (e2e/screenshots.spec.ts).
 const PAGES = [
-  { id: 'chat', name: 'Chats', body: 'Your threads for the project. Answers carry citation chips, and follow-up chips sit under each reply.',
+  { id: 'chat', name: 'Chats', body: 'The chats in your project, listed by day. Answers carry citation chips, and follow-up chips sit under each reply.',
     alt: 'The Chats page: a chat whose answer has two citation chips, with three follow-up chips under it.' },
   { id: 'learn', name: 'Learn', body: 'Every chapter in the project with its progress, and the skill map of the one you’re working on.',
     alt: 'The Learn page: a session on LLM Fundamentals with its skill map, a question, and I don’t know, Hint and Just tell me.' },

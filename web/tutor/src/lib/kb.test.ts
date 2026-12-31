@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { groupSources, kbCounts, sourceStatus, sourceSubtitle, type Source } from './kb'
+import { groupSources, kbCounts, sourceFacts, sourceStatus, type Source } from './kb'
 
 let n = 0
 function src(over: Partial<Source>): Source {
@@ -46,23 +46,19 @@ describe('groupSources', () => {
 })
 
 describe('rows', () => {
-  it('subtitles a link with its domain and a PDF with its size', () => {
-    expect(sourceSubtitle(src({ origin: 'https://www.hellointerview.com/learn/x' }))).toBe('hellointerview.com')
-    expect(sourceSubtitle(src({ kind: 'pdf', origin: null, byte_size: 2.1 * 1_048_576 }))).toBe('2.1 MB')
-    expect(sourceSubtitle(src({ kind: 'pdf', origin: null, byte_size: null }))).toBe('PDF')
-    expect(sourceSubtitle(src({ kind: 'pdf', origin: null, byte_size: 2048 }))).toBe('2 KB')
-    expect(sourceSubtitle(src({ origin: 'not a url' }))).toBe('')
+  it('names where a row is from, then how much of it is searchable once ready', () => {
+    expect(sourceFacts(src({ origin: 'https://www.hellointerview.com/learn/x', meta: { passages: 18 } })))
+      .toEqual(['hellointerview.com', '18 passages'])
+    expect(sourceFacts(src({ kind: 'pdf', origin: null, byte_size: 2.1 * 1_048_576, meta: { passages: 1 }, db_bytes: 2048 })))
+      .toEqual(['2.1 MB PDF', '1 passage', '2 KB of text'])
+    expect(sourceFacts(src({ kind: 'pdf', origin: null, byte_size: null, meta: null }))).toEqual(['PDF'])
+    expect(sourceFacts(src({ status: 'indexing', db_bytes: 2048 }))).toEqual(['example.com'])
+    expect(sourceFacts(src({ origin: 'not a url', meta: {} }))).toEqual([])
   })
 
-  it('says how many passages a ready source has', () => {
-    expect(sourceStatus(src({ meta: { passages: 18 } }))).toBe('Ready · 18 passages')
-    expect(sourceStatus(src({ meta: { passages: 1 } }))).toBe('Ready · 1 passage')
-    expect(sourceStatus(src({ meta: {} }))).toBe('Ready')
-    expect(sourceStatus(src({ meta: { passages: 40 }, db_bytes: 1_572_864 }))).toBe('Ready · 40 passages · 1.5 MB')
-    expect(sourceStatus(src({ meta: { passages: 2 }, db_bytes: 2048 }))).toBe('Ready · 2 passages · 2 KB')
-    expect(sourceStatus(src({ status: 'indexing' }))).toBe('Indexing…')
-    expect(sourceStatus(src({ status: 'pending' }))).toBe('Pending')
-    expect(sourceStatus(src({ status: 'failed' }))).toBe('Failed')
+  it('names each status', () => {
+    expect(['ready', 'pending', 'indexing', 'failed', 'new'].map((status) => sourceStatus(src({ status }))))
+      .toEqual(['Ready', 'Pending', 'Indexing…', 'Failed', 'new'])
   })
 
   it('counts the visible lessons, PDFs and added sources', () => {
