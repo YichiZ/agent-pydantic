@@ -1,7 +1,7 @@
 import { AnswerCard } from '@/components/AnswerCard'
 import { COLUMN } from '@/components/TurnActions'
 import { Button } from '@/components/ui/button'
-import { GRADES, ROUND, roundCount, type Grade, type LearnView } from '@/lib/learn'
+import { GRADES, type Grade, type LearnView } from '@/lib/learn'
 import { cn } from '@/lib/utils'
 import { FOCUS } from '@/pages/landing/styles'
 
@@ -12,10 +12,10 @@ const grade = (result: string) => GRADES[result as Grade] ?? GRADES.wrong
 export function RoundReview({ view, number, error, onRetry, onPick, onClose }: {
   view: LearnView; number: number; error: string; onRetry: () => void; onPick: (round: number) => void; onClose: () => void
 }) {
-  const results = view.results.slice((number - 1) * ROUND, number * ROUND)
+  const results = view.rounds[number - 1] ?? []
   const count = (r: string) => results.filter((x) => x === r).length
   const review = view.reviews.find((r) => r.round === number)
-  const latest = roundCount(view.results)
+  const latest = view.rounds.length - 1
   const rounds = Array.from({ length: latest }, (_, i) => i + 1)
     .filter((n) => n === number || n === latest || view.reviews.some((r) => r.round === n))
   return (
@@ -33,7 +33,7 @@ export function RoundReview({ view, number, error, onRetry, onPick, onClose }: {
           )}
           <p className="text-sm text-graphite">Round {number} review</p>
           <h3 className="mt-1 font-serif text-[1.75rem] leading-tight font-medium text-ink">
-            You got {count('correct')} of {ROUND} right</h3>
+            You got {count('correct')} of {results.length} right</h3>
           <div aria-hidden="true" className="mt-4 flex gap-1">
             {results.map((r, i) => <span key={i} className={cn('h-2 flex-1 rounded-full', grade(r).dot)} />)}
           </div>

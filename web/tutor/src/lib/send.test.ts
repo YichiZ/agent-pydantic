@@ -145,7 +145,7 @@ describe('sendMessage turn fields', () => {
 
   it("returns a Learn chat's learn view; a Learn button sends its id", async () => {
     const learn = { phase: 'diagnostic', goal_level: 4, subskills: [{ name: 'Tokens', level: 1, placed: true, gaps: [] }],
-      diagnostic_checks: 1, question_open: true, hint_used: false, next_action: 'answer', results: [], reviews: [] }
+      diagnostic_checks: 1, question_open: true, hint_used: false, next_action: 'answer', rounds: [[]], second_try: false, reviews: [] }
     const { sb, invoke } = fakeSb([{ data: { reply: 'Q2?', chat_id: 'c1', mode: 'learn', suggestions: [], quiz_section: null, learn } }])
     const out = await sendMessage({ chatId: 'c1', projectId: 'p1', userId: 'u1', via: 'button', button: 'just_tell_me' }, { sb })
     expect(invoke).toHaveBeenCalledWith('tutor-turn', { body: { chat_id: 'c1', via: 'button', button: 'just_tell_me' } })

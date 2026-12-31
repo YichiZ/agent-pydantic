@@ -44,12 +44,12 @@ def placed(s, name) -> bool:
 
 
 def diagnosed(s=None, grants=(("Tokens", 2), ("Sampling", 1), ("Attention", 3))) -> dict:
-    """Past the 10 opening questions: `grants` answered right, over and over; every other subskill asked once, wrong."""
+    """Past the opening: `grants` answered right, over and over; every other subskill asked once, wrong."""
     s = s or session()
     for n in learn._names(s):
         if n not in dict(grants):
             s = ok(s, n, "wrong", kind="diagnostic", difficulty=1)
-    for name, d in (grants * 10)[:10 - len(s["checks"])]:
+    for name, d in (grants * 5)[:learn.ROUND - len(s["checks"])]:
         s = ok(s, name, kind="diagnostic", difficulty=d)
     s, msg = learn.set_phase(s, "learning")
     assert msg.startswith("Phase"), msg
@@ -238,11 +238,11 @@ def test_levels_never_come_from_the_model():
 
 # --- phases ---
 
-def test_learning_needs_all_10_opening_questions():
+def test_learning_needs_all_5_opening_questions():
     s = session()
-    for i in range(10):
+    for i in range(5):
         _, msg = learn.set_phase(s, "learning")
-        assert "10 opening questions" in msg and not msg.startswith("Phase")
+        assert "5 opening questions" in msg and not msg.startswith("Phase")
         s = ok(s, NAMES[i % 4], kind="diagnostic", difficulty=1)
     _, msg = check(s, "Tokens", kind="diagnostic", difficulty=1)
     assert msg.startswith("Refused") and "set_phase('learning')" in msg
@@ -252,61 +252,258 @@ def test_learning_needs_all_10_opening_questions():
     assert not msg.startswith("Phase")
 
 
-def test_the_opening_runs_on_until_every_subskill_was_asked():
-    s = session()
-    for _ in range(10):  # a tutor that ignores the app's target
-        s = ok(s, "Tokens", kind="diagnostic", difficulty=1)
-    _, msg = learn.set_phase(s, "learning")
-    assert msg.startswith("Refused") and "Sampling" in msg
-    for n in NAMES[1:]:
-        s = ok(s, n, kind="diagnostic", difficulty=1)
-    assert learn.set_phase(s, "learning")[0]["phase"] == "learning"
-
-
 # --- what the opening asks ---
 
-def asked_about(s) -> str:
-    return next(n for n in NAMES if n in learn.next_target(s))
+def asked_about(s) -> list[str]:
+    return [n for n in learn._names(s) if n in learn.next_target(s)]
 
 
-def follow(s, knows) -> tuple[dict, list[str]]:
-    """The whole opening, following the app's target; `knows` is what the learner gets right."""
+def follow(s, knows) -> tuple[dict, list[list[str]]]:
+    """The whole opening, following the app's target; `knows` is what the learner gets right. The subskills of each
+    question that isn't a second try."""
     order = []
-    while "opening question" in learn.next_target(s):
-        n = asked_about(s)
-        d = int(learn.next_target(s).split("difficulty ")[1][0])
-        s = ok(s, n, "correct" if n in knows else "wrong", kind="diagnostic", difficulty=d)
-        order.append(n)
+    while "set_phase('learning')" not in (target := learn.next_target(s)):
+        names, again = asked_about(s), "second try" in target
+        gaps = [g["id"] for g in learn.open_gaps(s) if g["subskill"] in names]
+        s = ok(s, names, "correct" if set(names) <= set(knows) else "wrong", kind="diagnostic",
+               difficulty=int(target.split("difficulty ")[1][0]), tests=gaps[-1] if again else 0)
+        order += [] if again else [names]
     return s, order
 
 
-def test_the_opening_asks_each_subskill_once_then_digs_into_the_missed_ones():
+def test_the_opening_asks_each_subskill_once_then_digs_into_a_missed_one():
     s, order = follow(session(), {"Tokens", "Attention"})
-    assert len(order) == 10 and order[:4] == NAMES
-    assert all(a != b for a, b in zip(order, order[1:]))
-    assert order.count("Sampling") + order.count("Caching") > order.count("Tokens") + order.count("Attention") - 1
-    assert "set_phase('learning')" in learn.next_target(s)
-    assert [level(s, n) for n in NAMES] == [3, 0, 3, 0]
+    assert order[:4] == [[n] for n in NAMES] and order[4] in (["Sampling"], ["Caching"])
+    assert [level(s, n) for n in NAMES] == [2, 0, 2, 0]
+    assert len(s["checks"]) == 8 and s["round_ends"] == [8]  # 5 questions and 3 second tries
 
 
-def test_the_opening_gets_easier_after_a_miss_and_harder_after_a_correct_answer():
+def test_the_fifth_question_gets_easier_after_a_miss_and_harder_after_a_clean_sheet():
     s = session()
     for n, result in zip(NAMES, ("wrong", "correct", "correct", "correct")):
         s = ok(s, n, result, kind="diagnostic", difficulty=2)
     assert "Tokens" in learn.next_target(s) and "difficulty 1" in learn.next_target(s)
-    s = ok(s, "Tokens", "wrong", kind="diagnostic", difficulty=1)
-    assert "Sampling" in learn.next_target(s) and "difficulty 3" in learn.next_target(s)
-
-
-def test_a_chapter_with_10_subskills_gets_one_question_on_each():
-    names = [f"Skill {c}" for c in "ABCDEFGHIJ"]
-    s = learn.initial("Ch", 4)
-    s, _ = learn.set_subskills(s, [{"name": n, "sections": [OUTLINE[0]]} for n in names], OUTLINE, 9000)
-    for n in names:
-        assert n in learn.next_target(s)
+    s = session()
+    for n in NAMES:
         s = ok(s, n, kind="diagnostic", difficulty=2)
+    assert "question 5 of 5" in learn.next_target(s) and "difficulty 3" in learn.next_target(s)
+
+
+def many(n: int) -> dict:
+    names = [f"Skill {c}" for c in "ABCDEFGHIJ"[:n]]
+    return learn.set_subskills(learn.initial("Ch", 4), [{"name": n, "sections": [OUTLINE[0]]} for n in names],
+                               OUTLINE, 9000)[0]
+
+
+@pytest.mark.parametrize("n,sizes", [(5, [1] * 5), (6, [2, 1, 1, 1, 1]), (8, [2, 2, 2, 1, 1]), (10, [2] * 5)])
+def test_with_more_subskills_than_questions_some_questions_need_two(n, sizes):
+    s, order = follow(many(n), learn._names(many(n)))
+    assert [len(names) for names in order] == sizes and sum(order, []) == learn._names(s)
+
+
+def test_the_opening_ends_after_5_questions_even_with_subskills_never_asked():
+    s = many(8)
+    for name in learn._names(s)[:5]:  # none of them combined
+        s = ok(s, name, kind="diagnostic", difficulty=2)
+    s, msg = learn.set_phase(s, "learning")
+    assert msg.startswith("Phase: learning") and [placed(s, n) for n in learn._names(s)] == [True] * 5 + [False] * 3
+
+
+# --- subskills the opening didn't reach ---
+
+def unplaced() -> dict:
+    s = many(6)
+    for name in learn._names(s)[:5]:
+        s = ok(s, name, kind="diagnostic", difficulty=2)
+    return learn.set_phase(s, "learning")[0]
+
+
+def test_the_first_answer_that_counts_places_a_subskill_the_opening_missed_at_2():
+    s = unplaced()
+    assert "Skill F (not placed" in learn.next_target(s)
+    s = ok(s, "Skill F")
+    assert level(s, "Skill F") == 2 and level(ok(ok(s, "Skill A"), "Skill F"), "Skill F") == 3
+    assert level(ok(unplaced(), "Skill A"), "Skill A") == 3  # placed in the opening: up by one, as ever
+
+
+def test_a_first_miss_places_it_at_0_and_it_climbs_from_there():
+    s = ok(unplaced(), "Skill F", "partial")
+    assert placed(s, "Skill F") and level(s, "Skill F") == 0
+    s = ok(ok(ok(ok(s, "Skill A"), "Skill B"), "Skill C"), "Skill F")
+    assert level(s, "Skill F") == 1
+
+
+def test_a_helped_answer_does_not_place_it_but_the_next_one_can():
+    s = ok(turn(unplaced(), "hint"), "Skill F")
+    assert level(s, "Skill F") == 0
+    assert level(ok(s, "Skill F"), "Skill F") == 2
+
+
+def test_a_session_already_learning_climbs_from_0_as_before():
+    s = unplaced()
+    old = {k: v for k, v in s.items() if k not in ("unplaced", "round_ends")}
+    assert level(ok(old, "Skill F"), "Skill F") == 1
+
+
+# --- the second try ---
+
+def test_a_miss_in_the_opening_is_asked_again_right_away_easier():
+    s, msg = check(session(), "Tokens", "partial", "diagnostic", 2, gap="thinks tokens are words")
+    target = learn.next_target(s)
+    assert "second try" in target and "Tokens" in target and "thinks tokens are words" in target
+    assert "difficulty 1" in target and target in msg
+    s = ok(s, "Tokens", kind="diagnostic", difficulty=1, tests=1)
+    assert s["checks"][-1]["retry"] and "retry" not in s["checks"][0]
+    assert "question 2 of 5: ask about Sampling" in learn.next_target(s)
+
+
+def test_a_retry_in_the_opening_must_name_the_gap_the_miss_just_opened():
+    s = ok(session(), "Tokens", "wrong", kind="diagnostic", difficulty=2)
+    _, msg = check(s, "Tokens", "wrong", "diagnostic", 1, tests=None)
+    assert msg.startswith("Refused") and "tests_gap" in msg
+    s = ok(s, "Tokens", "wrong", kind="diagnostic", difficulty=1, gap="still lost", tests=1)
+    assert [g["id"] for g in learn.open_gaps(s)] == [1] and texts(s) == ["still lost"]
+
+
+@pytest.mark.parametrize("start", ["diagnostic", "learning"])
+def test_a_retry_raises_no_level_and_closes_no_gap(start):
+    s = session() if start == "diagnostic" else diagnosed(grants=tuple((n, 1) for n in NAMES))
+    kw = {"kind": "diagnostic", "difficulty": 3} if start == "diagnostic" else {}
+    s = ok(s, "Tokens", "wrong", **kw)
+    before, g = level(s, "Tokens"), gap_id(s, "Tokens")
+    for _ in range(5):  # talk in between: the miss is long outside the scaffold window
+        s = turn(s)
+    s = ok(s, "Tokens", tests=g, **kw)
+    assert s["checks"][-1]["retry"] and level(s, "Tokens") == before and gap_id(s, "Tokens") == g
+
+
+def test_a_missed_retry_is_explained_then_the_session_moves_on():
+    s = ok(diagnosed(), "Sampling", "wrong")
+    g = gap_id(s, "Sampling")
+    s, msg = check(s, "Sampling", "wrong", tests=g)
+    assert "explain" in msg.lower() and "second try" not in learn.next_target(s)
+    assert "Sampling" not in learn.next_target(s) and gap_id(s, "Sampling") == g
+    s = ok(s, "Caching", "wrong", tests=gap_id(s, "Caching"))
+    assert "second try" in learn.next_target(s)  # a new miss gets its own
+
+
+def test_a_missed_retry_lowers_nothing_a_second_time():
+    s = ok(diagnosed(), "Attention", "wrong", kind="review")
+    s = ok(s, "Attention", "wrong", kind="review", tests=gap_id(s, "Attention"))
+    assert level(s, "Attention") == 2
+
+
+def test_a_retry_places_no_subskill_of_its_own():
+    s = ok(session(), "Tokens", "wrong", kind="diagnostic", difficulty=2)
+    s = ok(s, ["Tokens", "Sampling"], kind="diagnostic", difficulty=1, tests=1)
+    assert not placed(s, "Sampling") and "Sampling" in learn.next_target(s)
+
+
+def test_just_tell_me_gets_no_second_try():
+    s = learn.start_turn(session(), "just_tell_me", NOW)
+    s, _ = learn.record_check(s, ["Tokens"], "wrong", "diagnostic", 2, "misses why", None)
+    assert "second try" not in learn.next_target(s)
+    s = ok(s, "Tokens", kind="diagnostic", difficulty=1)
+    assert "retry" not in s["checks"][-1]
+
+
+def test_an_answer_on_another_subskill_is_not_a_retry():
+    s = ok(session(), "Tokens", "wrong", kind="diagnostic", difficulty=2)
+    s = ok(s, "Sampling", kind="diagnostic", difficulty=2)
+    assert "retry" not in s["checks"][-1] and "second try" not in learn.next_target(s)
+
+
+def test_the_final_check_and_a_review_after_mastery_keep_their_own_follow_ups():
+    s = ok(in_final(), "Tokens", "partial")
+    assert "second try" not in learn.next_target(s)
+    assert "retry" not in ok(s, "Tokens", tests=gap_id(s, "Tokens"))["checks"][-1]
+    assert "second try" not in learn.next_target(ok(in_final(), "Tokens", "wrong"))  # back to learning
+    s = ok(turn(mastered(), "review"), "Tokens", "wrong", kind="review")
+    assert s["phase"] == "learning" and "second try" not in learn.next_target(s)
+
+
+def test_a_second_try_survives_a_late_review_that_took_its_gap_away():
+    s, _ = learn.set_phase(opening("partial", "retry", *["correct"] * 4), "learning")
+    s = learn.save_review(ok(s, "Tokens", "wrong", tests=1), 1, items(5, complete=(0,)))
+    assert "second try at Tokens, gap #7" in learn.next_target(s)
+
+
+# --- where rounds end ---
+
+def opening(*results) -> dict:
+    """Opening answers on the subskills in turn; "retry" answers the second try on the one before."""
+    s, n = turn(session()), -1
+    for r in results:
+        n += r != "retry"
+        s = ok(s, NAMES[n % 4], "correct" if r == "retry" else r, "diagnostic", 2, tests=0)
+    return s
+
+
+def test_a_round_ends_after_5_questions_not_counting_second_tries():
+    assert opening(*["correct"] * 4)["round_ends"] == []
+    assert opening(*["correct"] * 5)["round_ends"] == [5]
+    assert opening("wrong", "retry", *["correct"] * 3)["round_ends"] == []
+    assert opening("wrong", "retry", *["correct"] * 4)["round_ends"] == [6]
+
+
+def test_a_missed_fifth_question_gets_its_second_try_before_the_round_ends():
+    s = opening(*["correct"] * 4, "wrong")
+    assert s["round_ends"] == [] and learn.round_to_review(s) is None
+    assert learn.set_phase(s, "learning")[1].startswith("Refused")
+    s = ok(s, "Tokens", "wrong", kind="diagnostic", difficulty=1, tests=5)
+    assert s["round_ends"] == [6] and learn.round_to_review(s) == 1
+    assert [c["result"] for c in learn.round_checks(s, 1)] == [*["correct"] * 4, "wrong"]
     assert learn.set_phase(s, "learning")[0]["phase"] == "learning"
 
+
+def test_just_tell_me_on_the_fifth_question_ends_the_round():
+    s = learn.start_turn(opening(*["correct"] * 4), "just_tell_me", NOW)
+    s, _ = learn.record_check(s, ["Tokens"], "wrong", "diagnostic", 2, "misses why", None)
+    assert s["round_ends"] == [5] and "set_phase('learning')" in learn.next_target(s)
+
+
+def test_a_second_try_the_tutor_skipped_does_not_hold_the_round_open():
+    s = ok(opening(*["correct"] * 4, "wrong"), "Sampling", kind="diagnostic", difficulty=2)
+    assert s["round_ends"] == [6] and len(learn.round_checks(s, 1)) == 6
+
+
+def legacy(phase: str, checks: int, reviews: int = 0) -> dict:
+    """A session saved when rounds were 10 questions and nothing said where they ended."""
+    s = session()
+    return {**s, "phase": phase, "turn": checks + 1, "checks": [
+        {"subskills": [NAMES[i % 4]], "result": "correct", "kind": "diagnostic", "turn": i + 2, "difficulty": 2,
+         "gap": None, "tests_gap": None} for i in range(checks)],
+        **({"reviews": [{"round": i + 1, "items": []} for i in range(reviews)]} if reviews else {})}
+
+
+def test_an_old_opening_with_4_answers_ends_at_5():
+    s = legacy("diagnostic", 4)
+    assert learn.round_ends(s) == [] and "question 5 of 5" in learn.next_target(s)
+    s = ok(s, "Tokens", kind="diagnostic", difficulty=3)
+    assert s["round_ends"] == [5] and learn.set_phase(s, "learning")[0]["phase"] == "learning"
+
+
+def test_an_old_open_round_of_8_ends_at_the_next_answer():
+    s = legacy("learning", 8)
+    assert learn.round_ends(s) == []
+    assert ok(s, "Tokens")["round_ends"] == [9]
+    s = ok(s, "Tokens", "wrong")
+    assert s["round_ends"] == []
+    assert ok(s, "Tokens", tests=9)["round_ends"] == [10]
+
+
+def test_an_old_finished_round_keeps_its_10_and_the_next_has_5():
+    s = legacy("learning", 10, reviews=1)
+    assert learn.round_ends(s) == [10] and learn.round_to_review(s) is None and len(learn.round_checks(s, 1)) == 10
+    for i in range(5):
+        assert s.get("round_ends", [10]) == [10]
+        s = ok(s, NAMES[i % 4])
+    assert s["round_ends"] == [10, 15] and learn.round_to_review(s) == 2
+    s = learn.save_review(s, 2, items(5))
+    assert len(learn.round_checks(s, 1)) == 10 and [r["round"] for r in s["reviews"]] == [1, 2]
+
+
+# --- gaps ---
 
 # --- gaps ---
 
@@ -379,7 +576,9 @@ def test_practice_targets_the_weakest_subskill_with_an_open_gap_first():
     s = diagnosed()  # Caching 0 with a gap; Sampling 1, Tokens 2, Attention 3 without
     assert "Caching" in learn.next_target(s) and "misses why" in learn.next_target(s)
     s = ok(s, "Attention", "partial", gap="mixes up keys and values")
-    assert "Caching" in learn.next_target(s)
+    assert "second try at Attention" in learn.next_target(s)
+    s = ok(s, "Caching", "wrong", tests=gap_id(s, "Caching"))
+    assert "second try at Caching" in learn.next_target(s)
     s = ok(s, "Caching", "wrong", tests=gap_id(s, "Caching"))
     assert "Sampling" in learn.next_target(s)  # both gaps were just missed: an answer now wouldn't count
     s = ok(ok(s, "Sampling"), "Tokens")
@@ -390,7 +589,7 @@ def test_practice_never_repeats_a_subskill_and_closes_every_gap_when_followed():
     s, _ = learn.set_phase(follow(session(), {"Tokens"})[0], "learning")
     order = []
     while "set_phase('final')" not in learn.next_target(s):
-        n = asked_about(s)
+        n = asked_about(s)[0]
         gaps = [g["id"] for g in learn.open_gaps(s) if g["subskill"] == n]
         s = ok(s, n, tests=gaps[0] if gaps else 0, kind="review" if "review" in learn.next_target(s) else "practice")
         order.append(n)
@@ -584,7 +783,7 @@ def test_restart_keeps_chapter_and_goal_only():
 def test_view_is_what_the_browser_draws():
     s = learn.end_turn(diagnosed(), "What is a token?", None)
     v = learn.view(s, has_messages=True)
-    assert v["phase"] == "learning" and v["goal_level"] == 4 and v["diagnostic_checks"] == 10
+    assert v["phase"] == "learning" and v["goal_level"] == 4 and v["diagnostic_checks"] == 5
     assert v["subskills"][0] == {"name": "Tokens", "level": 2, "placed": True, "gaps": []}
     assert v["subskills"][3] == {"name": "Caching", "level": 0, "placed": True, "gaps": ["misses why"]}
     assert v["next_action"] == "answer" and v["question_open"] and not v["hint_used"]
@@ -620,43 +819,44 @@ def test_a_counted_answer_at_3_says_when_the_level_can_rise():
 
 # --- round reviews ---
 
-def round_done(results=("correct",) * 10) -> dict:
-    """Ten graded opening answers, one per turn after "Let's begin."."""
-    s = turn(session())
-    for i, r in enumerate(results):
-        s = ok(s, NAMES[i % 4], r, "diagnostic", 2, tests=0)
-    return s
-
-
-def items(complete=()) -> list[dict]:
+def items(n: int, complete=()) -> list[dict]:
     return [{"question": f"Q{i}?", "reply": f"A{i}", "answer": f"Real {i}", "missing": "You left it out.",
-             "complete": i in complete} for i in range(10)]
+             "complete": i in complete} for i in range(n)]
 
 
 def test_a_review_waits_for_a_finished_round_and_comes_once():
-    s = round_done()
-    assert learn.round_to_review({**s, "checks": s["checks"][:9]}) is None
+    assert learn.round_to_review(opening(*["correct"] * 4)) is None
+    s = opening(*["correct"] * 5)
     assert learn.round_to_review(s) == 1 and learn.refusal(s, "round_review") is None
-    s = learn.save_review(s, 1, items())
+    s = learn.save_review(s, 1, items(5))
     assert learn.round_to_review(s) is None and learn.refusal(s, "round_review") == learn.NO_ROUND
     assert learn.restart(s).get("reviews") is None
 
 
 def test_a_review_raises_a_complete_partial_answer_and_nothing_else():
-    s = round_done(("partial", "wrong", "partial", "correct", *["correct"] * 6))
+    s = opening("partial", "retry", "wrong", "retry", "partial", "retry", "correct", "correct")
     before = learn.open_gaps(s)
-    new = learn.save_review(s, 1, items(complete=(0, 1)))
-    assert [c["result"] for c in new["checks"][:4]] == ["correct", "wrong", "partial", "correct"]
+    new = learn.save_review(s, 1, items(5, complete=(0, 1)))
+    assert [c["result"] for c in learn.round_checks(new, 1)] == ["correct", "wrong", "partial", "correct", "correct"]
+    assert [c for c in new["checks"] if c.get("retry")] == [c for c in s["checks"] if c.get("retry")]
     saved = new["reviews"][0]
-    assert (saved["round"], [i["raised"] for i in saved["items"][:4]]) == (1, [True, False, False, False])
+    assert (saved["round"], [i["raised"] for i in saved["items"]]) == (1, [True, False, False, False, False])
     assert [i["missing"] for i in saved["items"][:4]] == ["", "You left it out.", "You left it out.", ""]
     assert len(learn.open_gaps(new)) < len(before) and s["checks"][0]["result"] == "partial"  # the input is untouched
 
 
+def test_a_retry_does_not_count_even_once_its_miss_is_raised():
+    s = diagnosed(grants=tuple((n, 1) for n in NAMES))
+    s = ok(ok(s, "Tokens", "partial"), "Tokens", tests=6)
+    for n in ("Sampling", "Attention", "Caching", "Sampling"):
+        s = ok(s, n)
+    assert level(learn.save_review(s, 2, items(5, complete=(0,))), "Tokens") == 2  # the first answer's raise, not two
+
+
 def test_the_answer_right_after_a_review_does_not_count():
-    s = round_done()
+    s = opening(*["correct"] * 5)
     s, _ = learn.set_phase(s, "learning")
-    s = learn.save_review(s, 1, items())
+    s = learn.save_review(s, 1, items(5))
     s, msg = check(s, "Tokens")
     assert "doesn't count" in msg and "review" in msg
     _, msg = check(s, "Sampling")

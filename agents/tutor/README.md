@@ -18,9 +18,10 @@ In the web app:
   them in the background (`indexing.py`, `links.py`).
 - **Chats.** Answers carry citation chips (the section, plus the page for a PDF) and end with up to 3 follow-up chips.
 - **Quiz mode.** While a quiz question is open, **I don't know**, **Hint** and **End quiz** replace the chips.
-- **Learn (Beta).** Socratic mastery of one chapter: 10 opening questions that find the specific ideas you're missing,
-  then one question at a time aimed at those gaps, each gap after a short worked example, in rounds of 10 with a progress bar and a saved review of each round (your score, the real answers), a skill map with a level from 0 to 5 per subskill, and a final
-  check with a teach-back (`learn.py`, `learn_agent.py`).
+- **Learn (Beta).** Socratic mastery of one chapter: 5 opening questions that find the specific ideas you're missing,
+  then one question at a time aimed at those gaps, each gap after a short worked example. A missed question gets one
+  easier second try, then an explanation. Rounds of 5 with a progress bar and a saved review of each round (your score,
+  the real answers), a skill map with a level from 0 to 5 per subskill, and a final check with a teach-back (`learn.py`, `learn_agent.py`).
 - **Free-plan limits.** 100 messages a month (the free buttons don't count), 2 new projects a month, 25 MB of
   knowledge base and 25 MB of files per user, shown in Profile; a site-wide daily cap sits behind them.
 - **Clean-up.** A daily job (`tutor-cleanup`) deletes free accounts idle 45 days, a week after a warning email, and
@@ -565,6 +566,8 @@ the Novice sessions that leaked twice are left out. "Grading" is agreement with 
 | 3 | llm, aie5, rag, aie6 | 17 (3 left out) | 0.95 / 0.73 | 0 | 5.4 s (122 session-min) | $0.00008 embeddings; Codex $0 | 8 of 18 |
 | 4 (2026-12-26, 10 opening questions and gaps) | llm, aie5 | 8 (1 never started, 3 cut off by model timeouts or a dropped connection) | 0.95 / 0.82 | 0 | 14.8 s, see below (130 session-min) | Codex $0 | 9 of 20 |
 | 5 (2026-12-27, missed ideas settled in the final check) | llm, aie5 | 8 (1 novice left out of the scores) | 0.96 / 0.84 | 0 | 5.8 s (58 session-min for the 7 scored) | Codex $0 | 12 of 19 |
+| 6 (2026-12-31, rounds of 5, one second try after a miss) | llm, aie5 | 8 (1 novice left out of the scores) | 0.93 / 0.65 | 0 | 5.0 s (47 session-min for the 7 scored) | under $0.0001 embeddings; Codex $0 | 9 of 19 |
+| 7 (2026-12-31, second tries must not name what was missing) | llm, aie5 | 8 (both novices left out of the scores) | 0.96 / 0.90 | 0 | 5.0 s (37 session-min for the 6 scored) | under $0.0001 embeddings; Codex $0 | 10 of 18 |
 
 Round 3: met 0 invented subskills, answerable, 0 wrong graded correct, misconceptions found (4/4), no loops, no
 flattery, teach-back strictness, spaced review. Missed by a little: coverage (one session at 0.70), grounding (one at
@@ -591,6 +594,14 @@ entered the final check finished without going back, after 3-6 follow-ups on the
 final check. Missed: coverage (both Bluffers at 0.70), leaks (worst 0.83), grading (one Bluffer at 0.84), diagnostic gap (1.11),
 planted beliefs (one session never tested them) and messages to mastery. The checker disagreed with one pass: that
 explanation and its 3 follow-ups never covered the chapter's security metrics. One run per case, so expect some noise.
+
+Rounds 6 and 7: every session asked exactly 5 opening questions. In round 6 one Bluffer session gave answers away in 58%
+of the tutor's messages (0.42 against the target's 0.95; the worst before was 0.78): second tries got easier by naming
+the missing piece. Round 7 tells the tutor not to, and that case scored 0.95. Round 7 took Experts 34 and 36 messages
+to mastery (41 and 50 in round 5) and Misconceptions 42 and 38 (62 and 41); no Bluffer got there. The simulated Novice
+used terms it shouldn't know in both chapters, so round 7 says nothing certain about beginners; those two sessions ended
+at mastered after 77 messages and at the cap. Missed: coverage (both Bluffers at 0.70), grounding (one session at 0.92),
+leaks (worst 0.92), planted beliefs (one of two not found in aie5), one repeated question, and messages to mastery.
 
 ## Where your data lives
 

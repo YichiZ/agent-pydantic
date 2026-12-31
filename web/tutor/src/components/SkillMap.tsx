@@ -58,7 +58,7 @@ function Row({ skill: s, goal, gaps }: { skill: Subskill; goal: number; gaps: st
           {s.placed ? `${s.level}/${MAX_LEVEL}` : '–'}{atGoal && <Check className="size-3.5" />}
         </span>
         <span aria-hidden="true" className="hidden truncate pl-1 text-xs text-graphite sm:block">
-          {s.placed ? LEVELS[s.level] : ''}</span>
+          {s.placed ? LEVELS[s.level] : 'no question on it yet'}</span>
       </div>
       {gaps.length > 0 && (
         <ul aria-label={`Gaps in ${s.name}`}

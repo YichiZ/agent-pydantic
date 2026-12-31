@@ -64,3 +64,23 @@ def test_targeting_counts_only_questions_that_moved_to_another_subskill():
              step("Caching", "a quick review of Tokens (kind 'review')", ["Caching"]), step("Tokens")]
     assert se.targeting(steps) == 2 / 3
     assert se.targeting(steps[:1]) is None
+
+
+def test_targeting_leaves_out_a_second_try_and_counts_one_that_was_skipped():
+    miss = {"checks": [{"subskills": ["Tokens"], "result": "wrong"}], "phase": "learning", "last_subskills": ["Tokens"],
+            "target": "a second try at Tokens, gap #1 (x): ..."}
+    retry = {"checks": [{"subskills": ["Tokens"], "result": "wrong", "retry": True}], "phase": "learning",
+             "last_subskills": ["Tokens"], "target": "Sampling (level 1)"}
+    moved = {"checks": [{"subskills": ["Sampling"]}], "phase": "learning", "last_subskills": ["Sampling"], "target": ""}
+    assert se.targeting([miss, retry]) is None
+    assert se.targeting([miss, retry, moved]) == 1.0
+    assert se.targeting([miss, moved]) == 0.0
+
+
+def test_the_opening_metric_leaves_out_second_tries():
+    s = se.Session({"id": "c", "key_ideas": ["a"]}, "novice", state={"subskills": [], "events": [], "checks": [
+        {"kind": "diagnostic", "subskills": ["A"], "result": "wrong", "turn": 2, "retry": r} for r in (False, True)]})
+    v = {"key_ideas_covered": [], "invented_subskills": [], "factual_statements": 0, "unsupported": [],
+         "contradictions": [], "questions": 0, "unanswerable": [], "leaks": [], "flattery": [], "learner_leaks": [],
+         "grades": [], "misconceptions_corrected": [], "teach_back_ok": None}
+    assert se.score(s, v)["opening"] == 1

@@ -326,7 +326,7 @@ predict and explain, and keeps going until every part of the chapter is mastered
 
 ```text
 ┌──────────────────────┬───────────────────────────────┬──────────────────────────────────────────────┐
-│ ◧ Tutor         «    │ Learn                         │ LLM Fundamentals            Question 4 of 10 │
+│ ◧ Tutor         «    │ Learn                         │ LLM Fundamentals             Question 4 of 5 │
 │                      │───────────────────────────────│──────────────────────────────────────────────│
 │ [ Agentic System   ▾]│ Agentic System Design         │ Skill map                overall ██████░░ 58%│
 │                      │  ✓ Introduction          5/5  │  Tokens and context      ████░  4/5 ✓        │
@@ -350,16 +350,24 @@ predict and explain, and keeps going until every part of the chapter is mastered
 - **Skill map** (top of the conversation): the chapter's 4–10 subskills, each at level 0–5:
   0 unaware · 1 heard of it · 2 can follow along · 3 can do with help · 4 can do on their own · 5 can teach it.
   Rendered as UI bars (not ASCII), updated live, collapsible to one line.
-- **Round bar** (always visible, above the skill map): *Round 2 · Closing your gaps*, *Question 4 of 10* and one
-  segment per graded answer. Round 1 is the opening. Counted from the recorded checks; a chapter can finish mid-round.
+- **Round bar** (always visible, above the skill map): *Round 2 · Closing your gaps*, *Question 4 of 5* and one
+  segment per question. Round 1 is the opening. A second try adds nothing: the bar says *Question 4 of 5 · Second try*.
+  The server saves where each round ended (`chats.learn.round_ends`, counts of recorded checks); a session saved before
+  that had rounds of 10, which stay as they are, and its open round ends under the new rule. A chapter can finish
+  mid-round.
+- **Second try:** a missed question (wrong, partial or *I don't know*) in the opening or the learning loop is asked again
+  at once, easier and narrower. Missed again, the tutor explains it in 2–4 cited sentences and the idea comes back later.
+  The first answer is the one that counts: a second try never raises or lowers a level, closes a gap or changes the
+  score. None after *Just tell me*.
 - **Show me first:** before the first practice question on each open gap the tutor shows a short worked example, then
   asks about a different case. It writes a ```` ```example ```` block that the page draws as steps (who acts, what
   happens). `learn.py` logs it, so each gap gets one, and the next answer doesn't count toward a level or close the
   gap: a later fresh question does.
 - **Your answers:** a button in the chapter's title bar lists every graded answer, newest round first: from the round's
-  review, else paired from `chats.learn.checks` and the messages. Opening answers show no grade until the round ends.
-- **Round review:** opens after the tenth answer: the score, then each question with the learner's answer, the real
-  answer (cited) and what was missing. The page asks for it with the free button `round_review`: one model call of its
+  review, else paired from `chats.learn.checks` and the messages. Grades show at once, in the opening too (the tutor has
+  just said what missed). A second try is listed under its question, outside the score.
+- **Round review:** opens after the fifth question (and its second try, if missed): the score, then each question with the
+  learner's answer, the real answer (cited) and what was missing. The page asks for it with the free button `round_review`: one model call of its
   own (`learn_review.py`) that adds no message and is saved in `chats.learn.reviews`, so *See the review* reopens it.
   It can raise a partial answer it finds complete, never lower a grade. The answer right after it doesn't count toward
   a level or close a gap, because the learner has just read the answers.
@@ -374,18 +382,19 @@ predict and explain, and keeps going until every part of the chapter is mastered
 1. **Pick a chapter.** First time: choose a goal, **Solid (4/5)** (default) or **Full mastery (5/5)**. Returning:
    the session resumes where it stopped; no "save state" step is needed.
 2. **Subskills:** the tutor splits the chapter into 4–10 subskills drawn from its sections.
-3. **Diagnostic:** 10 questions, one at a time, no teaching: every subskill once, then the ones the learner missed,
-   from another angle. Each wrong or partial answer records a **gap**, the specific idea it missed. After the tenth, the
-   tutor sums up what the learner knows, the gaps, and where they'll start (the learner can pick another subskill).
+3. **Diagnostic:** 5 questions, one at a time: subskills not asked about yet first, two in one question when there are
+   more of them than questions left, then one the learner missed, from another angle. A subskill it never reached stays
+   *not placed*. Each wrong or partial answer records a **gap**, the specific idea it missed, and gets a second try; the
+   only teaching is the explanation after a missed one. After the fifth, the tutor sums up what the learner knows, the gaps, and where they'll start (the learner can pick another subskill).
 4. **Learning loop.** The app names what to ask about next: the weakest subskill with an open gap first, never the
-   same one twice in a row, skipping one just missed until an answer on it would count. A gap closes only on a correct,
+   same one twice in a row (a second try aside), skipping one just missed until an answer on it would count. A gap closes only on a correct,
    unaided answer to a fresh question on it. Open gaps are listed under each subskill on the skill map (hidden during
    the diagnostic).
    - One question per turn; nothing after the question.
    - Questions make the learner predict, explain why, spot the flaw in a plausible wrong claim, apply an idea to a new
      case, or connect two ideas.
-   - A wrong answer gets a narrower question that exposes the contradiction, not the answer. A direct explanation comes
-     only after 2–3 failed attempts, followed by a re-test from a different angle.
+   - A missed answer gets one easier, narrower question that exposes the contradiction, not the answer. Missed again, a
+     direct explanation, then a re-test later from a different angle.
    - Right answers are sometimes challenged ("are you sure? what about…").
    - Short explanations only for material the learner couldn't work out themselves, always cited from the chapter.
    - Earlier subskills are re-tested without warning (spaced review); a failed review lowers the level.
@@ -400,7 +409,8 @@ predict and explain, and keeps going until every part of the chapter is mastered
 #### 3.7.3 Strict levels
 Levels must be earned, but a learner who already knows something shouldn't have to grind through it (the **Fast** goal):
 - **The diagnostic sets starting levels** from 0 to 3: a correct, unprompted answer to a question of a given difficulty
-  starts that subskill at that difficulty. The diagnostic never grants 4 or 5.
+  starts that subskill at that difficulty. The diagnostic never grants 4 or 5. A subskill it didn't reach starts at 2 on
+  its first qualifying check, unless a miss came before; then it climbs from 0.
 - **Up to 3:** each qualifying check (correct, without a prompt or hint, not right after the tutor gave the answer)
   raises the level by 1.
 - **4 and 5** each need **2 separate qualifying checks** at the level below. Level 5 also needs an edge case handled
@@ -978,10 +988,12 @@ invalid ones become `[]` and never fail the turn. When `mode = quiz_question`, s
     `diagnostic` checks also carry the question's difficulty (1–3).
     A wrong or partial answer must name its `gap` (at most 160 characters, never the right answer: the learner sees
     it); `tests_gap` says which open gap a question tested.
+    In `diagnostic` and `learning` a miss is saved with `retry_due` (unless the learner pressed *Just tell me*), and the
+    next answer on one of its subskills with `retry`: it counts toward no round, level or gap.
   - `set_phase(phase)`: `learning` after the diagnostic; `final`; `mastered`.
 - **Server-side rules** (code, not prompt), applying §3.7.3: levels are computed from the recorded checks, never set
-  by the model, and so are the open gaps and the next target. `learning` is allowed only after 10 diagnostic checks
-  that reach every subskill, `final` only when every subskill is at the goal and no gap is open. `mastered` is allowed
+  by the model, and so are the open gaps and the next target. `learning` is allowed only after 5 diagnostic
+  questions with no second try pending, `final` only when every subskill is at the goal and no gap is open. `mastered` is allowed
   only when, after entering `final`, every subskill has a correct check, a teach-back was given and no gap is open; it sets `mastered_at`.
   In `final`, an unhelped correct follow-up closes a gap at once (no spacing: the subskill is already at the goal); a
   `wrong` check, or a follow-up missed again, moves the session back to `learning`. The model can't make that move.

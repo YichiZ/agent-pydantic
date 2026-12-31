@@ -1,4 +1,4 @@
-"""The review after every round of ten Learn answers (design doc §5.9): each question with the learner's answer, the
+"""The review after every round of Learn questions (design doc §5.9): each question with the learner's answer, the
 real answer from the chapter and what was missing. One model call of its own, apart from the tutor's turns; learn.py
 decides what it may change and the server saves it in chats.learn."""
 
@@ -17,7 +17,7 @@ from agents.tutor.ingest import SEP
 from agents.tutor.learn_agent import BUTTON_TEXT, LearnDeps
 
 INSTRUCTIONS = """\
-You write the review a learner reads after ten questions on one chapter. For each numbered question you get the \
+You write the review a learner reads after a round of questions on one chapter. For each numbered question you get the \
 learner's answer, the tutor's grade and what the tutor found missing; below them, passages from the chapter.
 
 For every question, in the order given:

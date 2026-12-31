@@ -25,7 +25,7 @@ afterEach(() => { cleanup(); vi.clearAllMocks() })
 const sb = {} as SupabaseClient
 const PROJECT = { id: 'p1', name: 'Agentic system design' }
 const view = (over: Partial<LearnView> = {}): LearnView => ({
-  phase: 'learning', goal_level: 5, diagnostic_checks: 3, question_open: true, hint_used: false, next_action: 'answer', results: [], reviews: [],
+  phase: 'learning', goal_level: 5, diagnostic_checks: 3, question_open: true, hint_used: false, next_action: 'answer', rounds: [[]], second_try: false, reviews: [],
   subskills: [{ name: 'Tokens', level: 3, placed: true, gaps: [] }], ...over,
 })
 const chapter = (name: string, session: Chapter['session'] = null): Chapter => ({
