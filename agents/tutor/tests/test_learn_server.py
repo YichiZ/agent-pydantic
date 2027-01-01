@@ -406,3 +406,9 @@ def test_the_session_notes_name_the_second_try_before_and_while_it_is_open():
     assert "Next, right away: a second try at Tokens, gap #1" in brief(s)
     assert "The open question is a second try at Tokens, gap #1" in brief(learn.start_turn(s, None, now))
     assert f"start with {learn.ROUND} questions" in INSTRUCTIONS
+
+
+def test_the_instructions_carry_the_whole_skill_without_its_frontmatter():
+    from agents.tutor.learn_agent import INSTRUCTIONS, SKILL
+    assert SKILL.startswith("# Socratic Tutor") and "## Teaching loop" in SKILL and SKILL in INSTRUCTIONS
+    assert "Trigger phrases" not in INSTRUCTIONS
