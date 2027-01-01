@@ -5,22 +5,28 @@
 
 ID defaults to env DAYTONA_SANDBOX_ID. Run it with `-m`: as a file path, `import daytona` would import this file.
 
-Why these choices (checked 2026-12-19, SDK `daytona` 2.17.0 from PyPI):
-- SDK 2.x has two namespaces. `Daytona().v0` talks to https://app.daytona.io/api, the REST API the Edge Functions
-  call (supabase/functions/_shared/agent.ts); `.v2` is a different API at https://api.daytona.com. We use v0 so the
-  functions can find the sandbox. It needs the `v0-sdk` extra (daytona/__init__.py docstring).
-- The server runs as the image's ENTRYPOINT, so it comes back after stop/start. Docs: stopping "terminates the
-  running container. The filesystem is preserved, but memory state is not"
-  (https://www.daytona.io/docs/en/sandboxes.md), so a process started with `process.exec` dies on stop and nothing
-  reruns it. The docs don't say what runs on start; the runner source does (daytonaio/daytona at b5a5d9e,
-  apps/runner/pkg/docker/container_configs.go): the container's entrypoint is the Daytona daemon and its args are
-  the image's ENTRYPOINT, which the daemon runs in an "entrypoint" session (apps/daemon/cmd/daemon/main.go) every
-  time the container starts. Only ENTRYPOINT is passed, not CMD. Declarative image API:
-  https://www.daytona.io/docs/en/declarative-builder.md.
-- Secrets go in as sandbox env vars at create, never into the image (snapshots are stored by Daytona).
-- The clone is pinned to the branch's current commit: Daytona caches the image by its Dockerfile text, so a moving
-  `git clone -b main` would keep serving an old build. A new commit means a new image (and a new `create`).
-- Auto-stop 15 min; requests through the preview URL reset it (sandboxes.md, "auto_stop_interval").
+Why these choices (read 2026-12-31 in the docs and in SDK `daytona` 2.24.0; nothing here has run on v2 yet):
+- `Daytona().v2` talks to https://api.daytona.com, the REST API the Edge Functions call
+  (supabase/functions/_shared/agent.ts). `.v0` is the old API at https://app.daytona.io/api, with its own sandboxes:
+  a v0 sandbox id means nothing to this script. v2 needs no extra (daytona/__init__.py docstring).
+- The server runs as the image's ENTRYPOINT. A stop is "a clean shutdown that keeps the disk", and a start boots again
+  from that disk (https://www.daytona.com/docs/lifecycle.md), so something must run the server again on start.
+  NOT VERIFIED: v2's docs don't say whether the ENTRYPOINT reruns after stop/start. On v0 it did. Task 3 of
+  docs/2026-12-31-daytona-v2-migration-plan.md checks it, and has the fallback (pause/resume) if it doesn't.
+- `persistent=True`: without it a sandbox can't stop and start, and a timeout deletes it
+  (https://www.daytona.com/docs/persistence.md). It can't be changed after create.
+- Two timeouts, both set to stop. Idle: 15 min; requests to a private port's preview URL reset it, requests to a
+  public port don't (https://www.daytona.com/docs/preview.md), so port 8000 stays private. Lifetime: counted from each
+  start, busy or not, and it can't be turned off; 24 h is the Starter plan's maximum. Every field is set because an
+  omitted one comes from the project's defaults.
+- Outbound network: only ALLOWED_DOMAINS and the Supabase host, and no DNS for other names. They are also passthrough
+  domains: otherwise Daytona's proxy decrypts HTTPS to them, and it carries our OpenAI key and Supabase token
+  (https://www.daytona.com/docs/network-limits.md, "HTTPS interception"). The cost: code in the sandbox could reach
+  other sites behind the same TLS endpoints; it runs only our server, not users' code.
+- CPU, memory and disk limits are set because v2's defaults are far larger (16 cores). 1 core is 2 vCPUs.
+- Secrets go in as sandbox env vars at create, never into the image (images are stored by Daytona).
+- The clone is pinned to the branch's current commit, so the image's Dockerfile names the code it holds and a cached
+  `git clone -b main` can't serve an old build. A new commit means a new image (and a new `create`).
 """
 
 import argparse
@@ -29,17 +35,21 @@ import subprocess
 import sys
 import time
 import urllib.request
+from urllib.parse import urlsplit
 
 REPO = "https://github.com/YichiZ/agent-pydantic"
 PORT = 8000
-# No DATABASE_URL: Daytona Tier 1/2 allows only outbound 443, so the server reaches data through Supabase's REST API
-# (role tutor_agent, token from `tutor agent-token`).
+# No DATABASE_URL: the server reaches data through Supabase's REST API (role tutor_agent, token from
+# `tutor agent-token`), never Postgres.
 REQUIRED_ENV = ("OPENAI_API_KEY", "TUTOR_SECRET", "TUTOR_CHAT_MODEL", "SUPABASE_URL", "SUPABASE_ANON_KEY",
                 "TUTOR_AGENT_TOKEN")
 OPTIONAL_ENV = ("TUTOR_DAILY_LIMIT", "LOGFIRE_TOKEN", "LOGFIRE_RELAY_URL")  # forwarded when set
 NO_CODEX = ("TUTOR_CHAT_MODEL is an openai-codex: model, but there is no Codex login in the sandbox; "
             "set an openai: model (billed to OPENAI_API_KEY), e.g. openai:gpt-6.1-terra")
-AUTO_STOP_MINUTES = 15
+IDLE_STOP_S = 15 * 60
+LIFETIME_S = 24 * 60 * 60
+# Plus the SUPABASE_URL host. tiktoken downloads its encoding from the blob host (ingest.py).
+ALLOWED_DOMAINS = ("api.openai.com", "openaipublic.blob.core.windows.net")
 HEALTH_TIMEOUT_S = 180
 
 
@@ -70,10 +80,10 @@ def branch_commit(branch: str) -> str:
 
 
 def build_image(sha: str):
-    from daytona.v0 import Image
+    from daytona.v2 import ImageBuilder
 
     return (
-        Image.debian_slim("3.13")
+        ImageBuilder.debian_slim("3.13")
         .run_commands(
             "apt-get update && apt-get install -y --no-install-recommends git && rm -rf /var/lib/apt/lists/*",
             "pip install uv",
@@ -82,12 +92,12 @@ def build_image(sha: str):
             "cd /app && uv sync --frozen --no-dev",
         )
         .workdir("/app")
-        .entrypoint(serve_entrypoint())
+        .entrypoint(*serve_entrypoint())
     )
 
 
 def wait_healthy(sandbox) -> None:
-    preview = sandbox.get_preview_link(PORT)
+    preview = sandbox.ports.preview_link(PORT)
     request = urllib.request.Request(
         f"{preview.url.rstrip('/')}/health",
         headers={
@@ -112,10 +122,33 @@ def sandbox_env(env) -> dict[str, str]:
     return {name: env[name] for name in (*REQUIRED_ENV, *OPTIONAL_ENV) if env.get(name)}
 
 
+def create_options(env) -> dict:
+    """Keyword arguments for v2's create_from_build."""
+    from daytona.v2 import Resources
+
+    hosts = [urlsplit(env["SUPABASE_URL"]).hostname, *ALLOWED_DOMAINS]
+    return {
+        "env": sandbox_env(env),
+        "labels": {"app": "tutor"},
+        "region": "us",
+        "resources": Resources(cpu_max=0.5, memory_max_mib=2048, disk_max_mib=10240),
+        "persistent": True,
+        "lifecycle_policy": {
+            "idle_expiry_seconds": IDLE_STOP_S,
+            "on_idle_timeout": "stop",
+            "timeout_seconds": LIFETIME_S,
+            "on_timeout": "stop",
+            "wake_on_request": False,  # the tutor-wake Edge Function starts it
+        },
+        "network_policy": {"block_all": True, "allow_domains": hosts, "passthrough_domains": hosts},
+        "wait_seconds": 300,
+    }
+
+
 def client():
     from daytona import Daytona
 
-    return Daytona().v0  # reads DAYTONA_API_KEY
+    return Daytona().v2  # reads DAYTONA_API_KEY
 
 
 def create(args) -> None:
@@ -124,21 +157,9 @@ def create(args) -> None:
     # /health never touches the model, so without this check create would succeed and every turn would fail.
     if os.environ["TUTOR_CHAT_MODEL"].startswith("openai-codex:"):
         sys.exit(NO_CODEX)
-    from daytona.v0 import CreateSandboxFromImageParams
-
     sha = branch_commit(args.branch)
     print(f"building {args.branch} @ {sha[:12]}")
-    sandbox = client().create(
-        CreateSandboxFromImageParams(
-            image=build_image(sha),
-            env_vars=sandbox_env(os.environ),
-            auto_stop_interval=AUTO_STOP_MINUTES,
-            public=False,
-            labels={"app": "tutor"},
-        ),
-        timeout=0,  # image build has no client-side limit
-        on_snapshot_create_logs=print,
-    )
+    sandbox = client().create_from_build(build_image(sha), **create_options(os.environ))  # no limit on the build
     wait_healthy(sandbox)
     print(f"DAYTONA_SANDBOX_ID={sandbox.id}")
 
