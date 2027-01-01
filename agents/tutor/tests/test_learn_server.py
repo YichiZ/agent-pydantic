@@ -406,3 +406,27 @@ def test_the_session_notes_name_the_second_try_before_and_while_it_is_open():
     assert "Next, right away: a second try at Tokens, gap #1" in brief(s)
     assert "The open question is a second try at Tokens, gap #1" in brief(learn.start_turn(s, None, now))
     assert f"start with {learn.ROUND} questions" in INSTRUCTIONS
+
+
+def test_the_instructions_carry_the_whole_skill_without_its_frontmatter():
+    from agents.tutor.learn_agent import INSTRUCTIONS, SKILL
+    assert SKILL.startswith("# Socratic Tutor") and "## Teaching loop" in SKILL and SKILL in INSTRUCTIONS
+    assert "Trigger phrases" not in INSTRUCTIONS
+
+
+def test_learn_asks_astra_for_medium_effort(monkeypatch):
+    from openai.resources.responses import AsyncResponses
+    from pydantic_ai import Agent
+
+    from agents.tutor.learn_agent import LEARN_MODEL, LEARN_SETTINGS
+    sent = {}
+
+    async def create(self, **body):
+        sent.update(body)
+        raise RuntimeError("not sent")
+    monkeypatch.setattr(AsyncResponses, "create", create)
+    monkeypatch.setenv("OPENAI_API_KEY", "x")
+    assert LEARN_MODEL.endswith(":gpt-6.3-astra") and learn_agent().model_settings == LEARN_SETTINGS
+    with pytest.raises(RuntimeError, match="not sent"):  # the live site's provider; no request leaves
+        Agent("openai:gpt-6.3-astra", model_settings=LEARN_SETTINGS).run_sync("hi")
+    assert sent["model"] == "gpt-6.3-astra" and sent["reasoning"] == {"effort": "medium"}

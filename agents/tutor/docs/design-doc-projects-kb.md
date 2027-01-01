@@ -359,10 +359,10 @@ predict and explain, and keeps going until every part of the chapter is mastered
   at once, easier and narrower. Missed again, the tutor explains it in 2–4 cited sentences and the idea comes back later.
   The first answer is the one that counts: a second try never raises or lowers a level, closes a gap or changes the
   score. None after *Just tell me*.
-- **Show me first:** before the first practice question on each open gap the tutor shows a short worked example, then
-  asks about a different case. It writes a ```` ```example ```` block that the page draws as steps (who acts, what
-  happens). `learn.py` logs it, so each gap gets one, and the next answer doesn't count toward a level or close the
-  gap: a later fresh question does.
+- **Lessons:** the instructions are the `socratic-tutor` skill word for word (`agents/tutor/skills/`) plus about a dozen
+  lines for the app. After the opening the tutor leads: a lesson per subskill, in its own order and style. The app's
+  next target is a reminder of what still needs work. Learn runs on gpt-6.3-astra at medium effort and sees the whole conversation.
+  Worked examples ("show me first") are gone; ones in older sessions still draw as steps.
 - **Your answers:** a button in the chapter's title bar lists every graded answer, newest round first: from the round's
   review, else paired from `chats.learn.checks` and the messages. Grades show at once, in the opening too (the tutor has
   just said what missed). A second try is listed under its question, outside the score.

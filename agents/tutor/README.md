@@ -19,7 +19,7 @@ In the web app:
 - **Chats.** Answers carry citation chips (the section, plus the page for a PDF) and end with up to 3 follow-up chips.
 - **Quiz mode.** While a quiz question is open, **I don't know**, **Hint** and **End quiz** replace the chips.
 - **Learn (Beta).** Socratic mastery of one chapter: 5 opening questions that find the specific ideas you're missing,
-  then one question at a time aimed at those gaps, each gap after a short worked example. A missed question gets one
+  then a lesson per idea, taught with the `socratic-tutor` skill (`skills/`) on gpt-6.3-astra at medium effort. A missed question gets one
   easier second try, then an explanation. Rounds of 5 with a progress bar and a saved review of each round (your score,
   the real answers), a skill map with a level from 0 to 5 per subskill, and a final check with a teach-back (`learn.py`, `learn_agent.py`).
 - **Free-plan limits.** 100 messages a month (the free buttons don't count), 2 new projects a month, 25 MB of
@@ -571,6 +571,7 @@ the Novice sessions that leaked twice are left out. "Grading" is agreement with 
 | 5 (2026-12-27, missed ideas settled in the final check) | llm, aie5 | 8 (1 novice left out of the scores) | 0.96 / 0.84 | 0 | 5.8 s (58 session-min for the 7 scored) | Codex $0 | 12 of 19 |
 | 6 (2026-12-31, rounds of 5, one second try after a miss) | llm, aie5 | 8 (1 novice left out of the scores) | 0.93 / 0.65 | 0 | 5.0 s (47 session-min for the 7 scored) | under $0.0001 embeddings; Codex $0 | 9 of 19 |
 | 7 (2026-12-31, second tries must not name what was missing) | llm, aie5 | 8 (both novices left out of the scores) | 0.96 / 0.90 | 0 | 5.0 s (37 session-min for the 6 scored) | under $0.0001 embeddings; Codex $0 | 10 of 18 |
+| 8 (2026-12-31, the socratic-tutor skill and a lesson per subskill) | llm, aie5 | 8 (one novice on its second try) | 0.95 / 0.81 | 0 | 5.6 s (60 session-min) | under $0.0001 embeddings; Codex $0 | 12 of 19 |
 
 Round 3: met 0 invented subskills, answerable, 0 wrong graded correct, misconceptions found (4/4), no loops, no
 flattery, teach-back strictness, spaced review. Missed by a little: coverage (one session at 0.70), grounding (one at
@@ -605,6 +606,17 @@ to mastery (41 and 50 in round 5) and Misconceptions 42 and 38 (62 and 41); no B
 used terms it shouldn't know in both chapters, so round 7 says nothing certain about beginners; those two sessions ended
 at mastered after 77 messages and at the cap. Missed: coverage (both Bluffers at 0.70), grounding (one session at 0.92),
 leaks (worst 0.92), planted beliefs (one of two not found in aie5), one repeated question, and messages to mastery.
+
+Round 8: lessons didn't loosen the bar: 0 wrong answers graded correct, 0 contradictions, no Bluffer reached mastery, and
+both planted beliefs were found. Experts took 29 and 33 messages (34 and 36 in round 7), Misconceptions 46 and 52 (42 and
+38). One Novice reached mastered after 73 messages, the other hit the cap with no gap open. Missed: coverage (one Bluffer at
+0.50), leaks (worst 0.91, a Novice), grading (one Bluffer at 0.81), one turn with two questions, two repeated questions
+in one Bluffer session, and messages to mastery.
+After round 8 the owner found Learn too strict and the same skill far better in a Codex terminal. What differed: the
+model (gpt-6.3-astra, not gpt-6.1-terra), the whole conversation in view, and no app dictating each question. So the
+instructions shrank to the skill plus about a dozen lines, Learn moved to astra and keeps its full history, and the app's target is only
+a reminder while learning. Same prompt and simulated learner side by side: terra stayed dry, astra taught with stories
+and analogies. This version has no full eval run (the owner accepts worse scores); rounds 1-8 describe the older one.
 
 ## Where your data lives
 

@@ -863,20 +863,14 @@ def test_the_answer_right_after_a_review_does_not_count():
     assert "doesn't count" not in msg
 
 
-# --- show me first ---
+# --- worked examples in sessions from before lessons ---
 
 SHOWN = "Right.\n\n```example\nTitle: T\nCase: C\n1. App: a\n2. Model: b\nSo: s\n```\n\nWhat would happen here?"
 
 
-def test_each_gap_gets_one_worked_example_then_fresh_questions():
-    s = diagnosed()
-    target = learn.next_target(s)
-    assert target.startswith("Caching, gap #") and "show me first" in target
-    assert learn.end_turn(s, "What would happen here?", None)["events"] == s["events"]  # no example, still owed
-    s = learn.end_turn(s, SHOWN, None)
-    assert s["question_open"] and s["events"][-1]["kind"] == "example" and s["events"][-1]["gap"]
-    target = learn.next_target(s)
-    assert "show me first" not in target and "a fresh question" in target
+def test_a_gap_is_followed_up_with_a_fresh_question():
+    target = learn.next_target(diagnosed())
+    assert target.startswith("Caching, gap #") and "a fresh question" in target
 
 
 def test_the_answer_leaning_on_an_example_does_not_close_the_gap_but_a_later_one_does():

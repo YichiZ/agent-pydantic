@@ -232,10 +232,7 @@ def _next_practice(state: State) -> tuple[str, int | None]:
     if not gap:
         level, placed = lv[name]
         return f"{name} ({f'level {level}, no open gap' if placed else 'not placed yet: ask a medium question'}).", None
-    shown = any(e["kind"] == EXAMPLE and e.get("gap") == gap["id"] for e in state["events"])
-    how = (f"a fresh question that tests exactly this idea. {NO_GIVEAWAY}" if shown else
-           "show me first: a worked example of exactly this idea, then a question that needs it in a different case.")
-    return f"{name}, gap #{gap['id']} ({gap['text']}): {how}", gap["id"]
+    return f"{name}, gap #{gap['id']} ({gap['text']}): a fresh question that tests exactly this idea. {NO_GIVEAWAY}", gap["id"]
 
 
 def _unasked_in_final(state: State) -> list[str]:
