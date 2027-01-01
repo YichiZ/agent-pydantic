@@ -37,7 +37,7 @@ function clock() {
 
 const LOCAL = { AGENT_URL: "http://localhost:8000", TUTOR_SECRET: "s3cret" };
 const DAYTONA = { DAYTONA_API_KEY: "dtn_key", DAYTONA_SANDBOX_ID: "sb1", TUTOR_SECRET: "s3cret" };
-const PREVIEW = json(200, { sandboxId: "sb1", url: "https://8000-sb1.proxy.daytona.works", token: "ptok" });
+const PREVIEW = json(201, { url: "https://8000-sb1.proxy.daytona.works/", token: "ptok" });
 
 Deno.test("wake with AGENT_URL: one health call, woke false", async () => {
   const { fetch, calls } = fakeFetch({ "/health": [json(200, { ok: true })] });
@@ -45,10 +45,10 @@ Deno.test("wake with AGENT_URL: one health call, woke false", async () => {
   assertEquals(calls.map((c) => c.url), ["http://localhost:8000/health"]);
 });
 
-Deno.test("wake: Daytona sandbox started → no start call, woke false", async () => {
+Deno.test("wake: Daytona sandbox running → no start call, woke false", async () => {
   const { fetch, calls } = fakeFetch({
     "/ports/8000/preview-url": [PREVIEW],
-    "/sandbox/sb1": [json(200, { id: "sb1", state: "started" })],
+    "/sandboxes/sb1": [json(200, { id: "sb1", status: "running" })],
     "/health": [json(200, { ok: true })],
   });
   assertEquals(await wake(DAYTONA, fetch, noSleep, clock().now), { woke: false });
@@ -56,26 +56,57 @@ Deno.test("wake: Daytona sandbox started → no start call, woke false", async (
   const health = calls.find((c) => c.url.endsWith("/health"))!;
   assertEquals(health.headers.get("x-daytona-preview-token"), "ptok");
   assertEquals(calls[0].headers.get("authorization"), "Bearer dtn_key");
+  const preview = calls.find((c) => c.url.endsWith("/preview-url"))!;
+  assertEquals(preview.method, "POST");
+  assertEquals(preview.url, "https://api.daytona.com/sandboxes/sb1/ports/8000/preview-url");
 });
 
-for (const state of ["stopped", "archived"]) {
-  Deno.test(`wake: Daytona sandbox ${state} → start, poll health until 200, woke true`, async () => {
+for (const status of ["stopped", "paused"]) {
+  Deno.test(`wake: Daytona sandbox ${status} → start, poll health until 200, woke true`, async () => {
     const { fetch, calls } = fakeFetch({
       "/ports/8000/preview-url": [PREVIEW],
-      "/sandbox/sb1/start": [json(200, { id: "sb1", state: "starting" })],
-      "/sandbox/sb1": [json(200, { id: "sb1", state })],
+      "/sandboxes/sb1/start": [json(202, { id: "sb1", status: "assigned" })],
+      "/sandboxes/sb1": [json(200, { id: "sb1", status })],
       "/health": [new TypeError("connection refused"), json(502, {}), json(200, { ok: true })],
     });
     const sleeps: number[] = [];
     const c = clock();
     const sleep = (ms: number) => (sleeps.push(ms), c.sleep(ms));
     assertEquals(await wake(DAYTONA, fetch, sleep, c.now), { woke: true });
-    const start = calls.find((c) => c.url.endsWith("/sandbox/sb1/start"))!;
+    const start = calls.find((c) => c.url.endsWith("/sandboxes/sb1/start"))!;
     assertEquals(start.method, "POST");
     assertEquals(calls.filter((c) => c.url.endsWith("/health")).length, 3);
     assertEquals(sleeps, [2000, 2000]);
   });
 }
+
+Deno.test("wake: start answers 409 (another request woke it) → keeps polling, woke true", async () => {
+  const { fetch, calls } = fakeFetch({
+    "/ports/8000/preview-url": [PREVIEW],
+    "/sandboxes/sb1/start": [json(409, { code: "CONFLICT", message: "already starting", source: "DAYTONA_API" })],
+    "/sandboxes/sb1": [json(200, { id: "sb1", status: "stopped" })],
+    "/health": [json(502, {}), json(200, { ok: true })],
+  });
+  const c = clock();
+  assertEquals(await wake(DAYTONA, fetch, c.sleep, c.now), { woke: true });
+  assertEquals(calls.filter((c) => c.url.endsWith("/health")).length, 2);
+});
+
+Deno.test("wake: any other start error still throws", async () => {
+  const { fetch } = fakeFetch({
+    "/sandboxes/sb1/start": [json(402, { code: "ORG_SUSPENDED", message: "suspended", source: "DAYTONA_API" })],
+    "/sandboxes/sb1": [json(200, { id: "sb1", status: "stopped" })],
+  });
+  await assertRejects(() => wake(DAYTONA, fetch, noSleep, clock().now), Error, "Daytona said 402");
+});
+
+Deno.test("wake: a 409 from any call but start still throws", async () => {
+  const { fetch } = fakeFetch({
+    "/ports/8000/preview-url": [json(409, { code: "CONFLICT", message: "sandbox failed", source: "DAYTONA_API" })],
+    "/sandboxes/sb1": [json(200, { id: "sb1", status: "failed" })],
+  });
+  await assertRejects(() => wake(DAYTONA, fetch, noSleep, clock().now), Error, "Daytona said 409");
+});
 
 Deno.test("wake: health never 200 → the tutor didn't wake up", async () => {
   const { fetch, calls } = fakeFetch({ "/health": [new TypeError("connection refused")] });
@@ -159,13 +190,15 @@ Deno.test("turn: Daytona proxy non-JSON error → 503 asleep", async () => {
   assertEquals(await res.json(), { error: "asleep" });
 });
 
-Deno.test("turn: Daytona's JSON 400 SANDBOX_NOT_RUNNING (no string error) → 503 asleep", async () => {
-  const body = { statusCode: 400, message: "Sandbox is not running", code: "SANDBOX_NOT_RUNNING" };
-  const { fetch } = fakeFetch({ "/ports/8000/preview-url": [PREVIEW], "/turn": [json(400, body)] });
-  const res = await turn(DAYTONA, fetch, "u1", BODY);
-  assertEquals(res.status, 503);
-  assertEquals(await res.json(), { error: "asleep" });
-});
+for (const [status, code] of [[409, "SANDBOX_NOT_RUNNING"], [503, "SANDBOX_WAKING"]] as const) {
+  Deno.test(`turn: Daytona's JSON ${status} ${code} (no string error) → 503 asleep`, async () => {
+    const body = { code, message: "sandbox is not running", source: "DAYTONA_PROXY" };
+    const { fetch } = fakeFetch({ "/ports/8000/preview-url": [PREVIEW], "/turn": [json(status, body)] });
+    const res = await turn(DAYTONA, fetch, "u1", BODY);
+    assertEquals(res.status, 503);
+    assertEquals(await res.json(), { error: "asleep" });
+  });
+}
 
 Deno.test("turn: Daytona can't give a preview URL → 503 asleep", async () => {
   const { fetch } = fakeFetch({ "/ports/8000/preview-url": [json(500, {})] });
@@ -305,7 +338,7 @@ Deno.test("handleWake: woke → 200, timeout → 504", async () => {
 });
 
 Deno.test("handleWake: Daytona API error → 502 one line", async () => {
-  const { fetch } = fakeFetch({ "/sandbox/sb1": [json(401, { message: "bad key" })] });
+  const { fetch } = fakeFetch({ "/sandboxes/sb1": [json(401, { message: "bad key" })] });
   const res = await handleWake(req("good", {}), deps({ env: DAYTONA, fetch }));
   assertEquals(res.status, 502);
   assertEquals(await res.json(), { error: "Daytona said 401" });
