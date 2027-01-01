@@ -22,10 +22,10 @@ def test_missing_env_is_none_when_all_set():
 
 
 def test_image_runs_server_as_entrypoint_at_pinned_commit():
-    pytest.importorskip("daytona.v0", reason="needs `uv run --group deploy`")
+    pytest.importorskip("daytona.v2", reason="needs `uv run --group deploy`")
     from agents.tutor.deploy.daytona import build_image
 
-    dockerfile = build_image("abc123").dockerfile()
+    dockerfile = build_image("abc123").to_dockerfile()
     assert "git fetch --depth 1 origin abc123" in dockerfile
     # no browser in the sandbox: the tutor-index Edge Function fetches links (§5.3)
     assert "playwright" not in dockerfile.lower()
@@ -34,6 +34,24 @@ def test_image_runs_server_as_entrypoint_at_pinned_commit():
         .splitlines()[-1]
         .startswith('ENTRYPOINT ["sh", "-c", "cd /app && exec uv run')
     )
+
+
+def test_v2_sandbox_survives_stops_and_reaches_only_its_own_services():
+    pytest.importorskip("daytona.v2", reason="needs `uv run --group deploy`")
+    from agents.tutor.deploy import daytona
+
+    env = {**dict.fromkeys(daytona.REQUIRED_ENV, "x"), "SUPABASE_URL": "https://ref.supabase.co"}
+    options = daytona.create_options({**env, "DATABASE_URL": "postgresql://secret"})  # create passes all of os.environ
+    assert options["persistent"] is True
+    assert options["lifecycle_policy"] == {
+        "idle_expiry_seconds": 900, "on_idle_timeout": "stop",
+        "timeout_seconds": 86400, "on_timeout": "stop", "wake_on_request": False,
+    }
+    hosts = ["ref.supabase.co", "api.openai.com", "openaipublic.blob.core.windows.net"]
+    # passthrough: Daytona's proxy must not decrypt traffic that carries our OpenAI key and Supabase token
+    assert options["network_policy"] == {"block_all": True, "allow_domains": hosts, "passthrough_domains": hosts}
+    assert options["env"] == env
+    assert options["region"] == "us-east"  # images refuse the broader "us"
 
 
 def test_create_refuses_a_codex_chat_model(monkeypatch):
