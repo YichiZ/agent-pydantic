@@ -12,6 +12,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 from pydantic_ai import Agent, RunContext
+from pydantic_ai.models.openai import OpenAIResponsesModelSettings
 
 from agents.tutor import ingest, learn
 from agents.tutor.agent import _format
@@ -26,6 +27,8 @@ BUTTON_TEXT = {"idk": "I don't know.", "hint": "Give me a hint.", "just_tell_me"
 
 # Learn teaches far better on the larger model (README, round 9); same provider and login as the chats.
 LEARN_MODEL = f"{CHAT_MODEL.partition(':')[0]}:gpt-6.3-astra"
+# Not the generic `thinking` setting: pydantic-ai 2.75 doesn't know this model reasons and would drop it.
+LEARN_SETTINGS = OpenAIResponsesModelSettings(openai_reasoning_effort="medium")
 
 # The socratic-tutor skill, word for word, without its frontmatter (name and trigger phrases).
 SKILL = (Path(__file__).parent / "skills" / "socratic-tutor" / "SKILL.md").read_text().split("\n---\n", 1)[1].strip()
@@ -144,6 +147,7 @@ def learn_agent() -> Agent[LearnDeps, str]:
         LEARN_MODEL,
         deps_type=LearnDeps,
         instructions=INSTRUCTIONS,
+        model_settings=LEARN_SETTINGS,
         tools=[search_chapter, set_subskills, record_check, set_phase],
         defer_model_check=True,
     )

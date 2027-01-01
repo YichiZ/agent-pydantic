@@ -361,7 +361,7 @@ predict and explain, and keeps going until every part of the chapter is mastered
   score. None after *Just tell me*.
 - **Lessons:** the instructions are the `socratic-tutor` skill word for word (`agents/tutor/skills/`) plus about a dozen
   lines for the app. After the opening the tutor leads: a lesson per subskill, in its own order and style. The app's
-  next target is a reminder of what still needs work. Learn runs on gpt-6.3-astra and sees the whole conversation.
+  next target is a reminder of what still needs work. Learn runs on gpt-6.3-astra at medium effort and sees the whole conversation.
   Worked examples ("show me first") are gone; ones in older sessions still draw as steps.
 - **Your answers:** a button in the chapter's title bar lists every graded answer, newest round first: from the round's
   review, else paired from `chats.learn.checks` and the messages. Grades show at once, in the opening too (the tutor has

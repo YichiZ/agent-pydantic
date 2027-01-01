@@ -19,7 +19,7 @@ In the web app:
 - **Chats.** Answers carry citation chips (the section, plus the page for a PDF) and end with up to 3 follow-up chips.
 - **Quiz mode.** While a quiz question is open, **I don't know**, **Hint** and **End quiz** replace the chips.
 - **Learn (Beta).** Socratic mastery of one chapter: 5 opening questions that find the specific ideas you're missing,
-  then a lesson per idea, taught with the `socratic-tutor` skill (`skills/`) on gpt-6.3-astra. A missed question gets one
+  then a lesson per idea, taught with the `socratic-tutor` skill (`skills/`) on gpt-6.3-astra at medium effort. A missed question gets one
   easier second try, then an explanation. Rounds of 5 with a progress bar and a saved review of each round (your score,
   the real answers), a skill map with a level from 0 to 5 per subskill, and a final check with a teach-back (`learn.py`, `learn_agent.py`).
 - **Free-plan limits.** 100 messages a month (the free buttons don't count), 2 new projects a month, 25 MB of
