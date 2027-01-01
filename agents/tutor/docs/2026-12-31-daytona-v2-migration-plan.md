@@ -167,24 +167,36 @@ for (const [status, code] of [[409, "SANDBOX_NOT_RUNNING"], [503, "SANDBOX_WAKIN
 
 Costs a few cents of Daytona credit. Nothing live changes. Push the branch first, because the image clones it from GitHub.
 
-- [ ] **Step 1:** Run `create --branch <this branch>` with the usual two env files. Expected: `/health` ok and a new
+- [x] **Step 1:** Run `create --branch <this branch>` with the usual two env files. Expected: `/health` ok and a new
   sandbox id.
-- [ ] **Step 2: Check the entrypoint reruns.** Run `stop <id>`, then `start <id>`. Expected: `started, /health ok`.
+- [x] **Step 2: Check the entrypoint reruns.** Run `stop <id>`, then `start <id>`. Expected: `started, /health ok`.
   **This is the main unknown.** Daytona's v2 docs don't say whether the image's entrypoint runs again after a stop.
   If it doesn't, use `"pause"` for both timeout actions and `POST …/resume` in place of `/start` (in the script,
   `pause()` and `resume()`): a pause keeps memory and processes. Update the tests in tasks 1 and 2, and repeat.
-- [ ] **Step 3: Check the real Edge code.** Run the functions locally with
+- [x] **Step 3: Check the real Edge code.** Run the functions locally with
   `supabase functions serve --env-file <file>`, where the file has the new id and no `AGENT_URL`. Stop the sandbox, call
   `tutor-wake`, and expect 200 `{"woke": true}`. Note how long it took; v0 took 4 s.
-- [ ] **Step 4: Check the network policy.** With `sandbox.process.run`, request `https://example.com` (expect failure) and
+- [x] **Step 4: Check the network policy.** With `sandbox.process.run`, request `https://example.com` (expect failure) and
   load `tiktoken.get_encoding("cl100k_base")` from `/app` (expect success). Also list OpenAI's models (free, no tokens)
   and make one Supabase REST call with the server's own keys (expect success). If `create` gets 503, no capacity in the
   region supports passthrough: stop and ask the owner.
-- [ ] **Step 5:** Delete the trial sandbox. Record the findings in the deploy script's docstring, and open the PR.
+- [x] **Step 5:** Delete the trial sandbox. Record the findings in the deploy script's docstring, and open the PR.
+
+**Result (2026-12-31): passed.** No fallback needed.
+
+- `create` first failed: v2 refuses region `us` for an image build. Now `us-east`; it placed the sandbox in
+  `us-east-ash-1`.
+- The entrypoint reruns after stop/start. `wake()` took 3.1 s, with two wakes at once both succeeding.
+- Step 3 called `wake()` and `turn()` from `agent.ts` with Deno against the real API, not through
+  `supabase functions serve`. A stopped sandbox gave 503 `asleep`; a wrong secret gave 500.
+- Network: example.com and github.com don't resolve; OpenAI's model list, Supabase and tiktoken work, and OpenAI's own
+  certificate arrives (not decrypted). A placeholder agent token was used, so Supabase data calls and a model reply
+  are first checked in task 4, step 5.
+- Not waited for: the 15-minute idle stop (task 4, step 5 checks it).
 
 ### Task 4: Switch production
 
-- [ ] **Step 1: Docs, in the same PR.** In `agents/tutor/README.md`, update Deploy steps 1–2, the network reasons (lines
+- [x] **Step 1: Docs, in the same PR.** In `agents/tutor/README.md`, update Deploy steps 1–2, the network reasons (lines
   17, 156 and 365) and Cost (line 431). The server keeps using Supabase's REST API and the relay by choice now.
 - [ ] **Step 2:** Merge. The web app redeploys but doesn't change.
 - [ ] **Step 3:** Run `create` from `main`. The live site still uses v0 during the build.

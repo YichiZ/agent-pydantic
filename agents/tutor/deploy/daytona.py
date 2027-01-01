@@ -5,14 +5,13 @@
 
 ID defaults to env DAYTONA_SANDBOX_ID. Run it with `-m`: as a file path, `import daytona` would import this file.
 
-Why these choices (read 2026-12-31 in the docs and in SDK `daytona` 2.24.0; nothing here has run on v2 yet):
+Why these choices (docs and SDK `daytona` 2.24.0, checked with a trial sandbox on v2, 2026-12-31):
 - `Daytona().v2` talks to https://api.daytona.com, the REST API the Edge Functions call
   (supabase/functions/_shared/agent.ts). `.v0` is the old API at https://app.daytona.io/api, with its own sandboxes:
   a v0 sandbox id means nothing to this script. v2 needs no extra (daytona/__init__.py docstring).
 - The server runs as the image's ENTRYPOINT. A stop is "a clean shutdown that keeps the disk", and a start boots again
   from that disk (https://www.daytona.com/docs/lifecycle.md), so something must run the server again on start.
-  NOT VERIFIED: v2's docs don't say whether the ENTRYPOINT reruns after stop/start. On v0 it did. Task 3 of
-  docs/2026-12-31-daytona-v2-migration-plan.md checks it, and has the fallback (pause/resume) if it doesn't.
+  The docs don't say so, but the ENTRYPOINT does rerun: /health answered about 3 s after a wake.
 - `persistent=True`: without it a sandbox can't stop and start, and a timeout deletes it
   (https://www.daytona.com/docs/persistence.md). It can't be changed after create.
 - Two timeouts, both set to stop. Idle: 15 min; requests to a private port's preview URL reset it, requests to a
@@ -21,7 +20,8 @@ Why these choices (read 2026-12-31 in the docs and in SDK `daytona` 2.24.0; noth
   omitted one comes from the project's defaults.
 - Outbound network: only ALLOWED_DOMAINS and the Supabase host, and no DNS for other names. They are also passthrough
   domains: otherwise Daytona's proxy decrypts HTTPS to them, and it carries our OpenAI key and Supabase token
-  (https://www.daytona.com/docs/network-limits.md, "HTTPS interception"). The cost: code in the sandbox could reach
+  (https://www.daytona.com/docs/network-limits.md, "HTTPS interception"). Checked: the sandbox sees OpenAI's own
+  certificate, and example.com doesn't resolve. The cost: code in the sandbox could reach
   other sites behind the same TLS endpoints; it runs only our server, not users' code.
 - CPU, memory and disk limits are set because v2's defaults are far larger (16 cores). 1 core is 2 vCPUs.
 - Secrets go in as sandbox env vars at create, never into the image (images are stored by Daytona).
@@ -130,7 +130,7 @@ def create_options(env) -> dict:
     return {
         "env": sandbox_env(env),
         "labels": {"app": "tutor"},
-        "region": "us",
+        "region": "us-east",  # "us" is refused: too broad for an image build
         "resources": Resources(cpu_max=0.5, memory_max_mib=2048, disk_max_mib=10240),
         "persistent": True,
         "lifecycle_policy": {

@@ -153,8 +153,8 @@ the `tutor-turn` Edge Function (which wakes the Daytona sandbox via `tutor-wake`
 server. Every query a chat runs is a plain Postgres function in schema `tutor` (`functions.sql`); what is done with
 the rows (fusing search's two rankings, averaging mastery scores) is Python's, in `store.py`. The CLI calls them over
 its direct connection; the deployed server calls them through Supabase's REST API (`/rest/v1/rpc/<function>`) as
-role `tutor_agent`, because Daytona's Tier 1/2 sandboxes allow outbound traffic only on port 443, so Postgres
-(5432/6543) times out from there. `tutor_agent` may execute those functions and nothing else: no table grants, and
+role `tutor_agent`, because the sandbox's network policy lets it reach only Supabase's API, OpenAI and tiktoken's
+download host (`deploy/daytona.py`), so it has no route to Postgres. `tutor_agent` may execute those functions and nothing else: no table grants, and
 the browser's roles (`anon`, `authenticated`) may not execute them. A turn claims its chat for at most 150 s; a
 second message to a busy chat gets "this chat is still answering" at once, before any model call, and isn't counted.
 The Edge Functions do only what the sandbox can't: check the user's JWT, wake the sandbox, and forward the browser's
@@ -265,16 +265,18 @@ A CLI on an older checkout breaks the same way.
 
 1. **Agent server on Daytona.**
    `uv run --group deploy --env-file <main checkout>/.env --env-file <prod.env> python -m agents.tutor.deploy.daytona create`
-   (the main `.env` gives `DAYTONA_API_KEY` and `OPENAI_API_KEY`; the sandbox gets no `DATABASE_URL`, it couldn't
+   (Daytona v2, https://app.daytona.com. The main `.env` gives `DAYTONA_API_KEY`, which needs read, write and delete on
+   sandboxes and `write:images`, and `OPENAI_API_KEY`; the sandbox gets no `DATABASE_URL`, it couldn't
    reach Postgres anyway). `create` refuses to run without `SUPABASE_URL`, `SUPABASE_ANON_KEY` and
    `TUTOR_AGENT_TOKEN`. `TUTOR_CHAT_MODEL` must be an
    `openai:` model such as `openai:gpt-6.1-terra`: the sandbox has no Codex login, so `create` refuses
    `openai-codex:`, and the deployed chat is billed to `OPENAI_API_KEY` (see Cost). It builds an image with the repo
-   at `main`'s current commit (`--branch` picks another), starts a private sandbox in Daytona's US region that stops
-   after 15 idle minutes, waits for `/health` and prints `DAYTONA_SANDBOX_ID=…`. The first build takes a few minutes.
-   The server is the image's entrypoint, so it comes back on every start: a stopped sandbox answered `/health` 4 s
-   after `start` (measured 2026-12-19). `status|start|stop|delete [ID]` manage it. New code needs a new `create`;
-   then update the `DAYTONA_SANDBOX_ID` secret below and `delete` the old sandbox.
+   at `main`'s current commit (`--branch` picks another), starts a private sandbox in Daytona's `us-east` region that stops
+   after 15 idle minutes (or 24 hours after a start, even if busy), waits for `/health` and prints `DAYTONA_SANDBOX_ID=…`. The first build takes a few minutes.
+   The server is the image's entrypoint, so it comes back on every start: a stopped sandbox answered `/health` about
+   3 s after a wake (measured on v2, 2026-12-31). `status|start|stop|delete [ID]` manage it. New code needs a new `create`;
+   then update the `DAYTONA_SANDBOX_ID` secret below and `delete` the old sandbox. Its image stays in Daytona and is
+   billed as storage until you delete it in the dashboard.
 2. **Edge Functions.** Put `DAYTONA_API_KEY`, `DAYTONA_SANDBOX_ID`, `TUTOR_SECRET` (the server's value) and
    `ALLOWED_ORIGIN` (the web app's address, `https://www.lifeopsapp.com`, no trailing slash; only one is accepted) in a file, then
    `supabase secrets set --project-ref <ref> --env-file <file>` and
@@ -348,11 +350,11 @@ A CLI on an older checkout breaks the same way.
   shows `access-control-allow-origin: https://www.lifeopsapp.com`; any other `Origin` gets the same value
   back, so other sites' browsers refuse the reply.
 - Sleep and wake: run the deploy script's `stop`, then send a message on the site. While stopped, Daytona's proxy answers
-  `400 SANDBOX_NOT_RUNNING`; `tutor-turn` reports that as asleep, the browser calls `tutor-wake` and resends once.
+  `409 SANDBOX_NOT_RUNNING`; `tutor-turn` reports that as asleep, the browser calls `tutor-wake` and resends once.
 - The browser's roles can't call the agent's functions: `curl -si -X POST https://<ref>.supabase.co/rest/v1/rpc/finish_turn -H "apikey: $SUPABASE_ANON_KEY" -H 'Content-Profile: tutor' -H 'content-type: application/json' -d '{"turn":0,"result":"ok","turn_meta":{}}'`
   gives `401` (permission denied); a signed-in user's token gets `403`.
 - The sandbox reaches its data (not just `/health`): get the preview URL and token with
-  `curl -s -H "Authorization: Bearer $DAYTONA_API_KEY" https://app.daytona.io/api/sandbox/$DAYTONA_SANDBOX_ID/ports/8000/preview-url`,
+  `curl -s -X POST -H "Authorization: Bearer $DAYTONA_API_KEY" https://api.daytona.com/sandboxes/$DAYTONA_SANDBOX_ID/ports/8000/preview-url`,
   then post a turn for a chat that doesn't exist:
   `curl -si -X POST <url>/turn -H "x-daytona-preview-token: <token>" -H "x-tutor-secret: $TUTOR_SECRET" -H 'content-type: application/json' -d '{"user_id":"00000000-0000-0000-0000-000000000000","chat_id":"00000000-0000-0000-0000-000000000000","text":"hi"}'`.
   `404 no such chat` means the server looked the chat up through the REST API, with no model call and nothing
@@ -363,7 +365,7 @@ A CLI on an older checkout breaks the same way.
 ### Tracing
 
 The server sends every turn's spans (model requests, tool calls and results) to Logfire. The Daytona sandbox can't
-reach Logfire (its free tier allows only a few hosts), so in the sandbox spans go sandbox → the `otel-relay` Edge
+reach Logfire (its network policy allows only a few hosts), so in the sandbox spans go sandbox → the `otel-relay` Edge
 Function → Logfire: `trace_to_logfire()` in `server.py` exports OTLP/HTTP to `$LOGFIRE_RELAY_URL/v1/traces` with
 `Authorization: $LOGFIRE_TOKEN`. The relay (`supabase/functions/_shared/otel_relay.ts`) is generic: it holds no token,
 forwards `/v1/traces|logs|metrics` with the caller's own Logfire write token, picks the region from the token
@@ -428,7 +430,8 @@ part.
   and $5 per million output tokens). A turn is usually a few thousand input tokens, so well under a cent.
   The server caps the whole site at `TUTOR_DAILY_LIMIT` turns per UTC day (default 1000), counting every turn that
   reached the model, which bounds the deployed chat at roughly $5 a day.
-- Daytona: a sandbox costs compute only while it runs (it stops after 15 idle minutes) and disk while stopped.
+- Daytona: a sandbox costs compute only while it runs (it stops after 15 idle minutes) and storage for its disk
+  while stopped and for its image.
 
 ## Evals
 

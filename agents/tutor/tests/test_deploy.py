@@ -51,6 +51,7 @@ def test_v2_sandbox_survives_stops_and_reaches_only_its_own_services():
     # passthrough: Daytona's proxy must not decrypt traffic that carries our OpenAI key and Supabase token
     assert options["network_policy"] == {"block_all": True, "allow_domains": hosts, "passthrough_domains": hosts}
     assert options["env"] == env
+    assert options["region"] == "us-east"  # images refuse the broader "us"
 
 
 def test_create_refuses_a_codex_chat_model(monkeypatch):
