@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { fakeSupabase, logIn, QUIZ_QUESTION, SUGGESTIONS, type LearnPreset, LEARN_DIAGNOSTIC, LEARN_QUESTION } from './fake-supabase'
+import { fakeSupabase, logIn, QUIZ_QUESTION, SUGGESTIONS, type LearnPreset, LEARN_FIRST, LEARN_MAP, LEARN_QUESTION } from './fake-supabase'
 
 // The README's app screenshots and the landing page's tour (public/tour/*.webp, via cwebp). Skipped unless SHOTS_DIR
 // names a folder: `SHOTS_DIR=/tmp/shots npx playwright test e2e/screenshots.spec.ts`.
@@ -8,8 +8,8 @@ const OUT = process.env.SHOTS_DIR
 test.skip(!OUT, 'set SHOTS_DIR to take the screenshots')
 const box = (page: Page) => page.getByRole('textbox', { name: 'Message' })
 const LEARNING: LearnPreset = {
-  lesson: 'LLM Fundamentals', phase: 'learning', levels: [4, 3, 1, 0],
-  messages: [['user', "Let's begin."], ['assistant', LEARN_DIAGNOSTIC[0]], ['user', 'A piece of a word.'], ['assistant', LEARN_QUESTION]],
+  lesson: 'LLM Fundamentals',
+  messages: [['user', "Let's begin."], ['assistant', LEARN_FIRST], ['user', 'A piece of a word.'], ['assistant', LEARN_MAP]],
 }
 // The fake's clock starts here, so the chats just made are listed under Today.
 test.beforeEach(({ page }) => page.clock.setFixedTime(new Date('2026-12-01T00:30:00Z')))
@@ -67,7 +67,6 @@ test.describe('phone', () => {
       if (name === 'learn') {
         await page.getByRole('button', { name: /LLM Fundamentals/ }).click()
         await expect(page.getByText(LEARN_QUESTION)).toBeVisible()
-        await page.getByRole('button', { name: /Skill map/ }).click()  // starts as one line on a phone
       }
       await page.waitForTimeout(900)
       await page.screenshot({ path: `${OUT}/${name}-phone.png` })

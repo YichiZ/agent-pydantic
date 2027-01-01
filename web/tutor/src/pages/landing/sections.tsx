@@ -99,7 +99,7 @@ const FAQ = [
   ['How do I get an account?', 'Join the waitlist with your email. We let people in gradually, and your invite arrives as a link to choose a password.'],
   ['Does a new account start empty?', 'No. Your first project is the Agentic System Design course from Hello Interview, with prompts to get you started. Each lesson links to its page on the course site.'],
   ['How are quizzes graded?', 'Each answer gets 0 (missed), 1 (partial) or 2 (got it), with a note on what you got right and what you missed, cited to the section to reread. Later quizzes lean toward what you keep missing.'],
-  ['How is Learn different from a quiz?', 'A quiz asks you questions on a chapter, a source or the whole project. Learn takes one chapter and teaches it by asking, tracks each part on a skill map, and ends with a teach-back. It’s in beta.'],
+  ['How is Learn different from a quiz?', 'A quiz asks you questions on a chapter, a source or the whole project. Learn takes one chapter and teaches it by asking, keeps a skill map as you go, and ends with a final assessment. It’s in beta.'],
   ['What happens when the sources don’t cover my question?', 'It tells you before anything else. If it adds what it knows from outside the sources, that part is labeled, so you never mistake it for something the book says.'],
   ['Who can see my projects?', 'Only you. Your projects, files, chats and grades aren’t shared with other users.'],
   ['Is it a replacement for reading?', 'No. Every answer points back to a page, and every missed question tells you where to look. It’s there to send you back to the book with a reason.'],

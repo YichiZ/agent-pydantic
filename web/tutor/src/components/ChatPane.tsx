@@ -47,12 +47,6 @@ type Props = {
   email?: string
   /** A reply arrived (not a failure): the minimized docked chat shows a dot. */
   onReply?: () => void
-  /** Learn (§3.7): the buttons under the latest reply, in place of chips and quiz buttons. */
-  actions?: (send: (out: Outgoing) => void) => ReactNode
-  /** Learn: shown in place of the input when set (the mastered note). */
-  instead?: (send: (out: Outgoing) => void) => ReactNode
-  /** Learn: above the input (the one-line skill map on phones). */
-  aboveInput?: ReactNode
   placeholder?: string
 }
 
@@ -60,7 +54,7 @@ type Props = {
 // model wrote with no click (a prompt-injected page could leak the chat that way); links open in a new tab.
 // Its look on the page is .answer in index.css.
 const markdownComponents = {
-  // Learn's worked examples arrive as ```example blocks; any other code block stays one.
+  // Worked examples in Learn sessions from before it became a plain chat are ```example blocks; any other code block stays one.
   pre: ({ children }: ComponentProps<'pre'>) => {
     const code = isValidElement<{ className?: string; children?: ReactNode }>(children) ? children.props : null
     if (code?.className !== 'language-example') return <pre>{children}</pre>
@@ -116,7 +110,7 @@ const without = <T,>(rec: Record<string, T>, key: string) =>
 
 export function ChatPane({
   sb, projectId, userId, chatId, onChatCreated, onTurnDone, projectName, projectPrompts, allowance, email = '', onReply,
-  actions, instead, aboveInput, placeholder,
+  placeholder,
 }: Props) {
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const [drafts, setDrafts] = useState<Record<string, string>>({})
@@ -270,8 +264,7 @@ export function ChatPane({
               ))}
               {latestReply !== null && !sending && (
                 <MessageScrollerItem messageId="turn-actions" className={cn(ITEM, 'py-1')}>
-                  {actions ? actions(sendOut)
-                    : <TurnActions state={used && !quizOpen ? {} : turnState} onSend={sendOut} />}
+                  <TurnActions state={used && !quizOpen ? {} : turnState} onSend={sendOut} />
                 </MessageScrollerItem>
               )}
               {failedText !== undefined && (
@@ -294,8 +287,7 @@ export function ChatPane({
         </MessageScroller>
       </MessageScrollerProvider>
 
-      {aboveInput}
-      {instead?.(sendOut) || (used ? <LimitReached hit={used} email={email} quiz={quizOpen} /> : <form onSubmit={send} className={cn(COLUMN, 'pb-4')}>
+      {used ? <LimitReached hit={used} email={email} quiz={quizOpen} /> : <form onSubmit={send} className={cn(COLUMN, 'pb-4')}>
         {/* Never disabled while sending (that would drop focus): only the submit is blocked. */}
         <div className={cn('flex items-end gap-2 rounded-[1.25rem] border border-input bg-card p-2 pl-2.5',
           'shadow-[0_1px_2px_rgb(24_34_43/0.06),0_10px_28px_-14px_rgb(24_34_43/0.28)] transition-[border-color,box-shadow]',
@@ -313,7 +305,7 @@ export function ChatPane({
         {tooLong && <p role="alert" className="mt-2 text-sm text-destructive">
           Messages are limited to {TEXT_MAX} characters (this one has {text.length}).</p>}
         {!tooLong && error && <p role="alert" className="mt-2 text-sm text-destructive">{error}</p>}
-      </form>)}
+      </form>}
     </div>
   )
 }

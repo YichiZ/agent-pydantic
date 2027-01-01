@@ -18,10 +18,10 @@ In the web app:
   them in the background (`indexing.py`, `links.py`).
 - **Chats.** Answers carry citation chips (the section, plus the page for a PDF) and end with up to 3 follow-up chips.
 - **Quiz mode.** While a quiz question is open, **I don't know**, **Hint** and **End quiz** replace the chips.
-- **Learn (Beta).** Socratic mastery of one chapter: 5 opening questions that find the specific ideas you're missing,
-  then a lesson per idea, taught with the `socratic-tutor` skill (`skills/`) on gpt-6.3-astra at medium effort. A missed question gets one
-  easier second try, then an explanation. Rounds of 5 with a progress bar and a saved review of each round (your score,
-  the real answers), a skill map with a level from 0 to 5 per subskill, and a final check with a teach-back (`learn.py`, `learn_agent.py`).
+- **Learn (Beta).** One chapter, taught as a plain tutoring session: the instructions are the `socratic-tutor` skill
+  word for word (`skills/`) plus a few lines, and the chapter's whole text (`learn_agent.py`), on gpt-6.3-astra at
+  medium effort. The tutor runs the diagnostic, skill map, lessons and final assessment itself, in the conversation;
+  the app keeps no grades or levels. A chapter over 120,000 characters comes as its outline and is read by searching.
 - **Free-plan limits.** 100 messages a month (the free buttons don't count), 2 new projects a month, 25 MB of
   knowledge base and 25 MB of files per user, shown in Profile; a site-wide daily cap sits behind them.
 - **Clean-up.** A daily job (`tutor-cleanup`) deletes free accounts idle 45 days, a week after a warning email, and
@@ -547,17 +547,12 @@ in the extracted text (at least 90% of its words) in the expected mode. No model
 | | extract, plain (`web`) | 4 | 4/4 (found 4, cheapest 4) | 0.23 s / 0.32 s (all 7) | $0 | |
 | | extract, JavaScript | 3 | 0/3: expected, no browser any more (§5.3) | | $0 | j1–j3 needs_login |
 
-### Socratic eval (Learn mode)
+### Socratic eval (Learn mode, retired 2027-01-01)
 
-`--kind socratic --user EMAIL [--chapters ID …] [--personas …] [--resume N] [--concurrency N]` runs simulated
-learners (Novice, Misconceptions, Expert, Bluffer; design doc §8.2) against the real Learn agent through the
-server's Learn turn (`socratic_evals.py`), on a local copy of the database. Cases (chapter key ideas and planted
-misconceptions, from `docs/socratic-prototype-findings.md` §8) are in the gitignored
-`agents/tutor/data/evals-socratic.json`; transcripts and checker reports go to `data/eval-runs/socratic-*.json`.
-Tutor, learner and checker run on Codex ($0); only the tutor's query embeddings cost money. Grading accuracy is the
-tutor's grade against the checker's, not the learner's; the Novice may only use terms the tutor has said (checked
-in code, regenerated up to twice); a session whose learner leaked more than 3 times is re-run once, then left out.
-**Scores are provisional** until the owner hand-labels 10 transcripts to calibrate the checker (§8.2 Process 5).
+Simulated learners (Novice, Misconceptions, Expert, Bluffer; design doc §8.2) took sessions with the Learn agent and a
+checker graded them. It measured the grades, levels and phases the app used to keep, so it went when Learn became a plain
+session with none of them; the code is in git history (`socratic_evals.py`). The rounds below describe the older Learn.
+Scores are provisional: the checker was never calibrated against hand labels.
 
 Three eval-and-fix rounds on local Docker Postgres (2026-12-19). Sessions: 4 personas per chapter plus 1 resume case;
 the Novice sessions that leaked twice are left out. "Grading" is agreement with the checker (mean / worst session).
@@ -613,10 +608,9 @@ both planted beliefs were found. Experts took 29 and 33 messages (34 and 36 in r
 0.50), leaks (worst 0.91, a Novice), grading (one Bluffer at 0.81), one turn with two questions, two repeated questions
 in one Bluffer session, and messages to mastery.
 After round 8 the owner found Learn too strict and the same skill far better in a Codex terminal. What differed: the
-model (gpt-6.3-astra, not gpt-6.1-terra), the whole conversation in view, and no app dictating each question. So the
-instructions shrank to the skill plus about a dozen lines, Learn moved to astra and keeps its full history, and the app's target is only
-a reminder while learning. Same prompt and simulated learner side by side: terra stayed dry, astra taught with stories
-and analogies. This version has no full eval run (the owner accepts worse scores); rounds 1-8 describe the older one.
+model (gpt-6.3-astra, not gpt-6.1-terra), the whole chapter and conversation in view, and no app dictating each question.
+Learn first moved to astra with a dozen lines around the skill, then (2027-01-01) became that plain session. Levels are
+now the tutor's own judgment, likely less strict than the app's rules. No eval covers this version.
 
 ## Where your data lives
 

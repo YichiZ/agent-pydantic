@@ -735,26 +735,34 @@ $$;
 
 -- --- Learn mode (§5.9): the server's side ---
 
--- {"source_id", "source", "source_kind", "chapter", "learn", "outline": [section_path in reading order], "words"} of
--- the user's Learn chat: its chapter's sections (current version) and length, for set_subskills; NULL if it isn't one.
+-- {"source_id", "source", "source_kind", "chapter", "outline": [section_path in reading order], "passages": [{node_path,
+-- section_path, page_start, page_end, text, url}] in reading order, or null when the chapter is over 120,000 characters
+-- (about 30,000 tokens: every lesson fits, a long book chapter doesn't, and each turn would pay for it)} of the user's
+-- Learn chat, at the source's current version; NULL if it isn't one. "learn" and "words" are only for a server from
+-- before Learn became a plain session.
 CREATE FUNCTION tutor.learn_context(chat uuid, uid uuid) RETURNS jsonb
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = tutor, extensions, public, pg_temp AS $$
-  SELECT jsonb_build_object('source_id', s.id, 'source', s.name, 'source_kind', s.kind,
-    'chapter', c.learn->'chapter', 'learn', c.learn,
+  WITH l AS (
+    SELECT s.id, s.name, s.kind, s.version, c.learn FROM chats c JOIN sources s ON s.id = c.learn_source_id
+    WHERE c.id = chat AND c.user_id = uid AND c.kind = 'learn'
+      AND EXISTS (SELECT FROM projects p WHERE p.id = c.project_id AND p.user_id = uid)
+  ), k AS MATERIALIZED (
+    SELECT k.ord, k.node_path, k.section_path, k.page_start, k.page_end, k.text, k.url FROM chunks k JOIN l
+      ON k.source_id = l.id AND k.version = l.version
+    WHERE l.learn->>'chapter' IS NULL OR k.chapter = l.learn->>'chapter'
+  )
+  SELECT jsonb_build_object('source_id', l.id, 'source', l.name, 'source_kind', l.kind,
+    'chapter', l.learn->'chapter', 'learn', l.learn,
     'outline', (SELECT coalesce(jsonb_agg(o.section_path ORDER BY o.first), '[]')
-                FROM (SELECT k.section_path, min(k.ord) AS first FROM chunks k
-                      WHERE k.source_id = s.id AND k.version = s.version
-                        AND (c.learn->>'chapter' IS NULL OR k.chapter = c.learn->>'chapter')
-                      GROUP BY k.section_path) o),
-    'words', (SELECT coalesce(sum(array_length(regexp_split_to_array(trim(k.text), '\s+'), 1)), 0)
-              FROM chunks k WHERE k.source_id = s.id AND k.version = s.version
-                AND (c.learn->>'chapter' IS NULL OR k.chapter = c.learn->>'chapter')))
-  FROM chats c JOIN sources s ON s.id = c.learn_source_id
-  WHERE c.id = chat AND c.user_id = uid AND c.kind = 'learn'
-    AND EXISTS (SELECT FROM projects p WHERE p.id = c.project_id AND p.user_id = uid)
+                FROM (SELECT section_path, min(ord) AS first FROM k GROUP BY section_path) o),
+    'words', (SELECT coalesce(sum(array_length(regexp_split_to_array(trim(text), '\s+'), 1)), 0) FROM k),
+    'passages', CASE WHEN (SELECT coalesce(sum(length(text)), 0) FROM k) <= 120000 THEN
+                  (SELECT coalesce(jsonb_agg(to_jsonb(k) - 'ord' ORDER BY ord), '[]') FROM k) END)
+  FROM l
 $$;
 
--- Whether it saved a Learn turn: append_history plus the session's new learn state, in one statement.
+-- Whether it saved a Learn turn. Only for a server from before Learn became a plain session, which saves with
+-- append_history: drop it once that server is gone.
 CREATE FUNCTION tutor.save_learn_turn(chat uuid, uid uuid, expected_len int, messages jsonb, state jsonb,
                                       learn_state jsonb) RETURNS boolean
 LANGUAGE sql SECURITY DEFINER SET search_path = tutor, extensions, public, pg_temp AS $$
@@ -783,7 +791,8 @@ $$;
 -- The Learn chat for one chapter of one of the caller's sources (own or starter, ready, not hidden): the existing
 -- session for that chapter (any phase; goal_level then unchanged), else a new one in the diagnostic. `chapter` is a
 -- PDF's top-level chapter and must be NULL for a web source (the lesson is the chapter). Under the per-user lock, so two
--- clicks can't create two. The starting state is learn.initial() in learn.py.
+-- clicks can't create two. Only `chapter` in `learn` is read now; the rest is for a server from before Learn became a
+-- plain session.
 CREATE FUNCTION tutor.start_learn_session(source uuid, chapter text DEFAULT NULL, goal_level int DEFAULT 4)
 RETURNS uuid
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = tutor, extensions, public, pg_temp AS $$
