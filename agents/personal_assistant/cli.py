@@ -25,5 +25,4 @@ def main(argv: list[str]) -> int:
                     break
                 if line:  # a blank line ends each event
                     print(json.loads(line.removeprefix('data: '))['text'], end='', flush=True)
-            print()
     return 0

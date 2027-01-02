@@ -61,5 +61,6 @@ agents/intake/events/*.md
 providers/medplum/.synthea/
 providers/medplum/.env.medplum
 
-# Personal assistant: the local database (your chats)
+# Personal assistant: the local database (your chats) and what it remembers about you
 agents/personal_assistant/assistant.db*
+agents/personal_assistant/memory/
