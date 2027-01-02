@@ -26,7 +26,7 @@ class Message(BaseModel):
     text: str
 
 
-async def answer(message: Message) -> None:
+async def run_loop(message: Message) -> None:
     queue = queues[message.user]
     user_id = get_or_create_user(message.user)
     transcript = [*load_transcript(message.task_id), {'role': 'user', 'content': message.text}]
@@ -51,7 +51,7 @@ async def answer(message: Message) -> None:
 
 @app.post('/messages', status_code=202)
 async def post_message(message: Message, background: BackgroundTasks) -> None:
-    background.add_task(answer, message)  # runs after the 202 is sent
+    background.add_task(run_loop, message)  # runs after the 202 is sent
 
 
 @app.get('/messages')
