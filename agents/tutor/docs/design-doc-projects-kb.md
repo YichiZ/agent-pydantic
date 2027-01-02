@@ -157,23 +157,26 @@ One chat state per project (`activeChatId`, thread list, latest suggestions, qui
 #### 3.2.1 Desktop — Chats page (default; docked chat hidden)
 
 ```text
-┌──────────────────────┬──────────────────────────┬──────────────────────────────────────────────┐
-│ ◧ Tutor         «    │ Chats                 +  │ What is ReAct?                          …    │
-│                      │──────────────────────────│──────────────────────────────────────────────│
-│ [ Agentic System   ▾]│ What is ReAct?        …  │  You: How does tool use differ from planning?│
-│                      │ 2 hours ago              │                                              │
-│ ▤ Chats          ●   │ Quiz: RAG             …  │  Tutor: Tool use lets the agent call         │
-│ ▦ Learn              │ Yesterday                │  functions…   [Agents and Harnesses › …] ↗   │
-│ ▣ Knowledge Base     │                          │                                              │
-│ ▥ Plan    Coming soon│                          │                                              │
-│                      │                          │  [Quiz me on tool use]                       │
-│                      │                          │  [Compare with planning]                     │
-│                      │                          │  [Go deeper: tool errors]                    │
-│──────────────────────│                          │──────────────────────────────────────────────│
-│ ⚙ Settings           │                          │  Ask anything…                           ➤   │
-│ ◉ Profile            │                          │  87 of 100 messages left this month          │
-└──────────────────────┴──────────────────────────┴──────────────────────────────────────────────┘
+┌──────────────────────┬──────────────────────────────────────────────┬──────────────────────────┐
+│ ◧ Tutor         «    │ What is ReAct?            …   + New chat   ⇥ │ Chats                    │
+│                      │──────────────────────────────────────────────│                          │
+│ [ Agentic System   ▾]│ You: How does tool use differ from planning? │ Today                    │
+│                      │                                              │   What is ReAct?        …│
+│ ▤ Chats          ●   │ Tutor: Tool use lets the agent call          │                          │
+│ ▦ Learn              │ functions…   [Agents and Harnesses › …] ↗    │ Yesterday                │
+│ ▣ Knowledge Base     │                                              │   Quiz: RAG              │
+│ ▥ Plan    Coming soon│ [Quiz me on tool use]                        │                          │
+│                      │ [Compare with planning]                      │ Previous 7 days          │
+│                      │ [Go deeper: tool errors]                     │   Tool errors            │
+│                      │                                              │                          │
+│──────────────────────│──────────────────────────────────────────────│                          │
+│ ⚙ Settings           │ Ask the tutor…                           ➤   │                          │
+│ ◉ Profile            │ 87 of 100 messages left this month           │                          │
+└──────────────────────┴──────────────────────────────────────────────┴──────────────────────────┘
 ```
+
+The list is on the right, grouped by day. The button at the end of the header hides and shows it; the choice is
+remembered per browser. It starts open from 1024 px and closed on tablets.
 
 #### 3.2.2 Desktop — Knowledge Base with docked chat
 
@@ -316,6 +319,12 @@ While a quiz question is open (`turn_state.mode = 'quiz_question'`, §5.8):
 
 ### 3.7 Learn Mode: Socratic Mastery of One Chapter (L13)
 
+> **Replaced on 2027-01-01.** Learn is now a plain tutoring session: the `socratic-tutor` skill word for word, the
+> chapter's whole text (an outline plus search when it is over 120,000 characters) and one tool, `search_sources`. The
+> tutor draws the skill map in the conversation and judges the levels itself. Gone: the app's skill map, round bar,
+> round reviews, *Your answers*, goals, phases, second tries, the server's level rules, the Learn tools and every Learn
+> button but the free **Start over**. `chats.learn` keeps only `chapter` in use. The text below is the earlier design.
+
 Based on the `socratic-tutor` skill: the tutor teaches mainly by asking questions that make the learner reason,
 predict and explain, and keeps going until every part of the chapter is mastered.
 
@@ -323,7 +332,7 @@ predict and explain, and keeps going until every part of the chapter is mastered
 
 ```text
 ┌──────────────────────┬───────────────────────────────┬──────────────────────────────────────────────┐
-│ ◧ Tutor         «    │ Learn                         │ LLM Fundamentals            Question 4 of 10 │
+│ ◧ Tutor         «    │ Learn                         │ LLM Fundamentals             Question 4 of 5 │
 │                      │───────────────────────────────│──────────────────────────────────────────────│
 │ [ Agentic System   ▾]│ Agentic System Design         │ Skill map                overall ██████░░ 58%│
 │                      │  ✓ Introduction          5/5  │  Tokens and context      ████░  4/5 ✓        │
@@ -342,21 +351,29 @@ predict and explain, and keeps going until every part of the chapter is mastered
 ```
 
 - **Chapter list** (middle column): the project's chapters, grouped by source. A chapter is a Hello Interview lesson
-  (e.g. *LLM Fundamentals*), a top-level chapter of a PDF (e.g. *AI Engineering › 6. RAG and Agents*), or a user link.
+  (e.g. *LLM Fundamentals*), a top-level chapter of a PDF (e.g. *AI Engineering › 6. RAG and Agents*; in a book of Parts, the chapters inside them), or a user link.
   Each shows `–` (not started), a progress bar (in progress) or `✓` (mastered). Hidden starter lessons are not listed.
 - **Skill map** (top of the conversation): the chapter's 4–10 subskills, each at level 0–5:
   0 unaware · 1 heard of it · 2 can follow along · 3 can do with help · 4 can do on their own · 5 can teach it.
   Rendered as UI bars (not ASCII), updated live, collapsible to one line.
-- **Round bar** (always visible, above the skill map): *Round 2 · Closing your gaps*, *Question 4 of 10* and one
-  segment per graded answer. Round 1 is the opening. Counted from the recorded checks; a chapter can finish mid-round.
-- **Show me first:** before the first practice question on each open gap the tutor shows a short worked example, then
-  asks about a different case. It writes a ```` ```example ```` block that the page draws as steps (who acts, what
-  happens). `learn.py` logs it, so each gap gets one, and the next answer doesn't count toward a level or close the
-  gap: a later fresh question does.
+- **Round bar** (always visible, above the skill map): *Round 2 · Closing your gaps*, *Question 4 of 5* and one
+  segment per question. Round 1 is the opening. A second try adds nothing: the bar says *Question 4 of 5 · Second try*.
+  The server saves where each round ended (`chats.learn.round_ends`, counts of recorded checks); a session saved before
+  that had rounds of 10, which stay as they are, and its open round ends under the new rule. A chapter can finish
+  mid-round.
+- **Second try:** a missed question (wrong, partial or *I don't know*) in the opening or the learning loop is asked again
+  at once, easier and narrower. Missed again, the tutor explains it in 2–4 cited sentences and the idea comes back later.
+  The first answer is the one that counts: a second try never raises or lowers a level, closes a gap or changes the
+  score. None after *Just tell me*.
+- **Lessons:** the instructions are the `socratic-tutor` skill word for word (`agents/tutor/skills/`) plus about a dozen
+  lines for the app. After the opening the tutor leads: a lesson per subskill, in its own order and style. The app's
+  next target is a reminder of what still needs work. Learn runs on gpt-6.3-astra at medium effort and sees the whole conversation.
+  Worked examples ("show me first") are gone; ones in older sessions still draw as steps.
 - **Your answers:** a button in the chapter's title bar lists every graded answer, newest round first: from the round's
-  review, else paired from `chats.learn.checks` and the messages. Opening answers show no grade until the round ends.
-- **Round review:** opens after the tenth answer: the score, then each question with the learner's answer, the real
-  answer (cited) and what was missing. The page asks for it with the free button `round_review`: one model call of its
+  review, else paired from `chats.learn.checks` and the messages. Grades show at once, in the opening too (the tutor has
+  just said what missed). A second try is listed under its question, outside the score.
+- **Round review:** opens after the fifth question (and its second try, if missed): the score, then each question with the
+  learner's answer, the real answer (cited) and what was missing. The page asks for it with the free button `round_review`: one model call of its
   own (`learn_review.py`) that adds no message and is saved in `chats.learn.reviews`, so *See the review* reopens it.
   It can raise a partial answer it finds complete, never lower a grade. The answer right after it doesn't count toward
   a level or close a gap, because the learner has just read the answers.
@@ -371,18 +388,19 @@ predict and explain, and keeps going until every part of the chapter is mastered
 1. **Pick a chapter.** First time: choose a goal, **Solid (4/5)** (default) or **Full mastery (5/5)**. Returning:
    the session resumes where it stopped; no "save state" step is needed.
 2. **Subskills:** the tutor splits the chapter into 4–10 subskills drawn from its sections.
-3. **Diagnostic:** 10 questions, one at a time, no teaching: every subskill once, then the ones the learner missed,
-   from another angle. Each wrong or partial answer records a **gap**, the specific idea it missed. After the tenth, the
-   tutor sums up what the learner knows, the gaps, and where they'll start (the learner can pick another subskill).
+3. **Diagnostic:** 5 questions, one at a time: subskills not asked about yet first, two in one question when there are
+   more of them than questions left, then one the learner missed, from another angle. A subskill it never reached stays
+   *not placed*. Each wrong or partial answer records a **gap**, the specific idea it missed, and gets a second try; the
+   only teaching is the explanation after a missed one. After the fifth, the tutor sums up what the learner knows, the gaps, and where they'll start (the learner can pick another subskill).
 4. **Learning loop.** The app names what to ask about next: the weakest subskill with an open gap first, never the
-   same one twice in a row, skipping one just missed until an answer on it would count. A gap closes only on a correct,
+   same one twice in a row (a second try aside), skipping one just missed until an answer on it would count. A gap closes only on a correct,
    unaided answer to a fresh question on it. Open gaps are listed under each subskill on the skill map (hidden during
    the diagnostic).
    - One question per turn; nothing after the question.
    - Questions make the learner predict, explain why, spot the flaw in a plausible wrong claim, apply an idea to a new
      case, or connect two ideas.
-   - A wrong answer gets a narrower question that exposes the contradiction, not the answer. A direct explanation comes
-     only after 2–3 failed attempts, followed by a re-test from a different angle.
+   - A missed answer gets one easier, narrower question that exposes the contradiction, not the answer. Missed again, a
+     direct explanation, then a re-test later from a different angle.
    - Right answers are sometimes challenged ("are you sure? what about…").
    - Short explanations only for material the learner couldn't work out themselves, always cited from the chapter.
    - Earlier subskills are re-tested without warning (spaced review); a failed review lowers the level.
@@ -397,7 +415,8 @@ predict and explain, and keeps going until every part of the chapter is mastered
 #### 3.7.3 Strict levels
 Levels must be earned, but a learner who already knows something shouldn't have to grind through it (the **Fast** goal):
 - **The diagnostic sets starting levels** from 0 to 3: a correct, unprompted answer to a question of a given difficulty
-  starts that subskill at that difficulty. The diagnostic never grants 4 or 5.
+  starts that subskill at that difficulty. The diagnostic never grants 4 or 5. A subskill it didn't reach starts at 2 on
+  its first qualifying check, unless a miss came before; then it climbs from 0.
 - **Up to 3:** each qualifying check (correct, without a prompt or hint, not right after the tutor gave the answer)
   raises the level by 1.
 - **4 and 5** each need **2 separate qualifying checks** at the level below. Level 5 also needs an edge case handled
@@ -546,8 +565,8 @@ the existence of a `seed` row.
 
 - **Limit values** come from `tutor.limit_value(plan, name)`, a small immutable SQL function (`messages` 100,
   `projects` 2, `kb_bytes` 25 MB, `file_bytes` 25 MB for `free`). Changing a number is one line in a migration.
-  `premium` is the same with unlimited `projects` (NULL); `tutor.user_plan(uid)` is `premium` only when the plan key
-  is exactly `premium`, else `free` (§10).
+  `premium` has none of the four limits (NULL); `tutor.user_plan(uid)` is `premium` only when the plan key is
+  exactly `premium`, else `free` (§10).
 - **Per-user lock:** functions that check an allowance or a space limit first take
   `pg_advisory_xact_lock(hashtextextended(uid::text, 0))`, so two parallel requests can't both take the last unit.
 
@@ -959,6 +978,8 @@ invalid ones become `[]` and never fail the turn. When `mode = quiz_question`, s
 
 ### 5.9 Learn Mode Agent (L13)
 
+> Replaced on 2027-01-01: see the note in §3.7.
+
 - **Starting a session:** `start_learn_session(source_id, chapter, goal_level)` creates a chat with `kind = 'learn'`,
   `learn_source_id` and `learn` set, or returns the user's existing one for that chapter (under the per-user lock, so two clicks can't
   create two). Chapters are keyed by `learn_source_id` plus `learn.chapter` (the PDF chapter title, or `null` for a
@@ -975,10 +996,12 @@ invalid ones become `[]` and never fail the turn. When `mode = quiz_question`, s
     `diagnostic` checks also carry the question's difficulty (1–3).
     A wrong or partial answer must name its `gap` (at most 160 characters, never the right answer: the learner sees
     it); `tests_gap` says which open gap a question tested.
+    In `diagnostic` and `learning` a miss is saved with `retry_due` (unless the learner pressed *Just tell me*), and the
+    next answer on one of its subskills with `retry`: it counts toward no round, level or gap.
   - `set_phase(phase)`: `learning` after the diagnostic; `final`; `mastered`.
 - **Server-side rules** (code, not prompt), applying §3.7.3: levels are computed from the recorded checks, never set
-  by the model, and so are the open gaps and the next target. `learning` is allowed only after 10 diagnostic checks
-  that reach every subskill, `final` only when every subskill is at the goal and no gap is open. `mastered` is allowed
+  by the model, and so are the open gaps and the next target. `learning` is allowed only after 5 diagnostic
+  questions with no second try pending, `final` only when every subskill is at the goal and no gap is open. `mastered` is allowed
   only when, after entering `final`, every subskill has a correct check, a teach-back was given and no gap is open; it sets `mastered_at`.
   In `final`, an unhelped correct follow-up closes a gap at once (no spacing: the subskill is already at the goal); a
   `wrong` check, or a follow-up missed again, moves the session back to `learning`. The model can't make that move.
@@ -1015,12 +1038,12 @@ invalid ones become `[]` and never fail the turn. When `mode = quiz_question`, s
 
 | Risk | Mitigation |
 |---|---|
-| **Supabase Free fills up** (1 GB files, 500 MB database for the whole site) | Per-user limits: 25 MB of database and 25 MB of files; inactive free accounts deleted (L14); CAPTCHA and email confirmation on sign-up; uploads and seeding pause at 95%, before Supabase turns the database read-only. |
+| **Supabase Free fills up** (1 GB files, 500 MB database for the whole site) | Free-plan limits: 25 MB of database and 25 MB of files per user; inactive free accounts deleted (L14); CAPTCHA and email confirmation on sign-up; uploads and seeding pause at 95%, before Supabase turns the database read-only. |
 | **Starter copies fill the database** (~2 MB per account, ~15 MB for existing users with *AI Engineering*) | About 200 accounts active in the last 45 days fit (plus premium), less whatever users add. Alert at 80%; if active accounts alone approach it, move to a paid plan. |
 | **One user reads or overwrites another's files** | File paths are a fixed rule (`{uid}/{source_id}`), never sent by the browser; Storage policies check the user's folder and an own pending source; `tutor-index` builds the path itself before minting a URL; two-user security tests gate steps 2 and 5. |
 | **An active user's account is deleted by mistake** | Activity recorded on every app load and turn; re-check right before deleting; at most 50 per run; the run stops above 20 accounts and 20% of free accounts until the owner approves; `never_delete` for test and owner accounts; no deletion until a warning went out at least 6 days earlier. Deletion cannot be undone. |
 | **Free buttons abused for model calls** | Button ids with server-written text; only while a question is open; one Hint per question; the site-wide daily cap as a backstop. If abuse shows up in `activity_log`, add a per-user daily limit then. |
-| **Embedding and chat cost** | 100 messages/month per user; 25 MB knowledge base per user; existing site-wide daily cap stays. |
+| **Embedding and chat cost** | 100 messages/month and a 25 MB knowledge base per free user; existing site-wide daily cap stays. |
 | **Migration breaks existing chats or quiz history** | One transaction, rehearsed on a copy; per-user chat and attempt counts must match before and after. |
 | **Per-lesson split changes agent behavior** | Collection alias, citation trim, fixed lesson names; re-run the judged evals. |
 | **Quiz mode stuck open** | **End quiz** always visible while open; a new `start_quiz` replaces the open question. |
@@ -1083,6 +1106,8 @@ committed. Chat, simulated learner and judge run on the Codex subscription, not 
   blocked.
 
 #### New: Socratic tutor (Learn mode)
+
+> Retired on 2027-01-01 with the grades and levels it measured: see the note in §3.7.
 
 **Chapters under test**
 
@@ -1197,8 +1222,9 @@ Not in v1. If usage shows demand (many users hitting the message or storage limi
 could raise the limits (more messages, more space, more projects). The Free-plan limits in L10 are designed so a
 paid tier is a change of numbers per user, not a redesign. A paid tier would also need a paid Supabase plan for
 storage beyond 1 GB. Premium accounts are never deleted for inactivity (L14), and their limits are the `premium`
-branch of `limit_value()`. Built so far: a `premium` plan with unlimited new projects a month (set by the owner in
-app_metadata, no billing).
+branch of `limit_value()`. Built so far: a `premium` plan with unlimited messages, new projects, knowledge base
+and file storage (set by the owner in app_metadata, no billing). The safety limits, the site-wide daily cap and the
+pause at 95% (§4.5.1) still apply to it.
 
 ---
 

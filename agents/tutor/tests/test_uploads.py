@@ -23,7 +23,7 @@ from agents.tutor.server import app
 from agents.tutor.tests.conftest import JWT_SECRET, TEST_URL, project, user
 from agents.tutor.tests.test_projects import as_user, chunk, ensure, templates
 from agents.tutor.tests.test_server import rest_url, wait_for_functions  # noqa: F401 (rest_url is a fixture)
-from agents.tutor.tests.test_shell import call
+from agents.tutor.tests.test_shell import call, premium
 
 MiB = 1024 * 1024
 SECRET = "s3cret"
@@ -161,6 +161,20 @@ def test_insert_refuses_when_the_knowledge_base_is_full(conn):
         add_pdf(conn, uid, pid)
 
 
+def fill(conn, pid: uuid.UUID) -> None:
+    """An indexed source over the free plan's 25 MB of both files and knowledge base."""
+    conn.execute("INSERT INTO sources (project_id, name, kind, origin, status, byte_size, db_bytes) "
+                 "VALUES (%s, 'full.pdf', 'pdf', 'x', 'ready', %s, %s)", (pid, 30 * MiB, 30 * MiB))
+
+
+def test_premium_insert_has_no_space_limit_but_keeps_the_file_limit(conn):
+    premium(conn, uid := user(conn))
+    fill(conn, pid := project(conn))
+    add_pdf(conn, uid, pid, size=25 * MiB)
+    with pytest.raises(psycopg.errors.RaiseException, match="This PDF is over 25 MB"):
+        add_pdf(conn, uid, pid, size=25 * MiB + 1)
+
+
 def test_starter_content_takes_no_space(conn):
     templates(conn)
     ensure(conn, uid := user(conn))
@@ -198,6 +212,14 @@ def test_uploads_pause_at_95_percent_of_storage(conn, storage):
     conn.execute("INSERT INTO storage.objects (bucket_id, name, metadata) "
                  "VALUES ('kb-files', 'other/x.pdf', jsonb_build_object('size', (0.96 * 1024 * 1024 * 1024)::bigint))")
     assert conn.execute("SELECT tutor.capacity_paused()").fetchone()[0]
+    with pytest.raises(psycopg.errors.RaiseException, match="Uploads are paused"):
+        add_pdf(conn, uid, pid)
+
+
+def test_premium_uploads_pause_at_capacity_too(conn):
+    premium(conn, uid := user(conn))
+    conn.execute("INSERT INTO sources (project_id, name, kind, origin, status, byte_size) "
+                 "VALUES (%s, 'x', 'pdf', 'x', 'ready', 0.96 * 1024 * 1024 * 1024)", (pid := project(conn),))
     with pytest.raises(psycopg.errors.RaiseException, match="Uploads are paused"):
         add_pdf(conn, uid, pid)
 
@@ -404,6 +426,18 @@ def test_reserve_fails_too_big_before_embedding(conn):
     assert not st.reserve_source_bytes(sid, lease, 2 * MiB)
     r = source_row(conn, sid)
     assert (r["status"], r["meta"]["error"], r["db_bytes"]) == ("failed", "too_big", 0)
+
+
+def test_premium_indexes_past_the_free_space(conn):
+    st = stores.local(conn)
+    uid, pid, sid = pending(conn)
+    premium(conn, uid)
+    fill(conn, pid)
+    claim = st.claim_source(sid, uid, 2 * MiB)
+    assert claim["claimed"]
+    assert st.reserve_source_bytes(sid, claim["lease"], 2 * MiB)
+    r = source_row(conn, sid)
+    assert (r["status"], r["byte_size"], r["db_bytes"]) == ("indexing", 2 * MiB, 2 * MiB)
 
 
 def test_a_stale_job_is_taken_over_and_can_no_longer_write(conn):

@@ -1,6 +1,6 @@
 # ruff: noqa: F811  (pytest fixtures imported from test_server are test parameters)
-"""Learn mode end to end below the browser: the SQL functions (start_learn_session, learn_chapters, learn_context,
-save_learn_turn, restart_learn) and /turn on a Learn chat, over both store transports."""
+"""Learn end to end below the browser: the SQL functions (start_learn_session, learn_chapters, learn_context,
+restart_learn) and /turn on a Learn chat, over both store transports."""
 
 import json
 import uuid
@@ -9,9 +9,9 @@ import psycopg
 import pytest
 from pydantic_ai.models.function import FunctionModel
 
-from agents.tutor import db, learn
+from agents.tutor import db
 from agents.tutor import store as stores
-from agents.tutor.learn_agent import learn_agent
+from agents.tutor.learn_agent import SKILL, learn_agent, session_instructions
 from agents.tutor.tests.conftest import project, user
 from agents.tutor.tests.test_projects import as_user, chunk
 from agents.tutor.tests.test_server import (  # noqa: F401
@@ -62,11 +62,11 @@ def test_start_learn_session_creates_once_per_chapter_with_the_starting_state(co
     other = start(conn, m["uid"], m["pdf"], "2. Later")
     lesson = start(conn, m["uid"], m["web"])
     assert len({chat, other, lesson}) == 3
-    row = conn.execute("SELECT kind, learn_source_id, learn, title, project_id FROM chats WHERE id = %s",
+    row = conn.execute("SELECT kind, learn_source_id, learn->>'chapter', title, project_id FROM chats WHERE id = %s",
                        (chat,)).fetchone()
-    assert row == ("learn", m["pdf"], learn.initial("1. Basics", 5), "1. Basics", m["pid"])
-    assert conn.execute("SELECT title, learn FROM chats WHERE id = %s", (lesson,)).fetchone() == (
-        "Lesson", learn.initial(None, 4))
+    assert row == ("learn", m["pdf"], "1. Basics", "1. Basics", m["pid"])
+    assert conn.execute("SELECT title, learn->'chapter' FROM chats WHERE id = %s", (lesson,)).fetchone() == (
+        "Lesson", None)
 
 
 @pytest.mark.parametrize("which,chapter,goal", [("pdf", None, 4), ("pdf", "9. Nope", 4), ("web", "Lesson", 4),
@@ -115,42 +115,44 @@ def learn_store(conn, kind, request) -> stores.Store:
 
 
 @pytest.mark.parametrize("kind", ["local", "rest"])
-def test_learn_context_save_and_restart_through_the_store(conn, kind, request, monkeypatch):
+def test_learn_context_and_restart_through_the_store(conn, kind, request, monkeypatch):
     monkeypatch.setattr(stores, "REST_PATH", "")
     m = material(conn)
     chat = start(conn, m["uid"], m["pdf"], "1. Basics")
     store = learn_store(conn, kind, request)
     ctx = store.learn_context(chat, m["uid"])
-    assert (ctx.source_id, ctx.source, ctx.source_kind, ctx.chapter, ctx.words) == (m["pdf"], "Book", "pdf",
-                                                                                     "1. Basics", 12)
-    assert ctx.outline == PDF_OUTLINE and ctx.state == learn.initial("1. Basics", 4)
+    assert (ctx.source_id, ctx.source, ctx.source_kind, ctx.chapter) == (m["pdf"], "Book", "pdf", "1. Basics")
+    assert ctx.outline == PDF_OUTLINE
+    assert [(p.section_path, p.text, p.source) for p in ctx.passages] == [  # in reading order, this chapter only
+        (path, "one two three", "Book") for path in PDF_OUTLINE]
     assert store.learn_context(chat, user(conn, "b@test")) is None
     assert store.learn_context(uuid.uuid4(), m["uid"]) is None
-    claim = store.claim_chat(chat, m["uid"])
-    assert claim.chat.kind == "learn"
-    new = {**ctx.state, "turn": 1}
-    assert store.save_learn_turn(chat, m["uid"], 0, [], {"mode": "learn"}, new)
-    assert not store.save_learn_turn(chat, m["uid"], 5, [], {"mode": "learn"}, new)  # stale length
-    assert conn.execute("SELECT learn, turn_state, busy_until FROM chats WHERE id = %s", (chat,)).fetchone() == (
-        new, {"mode": "learn"}, None)
-    assert store.restart_learn(chat, m["uid"], learn.initial("1. Basics", 4))
-    assert not store.restart_learn(chat, user(conn, "b@test"), {})
-    assert conn.execute("SELECT learn, history FROM chats WHERE id = %s", (chat,)).fetchone() == (
-        learn.initial("1. Basics", 4), [])
+    assert store.claim_chat(chat, m["uid"]).chat.kind == "learn"
+    assert not store.restart_learn(chat, user(conn, "b@test"), "1. Basics")
+    assert store.restart_learn(chat, m["uid"], "1. Basics")
+    assert conn.execute("SELECT learn, history, busy_until FROM chats WHERE id = %s", (chat,)).fetchone() == (
+        {"chapter": "1. Basics"}, [], None)
+    assert store.learn_context(chat, m["uid"]) == ctx  # still the same chapter
     store.close() if kind == "rest" else None
+
+
+def test_a_chapter_too_long_to_load_comes_with_its_outline_only(conn):
+    m = material(conn)
+    chat = start(conn, m["uid"], m["pdf"], "1. Basics")
+    conn.execute("UPDATE chunks SET text = repeat('x', 30000) WHERE source_id = %s", (m["pdf"],))
+    assert db.local(conn).learn_context(chat, m["uid"]).passages is not None  # 120,000 characters still load
+    conn.execute("UPDATE chunks SET text = repeat('x', 30001) WHERE source_id = %s", (m["pdf"],))
+    ctx = db.local(conn).learn_context(chat, m["uid"])
+    assert ctx.passages is None and ctx.outline == PDF_OUTLINE
+    brief = session_instructions(ctx)
+    assert "search_sources(source='Book', chapter='1. Basics')" in brief and "- 1. Basics › Caching" in brief
 
 
 # --- /turn ---
 
-SUBSKILLS = {"subskills": [{"name": n, "sections": [p]} for n, p in zip(["Tokens", "Sampling", "Attention", "Caching"],
-                                                                         PDF_OUTLINE)]}
-
-
-def learn_chat(conn, state: dict | None = None, history: bool = False) -> tuple[uuid.UUID, uuid.UUID]:
+def learn_chat(conn, history: bool = False) -> tuple[uuid.UUID, uuid.UUID]:
     m = material(conn)
     chat = start(conn, m["uid"], m["pdf"], "1. Basics")
-    if state is not None:
-        conn.execute("UPDATE chats SET learn = %s::jsonb WHERE id = %s", (json.dumps(state), chat))
     if history:
         from pydantic_ai.messages import ModelRequest, ModelResponse, TextPart, UserPromptPart
         db.save_history(conn, chat, [ModelRequest(parts=[UserPromptPart("Let's begin.")]),
@@ -158,133 +160,65 @@ def learn_chat(conn, state: dict | None = None, history: bool = False) -> tuple[
     return m["uid"], chat
 
 
-def saved(conn, chat) -> dict:
-    return conn.execute("SELECT learn FROM chats WHERE id = %s", (chat,)).fetchone()[0]
-
-
-def test_a_learn_turn_runs_the_learn_agent_and_saves_the_state_the_tools_made(client, conn):
+def test_a_learn_turn_is_the_skill_the_chapter_and_one_search_tool(client, conn):
+    from pydantic_ai.messages import ModelResponse, TextPart
     uid, chat = learn_chat(conn)
-    prompts = []
-    calls = [("set_subskills", SUBSKILLS),
-             ("record_check", {"subskills": ["Tokens"], "result": "correct", "kind": "diagnostic", "difficulty": 2})]
-    with learn_agent().override(model=tools_then(calls, "First: what does a tokenizer produce?", prompts)):
-        r = turn(client, uid, chat, "Let's begin.", via="starter")
-    assert r.status_code == 200, r.text
-    body = r.json()
-    assert (body["mode"], body["suggestions"], body["quiz_section"]) == ("learn", [], None)
-    assert body["learn"] == {"phase": "diagnostic", "goal_level": 4, "diagnostic_checks": 1, "question_open": True,
-                             "hint_used": False, "next_action": "answer",
-                             "subskills": [{"name": "Tokens", "level": 2, "placed": True, "gaps": []},
-                                           {"name": "Sampling", "level": 0, "placed": False, "gaps": []},
-                                           {"name": "Attention", "level": 0, "placed": False, "gaps": []},
-                                           {"name": "Caching", "level": 0, "placed": False, "gaps": []}]}
-    s = saved(conn, chat)
-    assert s["turn"] == 1 and s["question_open"] and [c["subskills"] for c in s["checks"]] == [["Tokens"]]
-    assert chat_rows(conn, chat) == [("user", "Let's begin."), ("assistant", "First: what does a tokenizer produce?")]
-    assert prompts[0] == "Let's begin."
-    ((outcome, meta),) = turn_rows(conn)
-    assert outcome == "ok" and meta["mode"] == "learn" and meta["phase"] == "diagnostic"
-    assert conn.execute("SELECT counted FROM activity_log").fetchall() == [(True,)]
-    assert busy_until(conn, chat) is None
-
-
-def test_the_learn_agent_sees_its_session_and_refusals_come_back_as_tool_results(client, conn):
-    uid, chat = learn_chat(conn)
-    seen = {}
+    seen = []
 
     def model(messages, info):
-        from pydantic_ai.messages import ModelResponse, TextPart, ToolCallPart, ToolReturnPart
-        seen["instructions"] = info.instructions
-        returns = [p for m in messages for p in m.parts if isinstance(p, ToolReturnPart)]
-        if returns:
-            return ModelResponse(parts=[TextPart(str(returns[-1].content))])
-        return ModelResponse(parts=[ToolCallPart("set_phase", {"phase": "final"})])
+        seen.append((messages, info))
+        return ModelResponse(parts=[TextPart("What does a tokenizer produce?")])
 
     with learn_agent().override(model=FunctionModel(model)):
         r = turn(client, uid, chat, "Let's begin.", via="starter")
-    assert r.json()["reply"].startswith("Refused") and saved(conn, chat)["phase"] == "diagnostic"
-    assert "1. Basics › Caching" in seen["instructions"] and "set_subskills first" in seen["instructions"]
-    assert "Socratic" in seen["instructions"]
+        assert turn(client, uid, chat, "Pieces of words.").status_code == 200
+    assert r.status_code == 200, r.text
+    assert r.json() == {"reply": "What does a tokenizer produce?", "chat_id": str(chat), "mode": "learn",
+                        "suggestions": [], "quiz_section": None}
+    (_, first), (messages, second) = seen
+    assert SKILL in first.instructions and "Trigger phrases" not in first.instructions
+    assert "'1. Basics'" in first.instructions and "[Book › 1. Basics › Caching" in first.instructions
+    assert "2. Later" not in first.instructions  # only this chapter
+    assert first.instructions == second.instructions  # so the prompt cache holds the chapter
+    assert [t.name for t in first.function_tools] == ["search_sources"]
+    assert len(messages) == 3  # the whole conversation
+    assert chat_rows(conn, chat) == [("user", "Let's begin."), ("assistant", "What does a tokenizer produce?"),
+                                     ("user", "Pieces of words."), ("assistant", "What does a tokenizer produce?")]
+    assert conn.execute("SELECT turn_state FROM chats WHERE id = %s", (chat,)).fetchone()[0]["mode"] == "learn"
+    assert [(o, m["mode"]) for o, m in turn_rows(conn)] == [("ok", "learn")] * 2
+    assert conn.execute("SELECT counted FROM activity_log").fetchall() == [(True,)] * 2
+    assert busy_until(conn, chat) is None
 
 
-def question_open(state=None) -> dict:
-    return {**(state or learn.initial("1. Basics", 4)), "question_open": True}
-
-
-def test_idk_and_hint_are_free_and_need_an_open_question(client, conn):
-    uid, chat = learn_chat(conn, history=True)
-    used_up(conn, uid)
-    with learn_agent().override(model=FunctionModel(never)):
-        for button in ("idk", "hint"):
-            r = turn(client, uid, chat, via="button", button=button)
-            assert r.status_code == 409 and r.json() == {"error": "no Learn question is open"}, button
-    conn.execute("UPDATE chats SET learn = %s::jsonb WHERE id = %s", (json.dumps(question_open()), chat))
-    prompts = []
-    with learn_agent().override(model=tools_then([], "Think about the vocabulary. What does it map text to?",
-                                                 prompts)):
-        r = turn(client, uid, chat, via="button", button="hint")
-    assert r.status_code == 200 and r.json()["learn"]["hint_used"] and prompts == ["Give me a hint."]
-    with learn_agent().override(model=FunctionModel(never)):
-        r = turn(client, uid, chat, via="button", button="hint")
-    assert r.status_code == 409 and r.json() == {"error": "hint already used for this question"}
-    assert saved(conn, chat)["events"] == [{"kind": "hint", "turn": 1}]
-    assert conn.execute("SELECT counted FROM activity_log WHERE meta->>'button' = 'hint'").fetchall() == [(False,)]
-
-
-@pytest.mark.parametrize("button,text", [("just_tell_me", "Just tell me."), ("harder", "Make the questions harder."),
-                                         ("easier", "Make the questions easier.")])
-def test_just_tell_me_harder_and_easier_are_counted(client, conn, button, text):
-    uid, chat = learn_chat(conn, question_open(), history=True)
-    prompts = []
-    with learn_agent().override(model=tools_then([], "Tokens are ids. Now: why do counts matter?", prompts)):
-        assert turn(client, uid, chat, via="button", button=button).status_code == 200
-    assert prompts[0] == text
-    assert conn.execute("SELECT counted FROM activity_log").fetchall() == [(True,)]
-
-
-def test_start_over_makes_no_model_call_is_free_and_resets_the_session(client, conn, monkeypatch):
+def test_start_over_makes_no_model_call_is_free_and_empties_the_session(client, conn, monkeypatch):
     from agents.tutor import server
 
     monkeypatch.setattr(server, "DAILY_LIMIT", 0)
-    uid, chat = learn_chat(conn, {**learn.initial("1. Basics", 5), "turn": 7, "phase": "learning"}, history=True)
+    uid, chat = learn_chat(conn, history=True)
     used_up(conn, uid)
     with learn_agent().override(model=FunctionModel(never)):
         r = turn(client, uid, chat, via="button", button="start_over")
-    assert r.status_code == 200
-    assert r.json()["reply"] == "" and r.json()["learn"]["next_action"] == "start"
-    assert saved(conn, chat) == learn.initial("1. Basics", 5) and chat_rows(conn, chat) == []
-    assert busy_until(conn, chat) is None
+    assert r.status_code == 200 and (r.json()["reply"], r.json()["mode"]) == ("", "learn")
+    assert chat_rows(conn, chat) == [] and busy_until(conn, chat) is None
     assert turn_rows(conn)[-1] == ("ok", {"via": "button", "button": "start_over", "mode": "learn"})
     today = conn.execute("SELECT tutor.begin_turn(gen_random_uuid(), NULL, '{}')").fetchone()[0]["today"]
     assert today == 101  # the 100 used up plus this probe: start_over doesn't count against the daily cap
 
 
-def test_a_mastered_session_refuses_plain_turns_until_review(client, conn):
-    state = {**learn.initial("1. Basics", 4), "phase": "mastered"}
-    uid, chat = learn_chat(conn, state, history=True)
-    with learn_agent().override(model=FunctionModel(never)):
-        r = turn(client, uid, chat, "One more?")
-    assert r.status_code == 409 and r.json() == {"error": learn.MASTERED}
-    with learn_agent().override(model=tools_then([], "Quick review: why do token counts matter?")):
-        r = turn(client, uid, chat, via="button", button="review")
-    assert r.status_code == 200 and saved(conn, chat)["review"]
-    assert r.json()["learn"]["next_action"] == "answer"
-
-
-def test_learn_buttons_are_refused_in_plain_chats_and_end_quiz_in_learn(client, conn):
+def test_start_over_is_refused_in_plain_chats_and_quiz_buttons_in_learn(client, conn):
     from agents.tutor.tests.test_chats import new_chat
 
     plain = new_chat(conn, uid := user(conn))
-    for button in ("just_tell_me", "harder", "easier", "review", "start_over"):
-        r = turn(client, uid, plain, via="button", button=button)
-        assert r.status_code == 409 and r.json() == {"error": "that button is only for Learn sessions"}, button
-    _, chat = learn_chat(conn, question_open(), history=True)
-    r = turn(client, uid, chat, via="button", button="end_quiz")
-    assert r.status_code == 409 and r.json() == {"error": learn.QUIZ_ONLY}
+    r = turn(client, uid, plain, via="button", button="start_over")
+    assert r.status_code == 409 and r.json() == {"error": "that button is only for Learn sessions"}
+    _, chat = learn_chat(conn, history=True)
+    for button in ("idk", "hint", "end_quiz"):
+        r = turn(client, uid, chat, via="button", button=button)
+        assert r.status_code == 409 and r.json() == {"error": "no quiz question is open"}, button
     assert turn_rows(conn) == []
 
 
-def test_a_failed_learn_turn_saves_no_state(client, conn):
+def test_a_failed_learn_turn_saves_nothing(client, conn):
     uid, chat = learn_chat(conn)
 
     def broken(_messages, _info):
@@ -292,98 +226,35 @@ def test_a_failed_learn_turn_saves_no_state(client, conn):
 
     with learn_agent().override(model=FunctionModel(broken)):
         assert turn(client, uid, chat, "Let's begin.", via="starter").status_code == 502
-    assert saved(conn, chat) == learn.initial("1. Basics", 4) and busy_until(conn, chat) is None
+    assert chat_rows(conn, chat) == [] and busy_until(conn, chat) is None
 
 
-# --- round reviews ---
+def test_learn_asks_astra_for_medium_effort(monkeypatch):
+    from openai.resources.responses import AsyncResponses
+    from pydantic_ai import Agent
 
-def finished_round(conn, results=("partial", *["correct"] * 9)) -> tuple[uuid.UUID, uuid.UUID]:
-    """Ten opening answers (the third after a hint), each its own turn, saved with their conversation."""
-    from datetime import UTC, datetime
+    from agents.tutor.learn_agent import LEARN_MODEL, LEARN_SETTINGS
+    sent = {}
 
-    from pydantic_ai.messages import ModelRequest, ModelResponse, TextPart, UserPromptPart
-    now = datetime(2026, 12, 27, tzinfo=UTC)
-    s = learn.start_turn(learn.initial("1. Basics", 4), None, now)
-    s, _ = learn.set_subskills(s, SUBSKILLS["subskills"], PDF_OUTLINE, 12)
-    said = [("Let's begin.", "Ten questions.\n\nQuestion 1?")]
-    for i, r in enumerate(results, 1):
-        if i == 3:
-            s = learn.start_turn(s, "hint", now)
-            said.append(("Give me a hint.", "Think smaller. What then?"))
-        s = learn.start_turn(s, None, now)
-        name = ["Tokens", "Sampling", "Attention", "Caching"][i % 4]
-        s, msg = learn.record_check(s, [name], r, "diagnostic", 2, "misses why", 0)
-        assert msg.startswith("Recorded"), msg
-        said.append((f"Answer {i}", f"Noted.\n\nQuestion {i + 1}?"))
-    uid, chat = learn_chat(conn, question_open(s))
-    db.save_history(conn, chat, [m for a, b in said for m in (ModelRequest(parts=[UserPromptPart(a)]),
-                                                              ModelResponse(parts=[TextPart(b)]))])
-    return uid, chat
+    async def create(self, **body):
+        sent.update(body)
+        raise RuntimeError("not sent")
+    monkeypatch.setattr(AsyncResponses, "create", create)
+    monkeypatch.setenv("OPENAI_API_KEY", "x")
+    assert LEARN_MODEL.endswith(":gpt-6.3-astra") and learn_agent().model_settings == LEARN_SETTINGS
+    with pytest.raises(RuntimeError, match="not sent"):  # the live site's provider; no request leaves
+        Agent("openai:gpt-6.3-astra", model_settings=LEARN_SETTINGS).run_sync("hi")
+    assert sent["model"] == "gpt-6.3-astra" and sent["reasoning"] == {"effort": "medium"}
 
 
-def reviewer(n=10, complete=False, prompts=None):
-    from pydantic_ai.messages import ModelResponse, ToolCallPart
+@pytest.mark.parametrize("query", ["", "  "])
+def test_an_empty_search_is_answered_not_sent(monkeypatch, query):
+    import asyncio
+    from types import SimpleNamespace
 
-    def model(messages, info):
-        if prompts is not None:
-            prompts.append(messages[0].parts[-1].content)
-        return ModelResponse(parts=[ToolCallPart(info.output_tools[0].name, {"response": [
-            {"answer": f"Real {i} [Book › 1. Basics › Tokens]", "missing": "You left out why.", "complete": complete}
-            for i in range(1, n + 1)]})])
-    return FunctionModel(model)
-
-
-@pytest.fixture
-def no_embedding(monkeypatch):
-    from agents.tutor import ingest
+    from agents.tutor import agent, ingest
 
     async def embed(_text):
-        return [0.0] * 1535 + [1.0]
+        raise AssertionError("the embeddings API rejects an empty string")
     monkeypatch.setattr(ingest, "embed_query", embed)
-
-
-def test_a_round_review_is_free_and_saved_beside_an_unchanged_conversation(client, conn, no_embedding):
-    from agents.tutor.learn_review import review_agent
-    uid, chat = finished_round(conn)
-    used_up(conn, uid)
-    before, prompts = chat_rows(conn, chat), []
-    with review_agent().override(model=reviewer(prompts=prompts)), learn_agent().override(model=FunctionModel(never)):
-        r = turn(client, uid, chat, via="button", button="round_review")
-        assert r.status_code == 200, r.text
-        assert r.json()["reply"] == "" and r.json()["learn"]["question_open"]
-        again = turn(client, uid, chat, via="button", button="round_review")
-    assert again.status_code == 409 and again.json() == {"error": learn.NO_ROUND}
-    assert chat_rows(conn, chat) == before and busy_until(conn, chat) is None
-    (review,) = saved(conn, chat)["reviews"]
-    assert [(i["question"], i["reply"]) for i in review["items"]] == [
-        (f"Question {i}?", f"Answer {i}") for i in range(1, 11)]  # the hint before the third is skipped
-    assert review["items"][0] == {"question": "Question 1?", "reply": "Answer 1", "result": "partial", "raised": False,
-                                  "answer": "Real 1 [Book › 1. Basics › Tokens]", "missing": "You left out why."}
-    assert "1. Question: Question 1?" in prompts[0] and "one two three" in prompts[0]
-    assert "2. Later" not in prompts[0]  # only this chapter's passages
-    assert conn.execute("SELECT counted FROM activity_log WHERE meta->>'button' = 'round_review'").fetchall() == [
-        (False,)]
-
-
-def test_a_failed_review_changes_nothing_and_can_be_retried(client, conn, no_embedding):
-    from agents.tutor.learn_review import review_agent
-    uid, chat = finished_round(conn)
-    before = saved(conn, chat)
-    with review_agent().override(model=reviewer(n=9)):  # never one item per question
-        assert turn(client, uid, chat, via="button", button="round_review").status_code == 502
-    assert saved(conn, chat) == before and busy_until(conn, chat) is None
-    with review_agent().override(model=reviewer(complete=True)):
-        r = turn(client, uid, chat, via="button", button="round_review")
-    assert r.status_code == 200 and saved(conn, chat)["checks"][0]["result"] == "correct"
-
-
-def test_a_round_review_needs_a_finished_round_of_a_learn_chat(client, conn):
-    uid, chat = learn_chat(conn, history=True)
-    r = turn(client, uid, chat, via="button", button="round_review")
-    assert r.status_code == 409 and r.json() == {"error": learn.NO_ROUND}
-
-
-def test_a_reviewed_question_leaves_out_its_worked_example():
-    from agents.tutor.learn_review import asked
-    turns = [("Let's begin.", "Right.\n```example\nCase: C\n\n1. App: a\n```\nWhat happens here?"), ("It stops.", "Yes.")]
-    assert asked(turns, 2) == ("What happens here?", "It stops.")
+    assert asyncio.run(agent.search_sources(SimpleNamespace(deps=None), query)) == agent.EMPTY_QUERY

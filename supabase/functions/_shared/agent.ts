@@ -1,12 +1,13 @@
 // Logic shared by the tutor-turn and tutor-wake Edge Functions. Network, sleep, env and auth are injected so the
 // tests run offline.
 //
-// Daytona REST API (verified 2026-12-19 against https://www.daytona.io/docs/en/tools/api.md, the OpenAPI spec
-// https://www.daytona.io/docs/openapi.json and https://www.daytona.io/docs/en/preview.md):
-//   GET  /sandbox/{id}                      → Sandbox {state: "started" | "stopped" | "archived" | ...}
-//   POST /sandbox/{id}/start                → starts, restores from archived, or resumes from paused
-//   GET  /sandbox/{id}/ports/{port}/preview-url → {sandboxId, url, token}; send token as x-daytona-preview-token
-// Auth: Authorization: Bearer <DAYTONA_API_KEY>. A stop/start issues a new preview token, so fetch it per call.
+// Daytona v2 REST API (checked 2026-12-31 against the OpenAPI contract
+// https://github.com/daytona/clients/blob/HEAD/contract/api-openapi.json, https://www.daytona.com/docs/lifecycle.md and
+// https://www.daytona.com/docs/preview.md):
+//   GET  /sandboxes/{id}                         → Sandbox {status: "running" | "stopped" | "paused" | ...}
+//   POST /sandboxes/{id}/start                   → 202; cold-boots a stopped or paused sandbox; 409 if it can't start now
+//   POST /sandboxes/{id}/ports/{port}/preview-url → 201 {url, token}; send token as x-daytona-preview-token
+// Auth: Authorization: Bearer <DAYTONA_API_KEY>. A preview token expires after 1 hour, so fetch it per call.
 
 export type Env = Readonly<Record<string, string | undefined>>;
 export type Fetch = typeof globalThis.fetch;
@@ -28,12 +29,12 @@ export interface AgentBase {
   headers: Record<string, string>;
 }
 
-const DAYTONA_API = "https://app.daytona.io/api";
+const DAYTONA_API = "https://api.daytona.com";
 const AGENT_PORT = 8000;
 const POLL_MS = 2000;
 const WAKE_TIMEOUT_MS = 120_000;
 const HEALTH_TIMEOUT_MS = 5000;
-const START_STATES = new Set(["stopped", "archived", "paused"]);
+const START_STATES = new Set(["stopped", "paused"]);
 const ASLEEP = "asleep";
 const NOT_AWAKE = "the tutor didn't wake up";
 // After the request reached the agent it may still be running the turn, so the browser must not resend it blindly.
@@ -56,20 +57,27 @@ function required(env: Env, name: string): string {
   return value;
 }
 
-async function daytona(env: Env, fetch: Fetch, method: string, path: string): Promise<Record<string, unknown>> {
+/** One Daytona API call. An error status throws, except `allowed`. */
+async function daytona(
+  env: Env,
+  fetch: Fetch,
+  method: string,
+  path: string,
+  allowed?: number,
+): Promise<Record<string, unknown>> {
   const id = encodeURIComponent(required(env, "DAYTONA_SANDBOX_ID"));
-  const res = await fetch(`${DAYTONA_API}/sandbox/${id}${path}`, {
+  const res = await fetch(`${DAYTONA_API}/sandboxes/${id}${path}`, {
     method,
     headers: { authorization: `Bearer ${required(env, "DAYTONA_API_KEY")}` },
   });
-  if (!res.ok) throw new HttpError(502, `Daytona said ${res.status}`);
+  if (!res.ok && res.status !== allowed) throw new HttpError(502, `Daytona said ${res.status}`);
   return await res.json();
 }
 
 /** Where the agent listens: AGENT_URL locally, else the sandbox's preview URL plus its token. */
 export async function agentBase(env: Env, fetch: Fetch): Promise<AgentBase> {
   if (env.AGENT_URL) return { url: env.AGENT_URL.replace(/\/+$/, ""), headers: {} };
-  const preview = await daytona(env, fetch, "GET", `/ports/${AGENT_PORT}/preview-url`);
+  const preview = await daytona(env, fetch, "POST", `/ports/${AGENT_PORT}/preview-url`);
   return {
     url: String(preview.url).replace(/\/+$/, ""),
     headers: { "x-daytona-preview-token": String(preview.token), "x-daytona-skip-preview-warning": "true" },
@@ -94,15 +102,15 @@ export async function wake(env: Env, fetch: Fetch, sleep: Sleep, now: Now): Prom
   const deadline = now() + WAKE_TIMEOUT_MS; // wall clock, so the Daytona calls count too (Edge limit ~150 s)
   let woke = false;
   if (!env.AGENT_URL) {
-    const { state } = await daytona(env, fetch, "GET", "");
-    // ponytail: other transitional states (starting, stopping, ...) just wait out the poll; a sandbox caught
+    const { status } = await daytona(env, fetch, "GET", "");
+    // ponytail: other transitional states (booting, stopping, ...) just wait out the poll; a sandbox caught
     // mid-stop times out and the browser's next wake starts it.
-    if (START_STATES.has(String(state))) {
-      await daytona(env, fetch, "POST", "/start");
+    if (START_STATES.has(String(status))) {
+      await daytona(env, fetch, "POST", "/start", 409); // 409: e.g. another request is already starting it
       woke = true;
     }
   }
-  const base = await agentBase(env, fetch); // after start: a restart issues a new preview token
+  const base = await agentBase(env, fetch);
   while (now() < deadline) {
     if (await healthy(base, fetch, Math.min(HEALTH_TIMEOUT_MS, deadline - now()))) return { woke };
     if (now() + POLL_MS >= deadline) break;
@@ -143,8 +151,8 @@ export async function turn(env: Env, fetch: Fetch, userId: string, body: unknown
 //   string `error`, any status   → as is (the agent's errors, 400 bad body included)
 //   2xx with a JSON body         → as is (the reply)
 //   500 / 502 / 504, no `error`  → as is, NO_ANSWER (a crash or gateway timeout: the turn may still save)
-//   anything else                → 503 asleep (e.g. Daytona's JSON 400 SANDBOX_NOT_RUNNING); the browser wakes it,
-//                                  and resends only if it really was asleep
+//   anything else                → 503 asleep (e.g. Daytona's JSON 409 SANDBOX_NOT_RUNNING or 503
+//                                  SANDBOX_WAKING); the browser wakes it, and resends only if it really was asleep
 function relay(status: number, data: unknown): Response {
   const error = (data as { error?: unknown } | undefined)?.error;
   if (status === 401 && typeof error === "string") return jsonResponse(500, { error: "the tutor is misconfigured" });

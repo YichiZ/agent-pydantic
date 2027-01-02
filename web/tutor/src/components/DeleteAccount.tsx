@@ -8,7 +8,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { deleteMyAccount } from '@/lib/projects'
 
-/** The rule users see on Settings and Profile (design doc §4.7). */
+/** The rule users see on Settings and Profile, except premium ones, who are never deleted (design doc §4.7). */
 export const INACTIVE_RULE = 'Free accounts with no activity for 45 days are deleted. We email you a week before, and opening the app keeps your account.'
 
 /** Settings → Delete my account: typing the account's email confirms; the clean-up job deletes it within a day. */

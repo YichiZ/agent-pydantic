@@ -18,9 +18,10 @@ In the web app:
   them in the background (`indexing.py`, `links.py`).
 - **Chats.** Answers carry citation chips (the section, plus the page for a PDF) and end with up to 3 follow-up chips.
 - **Quiz mode.** While a quiz question is open, **I don't know**, **Hint** and **End quiz** replace the chips.
-- **Learn (Beta).** Socratic mastery of one chapter: 10 opening questions that find the specific ideas you're missing,
-  then one question at a time aimed at those gaps, each gap after a short worked example, in rounds of 10 with a progress bar and a saved review of each round (your score, the real answers), a skill map with a level from 0 to 5 per subskill, and a final
-  check with a teach-back (`learn.py`, `learn_agent.py`).
+- **Learn (Beta).** One chapter, taught as a plain tutoring session: the instructions are the `socratic-tutor` skill
+  word for word (`skills/`) plus a few lines, and the chapter's whole text (`learn_agent.py`), on gpt-6.3-astra at
+  medium effort. The tutor runs the diagnostic, skill map, lessons and final assessment itself, in the conversation;
+  the app keeps no grades or levels. A chapter over 120,000 characters comes as its outline and is read by searching.
 - **Free-plan limits.** 100 messages a month (the free buttons don't count), 2 new projects a month, 25 MB of
   knowledge base and 25 MB of files per user, shown in Profile; a site-wide daily cap sits behind them.
 - **Clean-up.** A daily job (`tutor-cleanup`) deletes free accounts idle 45 days, a week after a warning email, and
@@ -152,8 +153,8 @@ the `tutor-turn` Edge Function (which wakes the Daytona sandbox via `tutor-wake`
 server. Every query a chat runs is a plain Postgres function in schema `tutor` (`functions.sql`); what is done with
 the rows (fusing search's two rankings, averaging mastery scores) is Python's, in `store.py`. The CLI calls them over
 its direct connection; the deployed server calls them through Supabase's REST API (`/rest/v1/rpc/<function>`) as
-role `tutor_agent`, because Daytona's Tier 1/2 sandboxes allow outbound traffic only on port 443, so Postgres
-(5432/6543) times out from there. `tutor_agent` may execute those functions and nothing else: no table grants, and
+role `tutor_agent`, because the sandbox's network policy lets it reach only Supabase's API, OpenAI and tiktoken's
+download host (`deploy/daytona.py`), so it has no route to Postgres. `tutor_agent` may execute those functions and nothing else: no table grants, and
 the browser's roles (`anon`, `authenticated`) may not execute them. A turn claims its chat for at most 150 s; a
 second message to a busy chat gets "this chat is still answering" at once, before any model call, and isn't counted.
 The Edge Functions do only what the sandbox can't: check the user's JWT, wake the sandbox, and forward the browser's
@@ -179,7 +180,7 @@ Pages (`web/tutor/src/lib/route.ts`):
 |---|---|
 | `/` | Landing page, with Log in and Join the waitlist at the top right |
 | `/login`, `/signup`, `/forgot-password` | Log in, join the waitlist, reset a password |
-| `/app`, `/app/chats`, `/app/chats/:chatId` | Chats (the default page): thread list and chat |
+| `/app`, `/app/chats`, `/app/chats/:chatId` | Chats (the default page): the chat, and the list of chats in a collapsible panel on the right |
 | `/app/learn`, `/app/learn/:chatId` | Learn: chapter list and a Learn session |
 | `/app/kb` | Knowledge Base, with a docked chat |
 | `/app/plan`, `/app/settings`, `/app/profile` | Plan (coming soon), Settings (Delete my account), Profile (usage) |
@@ -194,7 +195,7 @@ In a chat, citations show as short highlighter chips (the section, plus the page
 for screen readers), and a quiz reply that opens with a bold score (`**1/2 — Partial.**` or `**Score: 0/2.**`) gets a
 Got it / Partial / Missed badge (`web/tutor/src/lib/answer.ts`). While a reply is pending the box stays usable;
 after 20 s the status says some answers take up to a minute, and a sleeping tutor says it's waking. On phones the sidebar
-is a drawer behind the button at the top left, and on Chats a threads button opens the thread list as a drawer.
+is a drawer behind the button at the top left, and on Chats a button at the top right opens the list of chats as a drawer.
 
 Tests: `npm test` runs the unit tests (Vitest); `npm run test:e2e` runs the Playwright tests in `web/tutor/e2e/`,
 which drive the real app in Chromium against a fake Supabase (`e2e/fake-supabase.ts`), so they need no account and
@@ -264,16 +265,18 @@ A CLI on an older checkout breaks the same way.
 
 1. **Agent server on Daytona.**
    `uv run --group deploy --env-file <main checkout>/.env --env-file <prod.env> python -m agents.tutor.deploy.daytona create`
-   (the main `.env` gives `DAYTONA_API_KEY` and `OPENAI_API_KEY`; the sandbox gets no `DATABASE_URL`, it couldn't
+   (Daytona v2, https://app.daytona.com. The main `.env` gives `DAYTONA_API_KEY`, which needs read, write and delete on
+   sandboxes and `write:images`, and `OPENAI_API_KEY`; the sandbox gets no `DATABASE_URL`, it couldn't
    reach Postgres anyway). `create` refuses to run without `SUPABASE_URL`, `SUPABASE_ANON_KEY` and
    `TUTOR_AGENT_TOKEN`. `TUTOR_CHAT_MODEL` must be an
    `openai:` model such as `openai:gpt-6.1-terra`: the sandbox has no Codex login, so `create` refuses
    `openai-codex:`, and the deployed chat is billed to `OPENAI_API_KEY` (see Cost). It builds an image with the repo
-   at `main`'s current commit (`--branch` picks another), starts a private sandbox in Daytona's US region that stops
-   after 15 idle minutes, waits for `/health` and prints `DAYTONA_SANDBOX_ID=…`. The first build takes a few minutes.
-   The server is the image's entrypoint, so it comes back on every start: a stopped sandbox answered `/health` 4 s
-   after `start` (measured 2026-12-19). `status|start|stop|delete [ID]` manage it. New code needs a new `create`;
-   then update the `DAYTONA_SANDBOX_ID` secret below and `delete` the old sandbox.
+   at `main`'s current commit (`--branch` picks another), starts a private sandbox in Daytona's `us-east` region that stops
+   after 15 idle minutes (or 24 hours after a start, even if busy), waits for `/health` and prints `DAYTONA_SANDBOX_ID=…`. The first build takes a few minutes.
+   The server is the image's entrypoint, so it comes back on every start: a stopped sandbox answered `/health` about
+   3 s after a wake (measured on v2, 2026-12-31). `status|start|stop|delete [ID]` manage it. New code needs a new `create`;
+   then update the `DAYTONA_SANDBOX_ID` secret below and `delete` the old sandbox. Its image stays in Daytona and is
+   billed as storage until you delete it in the dashboard.
 2. **Edge Functions.** Put `DAYTONA_API_KEY`, `DAYTONA_SANDBOX_ID`, `TUTOR_SECRET` (the server's value) and
    `ALLOWED_ORIGIN` (the web app's address, `https://www.lifeopsapp.com`, no trailing slash; only one is accepted) in a file, then
    `supabase secrets set --project-ref <ref> --env-file <file>` and
@@ -347,11 +350,11 @@ A CLI on an older checkout breaks the same way.
   shows `access-control-allow-origin: https://www.lifeopsapp.com`; any other `Origin` gets the same value
   back, so other sites' browsers refuse the reply.
 - Sleep and wake: run the deploy script's `stop`, then send a message on the site. While stopped, Daytona's proxy answers
-  `400 SANDBOX_NOT_RUNNING`; `tutor-turn` reports that as asleep, the browser calls `tutor-wake` and resends once.
+  `409 SANDBOX_NOT_RUNNING`; `tutor-turn` reports that as asleep, the browser calls `tutor-wake` and resends once.
 - The browser's roles can't call the agent's functions: `curl -si -X POST https://<ref>.supabase.co/rest/v1/rpc/finish_turn -H "apikey: $SUPABASE_ANON_KEY" -H 'Content-Profile: tutor' -H 'content-type: application/json' -d '{"turn":0,"result":"ok","turn_meta":{}}'`
   gives `401` (permission denied); a signed-in user's token gets `403`.
 - The sandbox reaches its data (not just `/health`): get the preview URL and token with
-  `curl -s -H "Authorization: Bearer $DAYTONA_API_KEY" https://app.daytona.io/api/sandbox/$DAYTONA_SANDBOX_ID/ports/8000/preview-url`,
+  `curl -s -X POST -H "Authorization: Bearer $DAYTONA_API_KEY" https://api.daytona.com/sandboxes/$DAYTONA_SANDBOX_ID/ports/8000/preview-url`,
   then post a turn for a chat that doesn't exist:
   `curl -si -X POST <url>/turn -H "x-daytona-preview-token: <token>" -H "x-tutor-secret: $TUTOR_SECRET" -H 'content-type: application/json' -d '{"user_id":"00000000-0000-0000-0000-000000000000","chat_id":"00000000-0000-0000-0000-000000000000","text":"hi"}'`.
   `404 no such chat` means the server looked the chat up through the REST API, with no model call and nothing
@@ -362,7 +365,7 @@ A CLI on an older checkout breaks the same way.
 ### Tracing
 
 The server sends every turn's spans (model requests, tool calls and results) to Logfire. The Daytona sandbox can't
-reach Logfire (its free tier allows only a few hosts), so in the sandbox spans go sandbox → the `otel-relay` Edge
+reach Logfire (its network policy allows only a few hosts), so in the sandbox spans go sandbox → the `otel-relay` Edge
 Function → Logfire: `trace_to_logfire()` in `server.py` exports OTLP/HTTP to `$LOGFIRE_RELAY_URL/v1/traces` with
 `Authorization: $LOGFIRE_TOKEN`. The relay (`supabase/functions/_shared/otel_relay.ts`) is generic: it holds no token,
 forwards `/v1/traces|logs|metrics` with the caller's own Logfire write token, picks the region from the token
@@ -427,7 +430,8 @@ part.
   and $5 per million output tokens). A turn is usually a few thousand input tokens, so well under a cent.
   The server caps the whole site at `TUTOR_DAILY_LIMIT` turns per UTC day (default 1000), counting every turn that
   reached the model, which bounds the deployed chat at roughly $5 a day.
-- Daytona: a sandbox costs compute only while it runs (it stops after 15 idle minutes) and disk while stopped.
+- Daytona: a sandbox costs compute only while it runs (it stops after 15 idle minutes) and storage for its disk
+  while stopped and for its image.
 
 ## Evals
 
@@ -550,6 +554,10 @@ carries a prediction (`p_pass`, `why`) that is logged before its first run and n
 can prove we didn't expect. `edge_evals/confirmed.txt` lists the 39 that were predicted to pass at 0.70 or more and fail
 in at least half of all their valid trials: use it as the regression set for any fix.
 
+`edge_evals/retired.txt` lists 41 Learn cases that are skipped since Learn became a plain session (#114): they press its
+removed buttons, are scored from the grades and levels it no longer saves, or expect rules that changed. The other 388
+run, 40 of them on Learn. None has been scored on the new Learn yet.
+
 ```sh
 export DATABASE_URL=postgresql://postgres:postgres@localhost:5434/<a migrated scratch db>   # refuses any other host
 uv run python -m agents.tutor.edge_evals.run --only $(cat agents/tutor/edge_evals/confirmed.txt) --trials 3
@@ -568,17 +576,12 @@ keep concurrency at 9 or below. Results and predictions go to `data/edge-runs/` 
 Times were measured with up to 36 conversations at once, so they are upper bounds. Embeddings use the paid OpenAI key;
 their cost wasn't recorded.
 
-### Socratic eval (Learn mode)
+### Socratic eval (Learn mode, retired 2027-01-01)
 
-`--kind socratic --user EMAIL [--chapters ID …] [--personas …] [--resume N] [--concurrency N]` runs simulated
-learners (Novice, Misconceptions, Expert, Bluffer; design doc §8.2) against the real Learn agent through the
-server's Learn turn (`socratic_evals.py`), on a local copy of the database. Cases (chapter key ideas and planted
-misconceptions, from `docs/socratic-prototype-findings.md` §8) are in the gitignored
-`agents/tutor/data/evals-socratic.json`; transcripts and checker reports go to `data/eval-runs/socratic-*.json`.
-Tutor, learner and checker run on Codex ($0); only the tutor's query embeddings cost money. Grading accuracy is the
-tutor's grade against the checker's, not the learner's; the Novice may only use terms the tutor has said (checked
-in code, regenerated up to twice); a session whose learner leaked more than 3 times is re-run once, then left out.
-**Scores are provisional** until the owner hand-labels 10 transcripts to calibrate the checker (§8.2 Process 5).
+Simulated learners (Novice, Misconceptions, Expert, Bluffer; design doc §8.2) took sessions with the Learn agent and a
+checker graded them. It measured the grades, levels and phases the app used to keep, so it went when Learn became a plain
+session with none of them; the code is in git history (`socratic_evals.py`). The rounds below describe the older Learn.
+Scores are provisional: the checker was never calibrated against hand labels.
 
 Three eval-and-fix rounds on local Docker Postgres (2026-12-19). Sessions: 4 personas per chapter plus 1 resume case;
 the Novice sessions that leaked twice are left out. "Grading" is agreement with the checker (mean / worst session).
@@ -590,6 +593,9 @@ the Novice sessions that leaked twice are left out. "Grading" is agreement with 
 | 3 | llm, aie5, rag, aie6 | 17 (3 left out) | 0.95 / 0.73 | 0 | 5.4 s (122 session-min) | $0.00008 embeddings; Codex $0 | 8 of 18 |
 | 4 (2026-12-26, 10 opening questions and gaps) | llm, aie5 | 8 (1 never started, 3 cut off by model timeouts or a dropped connection) | 0.95 / 0.82 | 0 | 14.8 s, see below (130 session-min) | Codex $0 | 9 of 20 |
 | 5 (2026-12-27, missed ideas settled in the final check) | llm, aie5 | 8 (1 novice left out of the scores) | 0.96 / 0.84 | 0 | 5.8 s (58 session-min for the 7 scored) | Codex $0 | 12 of 19 |
+| 6 (2026-12-31, rounds of 5, one second try after a miss) | llm, aie5 | 8 (1 novice left out of the scores) | 0.93 / 0.65 | 0 | 5.0 s (47 session-min for the 7 scored) | under $0.0001 embeddings; Codex $0 | 9 of 19 |
+| 7 (2026-12-31, second tries must not name what was missing) | llm, aie5 | 8 (both novices left out of the scores) | 0.96 / 0.90 | 0 | 5.0 s (37 session-min for the 6 scored) | under $0.0001 embeddings; Codex $0 | 10 of 18 |
+| 8 (2026-12-31, the socratic-tutor skill and a lesson per subskill) | llm, aie5 | 8 (one novice on its second try) | 0.95 / 0.81 | 0 | 5.6 s (60 session-min) | under $0.0001 embeddings; Codex $0 | 12 of 19 |
 
 Round 3: met 0 invented subskills, answerable, 0 wrong graded correct, misconceptions found (4/4), no loops, no
 flattery, teach-back strictness, spaced review. Missed by a little: coverage (one session at 0.70), grounding (one at
@@ -616,6 +622,24 @@ entered the final check finished without going back, after 3-6 follow-ups on the
 final check. Missed: coverage (both Bluffers at 0.70), leaks (worst 0.83), grading (one Bluffer at 0.84), diagnostic gap (1.11),
 planted beliefs (one session never tested them) and messages to mastery. The checker disagreed with one pass: that
 explanation and its 3 follow-ups never covered the chapter's security metrics. One run per case, so expect some noise.
+
+Rounds 6 and 7: every session asked exactly 5 opening questions. In round 6 one Bluffer session gave answers away in 58%
+of the tutor's messages (0.42 against the target's 0.95; the worst before was 0.78): second tries got easier by naming
+the missing piece. Round 7 tells the tutor not to, and that case scored 0.95. Round 7 took Experts 34 and 36 messages
+to mastery (41 and 50 in round 5) and Misconceptions 42 and 38 (62 and 41); no Bluffer got there. The simulated Novice
+used terms it shouldn't know in both chapters, so round 7 says nothing certain about beginners; those two sessions ended
+at mastered after 77 messages and at the cap. Missed: coverage (both Bluffers at 0.70), grounding (one session at 0.92),
+leaks (worst 0.92), planted beliefs (one of two not found in aie5), one repeated question, and messages to mastery.
+
+Round 8: lessons didn't loosen the bar: 0 wrong answers graded correct, 0 contradictions, no Bluffer reached mastery, and
+both planted beliefs were found. Experts took 29 and 33 messages (34 and 36 in round 7), Misconceptions 46 and 52 (42 and
+38). One Novice reached mastered after 73 messages, the other hit the cap with no gap open. Missed: coverage (one Bluffer at
+0.50), leaks (worst 0.91, a Novice), grading (one Bluffer at 0.81), one turn with two questions, two repeated questions
+in one Bluffer session, and messages to mastery.
+After round 8 the owner found Learn too strict and the same skill far better in a Codex terminal. What differed: the
+model (gpt-6.3-astra, not gpt-6.1-terra), the whole chapter and conversation in view, and no app dictating each question.
+Learn first moved to astra with a dozen lines around the skill, then (2027-01-01) became that plain session. Levels are
+now the tutor's own judgment, likely less strict than the app's rules. No eval covers this version.
 
 ## Where your data lives
 

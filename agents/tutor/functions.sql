@@ -208,10 +208,11 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = tutor, extensions, public
 $$;
 
 -- The plan's value for one of the four user limits: messages and projects a month, kb_bytes and file_bytes in total.
--- Premium is free with unlimited projects (NULL). Else NULL for an unknown plan or name. Internal.
+-- NULL, unlimited, for premium; the space checks rely on that: IF x > NULL is not taken. Also NULL for an unknown name.
+-- Internal.
 CREATE FUNCTION tutor.limit_value(plan text, what text) RETURNS bigint
 LANGUAGE sql IMMUTABLE SECURITY DEFINER SET search_path = tutor, extensions, public, pg_temp AS $$
-  SELECT CASE WHEN plan = 'free' OR (plan = 'premium' AND what <> 'projects') THEN
+  SELECT CASE WHEN plan = 'free' THEN
     CASE what WHEN 'messages' THEN 100 WHEN 'projects' THEN 2
               WHEN 'kb_bytes' THEN 25 * 1024 * 1024 WHEN 'file_bytes' THEN 25 * 1024 * 1024 END
   END::bigint
@@ -374,8 +375,9 @@ BEGIN
 END $$;
 
 -- The caller's plan, allowances, space and Start from … choices (Profile, chat input, Knowledge Base header):
--- {"plan": "free"|"premium", "messages": {used, max, resets_on}, "projects": {…, max null for premium}, "kb_bytes": {used, max}, "file_bytes": {used, max},
---  "templates": [slug]}. Space counts the caller's own sources, not starter rows.
+-- {"plan": "free"|"premium", "messages": {used, max, resets_on}, "projects": {…}, "kb_bytes": {used, max}, "file_bytes": {used, max},
+--  "templates": [slug]}. Every max is null, unlimited, for premium. Space counts the caller's own sources, not
+-- starter rows.
 CREATE FUNCTION tutor.my_usage() RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = tutor, extensions, public, pg_temp AS $$
 DECLARE uid uuid := auth.uid(); kb bigint; files bigint;
@@ -385,8 +387,8 @@ BEGIN
   FROM sources s JOIN projects p ON p.id = s.project_id WHERE p.user_id = uid AND s.template_source_id IS NULL;
   RETURN jsonb_build_object('plan', user_plan(uid),
     'messages', allowance(uid, 'turn') - 'limit', 'projects', allowance(uid, 'project') - 'limit',
-    'kb_bytes', jsonb_build_object('used', kb, 'max', limit_value('free', 'kb_bytes')),
-    'file_bytes', jsonb_build_object('used', files, 'max', limit_value('free', 'file_bytes')),
+    'kb_bytes', jsonb_build_object('used', kb, 'max', limit_value(user_plan(uid), 'kb_bytes')),
+    'file_bytes', jsonb_build_object('used', files, 'max', limit_value(user_plan(uid), 'file_bytes')),
     'templates', to_jsonb(allowed_templates(uid)));
 END $$;
 
@@ -524,7 +526,8 @@ $$;
 CREATE FUNCTION tutor.can_add_source(uid uuid, size bigint) RETURNS void
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = tutor, extensions, public, pg_temp AS $$
 DECLARE kb bigint; files bigint; pending int;
-  kb_max bigint := limit_value('free', 'kb_bytes'); files_max bigint := limit_value('free', 'file_bytes');
+  kb_max bigint := limit_value(user_plan(uid), 'kb_bytes');
+  files_max bigint := limit_value(user_plan(uid), 'file_bytes');
 BEGIN
   PERFORM pg_advisory_xact_lock(hashtextextended(uid::text, 0));
   PERFORM expire_pending(uid);
@@ -592,7 +595,7 @@ BEGIN
   DELETE FROM chunks c WHERE c.source_id = source AND c.version > src.version;
   SELECT coalesce(sum(s.byte_size), 0) INTO files FROM sources s JOIN projects p ON p.id = s.project_id
   WHERE p.user_id = uid AND s.template_source_id IS NULL AND s.id <> source;
-  IF files + coalesce(real_size, src.byte_size) > limit_value('free', 'file_bytes') THEN
+  IF files + coalesce(real_size, src.byte_size) > limit_value(user_plan(uid), 'file_bytes') THEN
     UPDATE sources s SET status = 'failed', byte_size = coalesce(real_size, s.byte_size), job_started_at = NULL,
                          meta = s.meta || '{"error": "no_storage"}'
     WHERE s.id = source;
@@ -629,7 +632,7 @@ BEGIN
   PERFORM leased_source(source, lease);
   SELECT coalesce(sum(s.db_bytes), 0) INTO used FROM sources s JOIN projects p ON p.id = s.project_id
   WHERE p.user_id = uid AND s.template_source_id IS NULL AND s.id <> source;
-  IF used + estimate > limit_value('free', 'kb_bytes') THEN
+  IF used + estimate > limit_value(user_plan(uid), 'kb_bytes') THEN
     PERFORM fail_source(source, lease, 'too_big');
     RETURN false;
   END IF;
@@ -706,7 +709,7 @@ BEGIN
   src := leased_source(source, lease);
   SELECT coalesce(sum(s.byte_size), 0) INTO files FROM sources s JOIN projects p ON p.id = s.project_id
   WHERE p.user_id = uid AND s.template_source_id IS NULL AND s.id <> source;
-  IF size < 0 OR files + size > limit_value('free', 'file_bytes') THEN
+  IF size < 0 OR files + size > limit_value(user_plan(uid), 'file_bytes') THEN
     PERFORM fail_source(source, lease, 'no_storage');
     RETURN false;
   END IF;
@@ -732,26 +735,34 @@ $$;
 
 -- --- Learn mode (§5.9): the server's side ---
 
--- {"source_id", "source", "source_kind", "chapter", "learn", "outline": [section_path in reading order], "words"} of
--- the user's Learn chat: its chapter's sections (current version) and length, for set_subskills; NULL if it isn't one.
+-- {"source_id", "source", "source_kind", "chapter", "outline": [section_path in reading order], "passages": [{node_path,
+-- section_path, page_start, page_end, text, url}] in reading order, or null when the chapter is over 120,000 characters
+-- (about 30,000 tokens: every lesson fits, a long book chapter doesn't, and each turn would pay for it)} of the user's
+-- Learn chat, at the source's current version; NULL if it isn't one. "learn" and "words" are only for a server from
+-- before Learn became a plain session.
 CREATE FUNCTION tutor.learn_context(chat uuid, uid uuid) RETURNS jsonb
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = tutor, extensions, public, pg_temp AS $$
-  SELECT jsonb_build_object('source_id', s.id, 'source', s.name, 'source_kind', s.kind,
-    'chapter', c.learn->'chapter', 'learn', c.learn,
+  WITH l AS (
+    SELECT s.id, s.name, s.kind, s.version, c.learn FROM chats c JOIN sources s ON s.id = c.learn_source_id
+    WHERE c.id = chat AND c.user_id = uid AND c.kind = 'learn'
+      AND EXISTS (SELECT FROM projects p WHERE p.id = c.project_id AND p.user_id = uid)
+  ), k AS MATERIALIZED (
+    SELECT k.ord, k.node_path, k.section_path, k.page_start, k.page_end, k.text, k.url FROM chunks k JOIN l
+      ON k.source_id = l.id AND k.version = l.version
+    WHERE l.learn->>'chapter' IS NULL OR k.chapter = l.learn->>'chapter'
+  )
+  SELECT jsonb_build_object('source_id', l.id, 'source', l.name, 'source_kind', l.kind,
+    'chapter', l.learn->'chapter', 'learn', l.learn,
     'outline', (SELECT coalesce(jsonb_agg(o.section_path ORDER BY o.first), '[]')
-                FROM (SELECT k.section_path, min(k.ord) AS first FROM chunks k
-                      WHERE k.source_id = s.id AND k.version = s.version
-                        AND (c.learn->>'chapter' IS NULL OR k.chapter = c.learn->>'chapter')
-                      GROUP BY k.section_path) o),
-    'words', (SELECT coalesce(sum(array_length(regexp_split_to_array(trim(k.text), '\s+'), 1)), 0)
-              FROM chunks k WHERE k.source_id = s.id AND k.version = s.version
-                AND (c.learn->>'chapter' IS NULL OR k.chapter = c.learn->>'chapter')))
-  FROM chats c JOIN sources s ON s.id = c.learn_source_id
-  WHERE c.id = chat AND c.user_id = uid AND c.kind = 'learn'
-    AND EXISTS (SELECT FROM projects p WHERE p.id = c.project_id AND p.user_id = uid)
+                FROM (SELECT section_path, min(ord) AS first FROM k GROUP BY section_path) o),
+    'words', (SELECT coalesce(sum(array_length(regexp_split_to_array(trim(text), '\s+'), 1)), 0) FROM k),
+    'passages', CASE WHEN (SELECT coalesce(sum(length(text)), 0) FROM k) <= 120000 THEN
+                  (SELECT coalesce(jsonb_agg(to_jsonb(k) - 'ord' ORDER BY ord), '[]') FROM k) END)
+  FROM l
 $$;
 
--- Whether it saved a Learn turn: append_history plus the session's new learn state, in one statement.
+-- Whether it saved a Learn turn. Only for a server from before Learn became a plain session, which saves with
+-- append_history: drop it once that server is gone.
 CREATE FUNCTION tutor.save_learn_turn(chat uuid, uid uuid, expected_len int, messages jsonb, state jsonb,
                                       learn_state jsonb) RETURNS boolean
 LANGUAGE sql SECURITY DEFINER SET search_path = tutor, extensions, public, pg_temp AS $$
@@ -780,7 +791,8 @@ $$;
 -- The Learn chat for one chapter of one of the caller's sources (own or starter, ready, not hidden): the existing
 -- session for that chapter (any phase; goal_level then unchanged), else a new one in the diagnostic. `chapter` is a
 -- PDF's top-level chapter and must be NULL for a web source (the lesson is the chapter). Under the per-user lock, so two
--- clicks can't create two. The starting state is learn.initial() in learn.py.
+-- clicks can't create two. Only `chapter` in `learn` is read now; the rest is for a server from before Learn became a
+-- plain session.
 CREATE FUNCTION tutor.start_learn_session(source uuid, chapter text DEFAULT NULL, goal_level int DEFAULT 4)
 RETURNS uuid
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = tutor, extensions, public, pg_temp AS $$

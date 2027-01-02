@@ -30,8 +30,7 @@ const ACTIVE = 'bg-pine/[0.08] font-medium text-ink hover:bg-pine/[0.08] [&>svg]
 
 function Tag({ rail, text }: { rail: boolean; text: string }) {
   if (rail) return null
-  return <span className="ml-auto rounded-full border border-border px-1.5 py-px text-[10.5px] leading-4 font-normal text-graphite">
-    {text}</span>
+  return <span className="ml-auto text-[11px] font-normal text-graphite">{text}</span>
 }
 
 /** The left sidebar (design doc §3.2.3): brand, project switcher, nav, and the footer. */

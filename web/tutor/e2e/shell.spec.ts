@@ -92,6 +92,32 @@ test('the docked chat on KB shares the thread with Chats, and Expand carries the
   await expect(mainNav(page).getByRole('link', { name: 'Chats' })).toHaveAttribute('aria-current', 'page')
 })
 
+test('Hide chats gives the conversation the width, takes the list out of reach, and outlives a reload', async ({ page }) => {
+  await fakeSupabase(page, { chats: [{ id: 'c1', title: 'Caching basics' }] })
+  await logIn(page)
+  const list = page.getByRole('navigation', { name: 'Threads' })
+  const chat = page.getByRole('region', { name: 'Chat', exact: true })
+  const hide = page.getByRole('button', { name: 'Hide chats' }), show = page.getByRole('button', { name: 'Show chats' })
+  await expect(list).toBeVisible()  // open at this width
+  expect((await list.boundingBox())!.x).toBeGreaterThan((await box(page).boundingBox())!.x)
+  await expect(hide).toHaveAttribute('aria-expanded', 'true')
+  await expect(page.getByRole('button', { name: 'New chat' })).toHaveCount(1)
+
+  await hide.click()
+  await expect(show).toHaveAttribute('aria-expanded', 'false')
+  await expect(show).toBeFocused()
+  await expect(list).toBeHidden()
+  await expect.poll(async () => { const b = (await chat.boundingBox())!; return b.x + b.width }).toBe(page.viewportSize()!.width)
+  await page.reload()
+  await expect(show).toBeVisible()
+  await expect(list).toBeHidden()
+  await expect(page.getByRole('button', { name: 'New chat' })).toBeVisible()
+
+  await show.click()
+  await page.reload()
+  await expect(list.getByRole('button', { name: 'Caching basics', exact: true })).toBeVisible()
+})
+
 test('dragging the docked chat\'s left edge resizes it', async ({ page }) => {
   await fakeSupabase(page)
   await logIn(page)
@@ -250,9 +276,11 @@ test.describe('phone', () => {
 test.describe('tablet', () => {
   test.use({ viewport: { width: 834, height: 1112 } })
 
-  test('starts on the icon rail; the docked chat is a drawer opened by Chat', async ({ page }) => {
+  test('starts on the icon rail with the chats panel closed; the docked chat is a drawer opened by Chat', async ({ page }) => {
     await fakeSupabase(page)
     await logIn(page)
+    await expect(page.getByRole('button', { name: 'Show chats' })).toBeVisible()  // the chats panel starts closed
+    await expect(page.getByRole('navigation', { name: 'Threads' })).toBeHidden()
     await page.goto('/app/kb')
     await expect(mainNav(page).getByRole('link', { name: 'Knowledge Base' })).toHaveAttribute('aria-current', 'page')
     await expect(mainNav(page).getByText('Knowledge Base')).toHaveCount(0)  // rail: icons only, names for screen readers

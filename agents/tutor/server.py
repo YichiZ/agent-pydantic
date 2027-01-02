@@ -31,12 +31,10 @@ from pydantic import BaseModel, Field, model_validator
 from pydantic_ai.exceptions import ModelAPIError, UserError
 from pydantic_ai.messages import ModelMessage, ModelRequest, ModelResponse, TextPart, UserPromptPart
 
-from agents.tutor import db, indexing, learn
+from agents.tutor import db, indexing
 from agents.tutor import store as stores
 from agents.tutor.agent import Deps, split_suggestions, study_agent, without_suggestions
-from agents.tutor.learn_agent import BUTTON_TEXT as LEARN_BUTTON_TEXT
-from agents.tutor.learn_agent import LearnDeps, learn_agent, now_utc
-from agents.tutor.learn_review import write_review
+from agents.tutor.learn_agent import LearnDeps, learn_agent
 
 NO_SECRET = "TUTOR_SECRET is not set: the server needs the secret the Edge Function sends as X-Tutor-Secret"
 NO_DB = "the tutor can't reach its database; try again"  # fixed: connect errors name the host and user
@@ -50,7 +48,7 @@ HINT_USED = "hint already used for this question"
 # Buttons are ids: the server writes the user's text, so a typed message can never pass as a free button.
 BUTTON_TEXT = {"idk": "I don't know.", "hint": "Give me a hint.", "end_quiz": "End quiz."}
 QUIZ_ENDED = "Quiz ended. Ask anything, or start another quiz."
-FREE_BUTTONS = ("idk", "hint", "end_quiz", "start_over", learn.REVIEWED)  # don't use a monthly message (§4.5.1)
+FREE_BUTTONS = ("idk", "hint", "end_quiz", "start_over")  # don't use a monthly message (§4.5.1)
 LEARN_ONLY = "that button is only for Learn sessions"
 DAILY_LIMIT = int(os.environ.get("TUTOR_DAILY_LIMIT", "1000"))  # every turn bills the owner's model key
 TURN_TIMEOUT_S = 100  # plus ~4 data calls (10 s per httpx phase): under the Edge Function's ~150 s wall clock
@@ -97,8 +95,7 @@ class TurnIn(BaseModel):
     chat_id: UUID
     text: str | None = Field(None, max_length=4000, pattern=r"\S")  # not blank
     via: Literal["typed", "starter", "chip", "button"] | None = None
-    button: Literal["idk", "hint", "end_quiz", "just_tell_me", "harder", "easier", "review", "start_over",
-                    "round_review"] | None = None
+    button: Literal["idk", "hint", "end_quiz", "start_over"] | None = None
 
     @model_validator(mode="after")
     def text_xor_button(self) -> "TurnIn":
@@ -110,7 +107,7 @@ class TurnIn(BaseModel):
 
     @property
     def prompt(self) -> str:
-        return self.text if self.button is None else {**LEARN_BUTTON_TEXT, **BUTTON_TEXT}.get(self.button, "")
+        return self.text if self.button is None else BUTTON_TEXT.get(self.button, "")
 
 
 def _error(status: int, msg: str) -> JSONResponse:
@@ -176,7 +173,7 @@ async def _claimed_turn(store: stores.Store, body: TurnIn, background: Backgroun
         return _error(409, BUSY)
     saved = False
     try:
-        session = None  # a Learn chat's chapter and state
+        session = None  # a Learn chat's chapter
         if claim.chat.kind == "learn":
             try:
                 session = await run_in_threadpool(store.learn_context, claim.chat.id, body.user_id)
@@ -185,15 +182,13 @@ async def _claimed_turn(store: stores.Store, body: TurnIn, background: Backgroun
                 return _error(502, NO_DB)
             if session is None:
                 return _error(404, "no such chat")
-            refused = learn.refusal(session.state, body.button)
-        else:
-            refused = button_refusal(body.button, claim.chat.turn_state)
-        if refused:
+        starting_over = session is not None and body.button == "start_over"
+        if not starting_over and (refused := button_refusal(body.button, claim.chat.turn_state)):
             return _error(409, refused)
         if body.button == "end_quiz":
             out, saved = await _end_quiz(store, body, claim.chat, background)
             return out
-        if body.button == "start_over":
+        if starting_over:
             out, saved = await _start_over(store, body, claim.chat, session, background)
             return out
         try:  # the free buttons (idk, hint) don't use the monthly allowance
@@ -209,11 +204,7 @@ async def _claimed_turn(store: stores.Store, body: TurnIn, background: Backgroun
             background.add_task(_settle, store, turn_id, "limit", {})
             return _error(429, LIMIT_REACHED)
         started = time.monotonic()
-        if body.button == learn.REVIEWED:
-            out, saved, meta = await _round_review(store, body, claim.chat, session)
-        else:
-            out, saved, meta = await (_learn_answer(store, body, claim.chat, session) if session
-                                      else _answer(store, body, claim.chat))
+        out, saved, meta = await _answer(store, body, claim.chat, session)
         meta = {**meta, "latency_ms": round((time.monotonic() - started) * 1000)}
         background.add_task(_settle, store, turn_id, "ok" if saved else "failed", meta)
         return out
@@ -224,7 +215,7 @@ async def _claimed_turn(store: stores.Store, body: TurnIn, background: Backgroun
 
 def button_refusal(button: str | None, state: dict[str, Any]) -> str | None:
     """Why a quiz button can't be used now in a plain chat, or None: only while a question is open, Hint once per
-    question; the Learn buttons never."""
+    question; Start over never."""
     if button is None:
         return None
     if button not in BUTTON_TEXT:
@@ -291,27 +282,19 @@ def _log_end_quiz(store: stores.Store, body: TurnIn, mode: str = "answer") -> No
 LEARN_STATE = {"mode": "learn", "suggestions": [], "quiz_section": None}
 
 
-def _learn_response(reply: str, chat: stores.Chat, state: learn.State, has_messages: bool) -> dict:
-    return {"reply": reply, "chat_id": str(chat.id), "mode": "learn", "suggestions": [], "quiz_section": None,
-            "learn": learn.view(state, has_messages)}
-
-
-async def _start_over(store: stores.Store, body: TurnIn, chat: stores.Chat, session: stores.LearnContext | None,
+async def _start_over(store: stores.Store, body: TurnIn, chat: stores.Chat, session: stores.LearnContext,
                       background: BackgroundTasks) -> tuple[dict | JSONResponse, bool]:
-    """Wipes a Learn session (conversation and skill map; same chapter and goal) with no model call; logged, not
+    """Empties a Learn session (same chapter) with no model call; logged, not
     counted. (response, saved)."""
-    if session is None:
-        return _error(409, LEARN_ONLY), False
-    fresh = learn.restart(session.state)
     try:
-        saved = await run_in_threadpool(store.restart_learn, chat.id, body.user_id, fresh)
+        saved = await run_in_threadpool(store.restart_learn, chat.id, body.user_id, session.chapter)
     except DATA_ERRORS:
         log.exception("cannot start over in chat %s", chat.id)
         return _error(502, NO_DB), False
     if not saved:
         return _error(409, BUSY), False
     background.add_task(_log_end_quiz, store, body, "learn")
-    return _learn_response("", chat, fresh, False), True
+    return _response("", chat, LEARN_STATE), True
 
 
 def _settle(store: stores.Store, turn_id: int, outcome: str, meta: dict[str, Any]) -> None:
@@ -339,18 +322,21 @@ def _turn_error(e: Exception) -> JSONResponse:
     return _error(502, TURN_FAILED)
 
 
-async def _answer(store: stores.Store, body: TurnIn,
-                  chat: stores.Chat) -> tuple[dict | JSONResponse, bool, dict[str, Any]]:
-    """(response, saved, activity meta: mode and tokens once the model answered)."""
-    deps = Deps(store, random.Random(), chat.project_id, body.user_id, chat.id)
+async def _answer(store: stores.Store, body: TurnIn, chat: stores.Chat,
+                  session: stores.LearnContext | None) -> tuple[dict | JSONResponse, bool, dict[str, Any]]:
+    """(response, saved, activity meta: mode and tokens once the model answered). A Learn chat (`session`) is answered
+    by the Learn agent, with no chips or quiz."""
+    ids = (store, random.Random(), chat.project_id, body.user_id, chat.id)
+    agent, deps = (learn_agent(), LearnDeps(*ids, context=session)) if session else (study_agent(), Deps(*ids))
     meta: dict[str, Any] = {}
     try:
         async with asyncio.timeout(TURN_TIMEOUT_S):
-            result = await study_agent().run(body.prompt, deps=deps, message_history=chat.history)
+            result = await agent.run(body.prompt, deps=deps, message_history=chat.history)
         meta = {"input_tokens": result.usage.input_tokens, "output_tokens": result.usage.output_tokens}
         # The suggestions block is cut from the saved reply; while a question is open its suggestions are dropped.
         messages, suggestions = without_suggestions(result.new_messages())
-        state = next_state(chat.turn_state, deps, body.button, suggestions, shown_rows(chat.history + messages))
+        state = LEARN_STATE if session else next_state(chat.turn_state, deps, body.button, suggestions,
+                                                       shown_rows(chat.history + messages))
         meta = {**meta, "mode": state["mode"]}
         # all_messages() is trimmed, so append. The length check is a second guard behind the claim: a turn whose
         # claim lapsed can't save over a newer one.
@@ -380,47 +366,3 @@ async def index(body: indexing.IndexIn, background: BackgroundTasks, x_tutor_sec
         return _error(502, NO_DB)
     background.add_task(indexing.index_sources, store, body)  # closes the store
     return {"accepted": [str(s.id) for s in body.sources]}
-
-async def _learn_answer(store: stores.Store, body: TurnIn, chat: stores.Chat,
-                        session: stores.LearnContext) -> tuple[dict | JSONResponse, bool, dict[str, Any]]:
-    """A Learn turn (§5.9): the Learn agent's tools change the session state through learn.py; it is saved with the
-    turn, so a failed turn changes nothing. (response, saved, activity meta)."""
-    now = now_utc()
-    state = learn.start_turn(session.state, body.button, now)
-    deps = LearnDeps(store, chat.project_id, body.user_id, chat.id, session, state,
-                     learn.resume_note(session.state, now))
-    meta: dict[str, Any] = {}
-    try:
-        async with asyncio.timeout(TURN_TIMEOUT_S):
-            result = await learn_agent().run(body.prompt, deps=deps, message_history=chat.history)
-        meta = {"input_tokens": result.usage.input_tokens, "output_tokens": result.usage.output_tokens}
-        state = learn.end_turn(deps.state, result.output, body.button)
-        meta = {**meta, "mode": "learn", "phase": state["phase"]}
-        saved = await run_in_threadpool(store.save_learn_turn, chat.id, body.user_id, len(chat.history),
-                                        result.new_messages(), {**LEARN_STATE, "hint_used": state["hint_used"]},
-                                        state)
-    except Exception as e:
-        log.exception("Learn turn failed for chat %s", body.chat_id)
-        return _turn_error(e), False, meta
-    if not saved:
-        return _error(409, BUSY), False, meta
-    return _learn_response(result.output, chat, state, True), True, meta
-
-
-async def _round_review(store: stores.Store, body: TurnIn, chat: stores.Chat,
-                        session: stores.LearnContext) -> tuple[dict | JSONResponse, bool, dict[str, Any]]:
-    """Writes the review of the round just finished into the session; the conversation is left as it is."""
-    meta: dict[str, Any] = {"mode": "learn"}
-    deps = LearnDeps(store, chat.project_id, body.user_id, chat.id, session, session.state)
-    try:
-        async with asyncio.timeout(TURN_TIMEOUT_S):
-            state, tokens = await write_review(deps, chat.history)
-        meta = {**meta, **tokens}
-        saved = await run_in_threadpool(store.save_learn_turn, chat.id, body.user_id, len(chat.history), [],
-                                        chat.turn_state, state)
-    except Exception as e:
-        log.exception("round review failed for chat %s", body.chat_id)
-        return _turn_error(e), False, meta
-    if not saved:
-        return _error(409, BUSY), False, meta
-    return _learn_response("", chat, state, True), True, meta

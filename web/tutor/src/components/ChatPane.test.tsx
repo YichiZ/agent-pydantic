@@ -241,7 +241,7 @@ describe('ChatPane new chat', () => {
 
 const user = (ord: number, text: string): Message => ({ ord, role: 'user', text })
 const result = (over: Partial<SendResult> = {}): SendResult =>
-  ({ chatId: 'A', reply: 'r', mode: 'answer', suggestions: [], quizSection: null, learn: null, ...over })
+  ({ chatId: 'A', reply: 'r', mode: 'answer', suggestions: [], quizSection: null, ...over })
 const chips = () => screen.queryByRole('group', { name: 'Suggested follow-ups' })
 const quiz = () => screen.queryByRole('group', { name: 'Quiz actions' })
 const CHIPS: TurnState = { mode: 'answer', suggestions: ['Go deeper', 'Quiz me on this', 'Compare with caching', 'Fourth'] }
@@ -415,6 +415,12 @@ describe('ChatPane message limit', () => {
   it('shows how many messages are left under the input', () => {
     render(<ChatPane {...props} chatId={null} allowance={allowance(13)} />)
     expect(screen.getByText('87 of 100 messages left this month')).toBeTruthy()
+  })
+
+  it('unlimited: keeps the input however many messages were used', () => {
+    render(<ChatPane {...props} chatId={null} allowance={{ ...allowance(150), max: null }} />)
+    expect(screen.getByText('Unlimited messages')).toBeTruthy()
+    expect(box()).toBeTruthy()
   })
 
   it('at the limit, the message replaces the input and the starters, while the quiz buttons stay', async () => {

@@ -4,6 +4,363 @@ Runs of the browser agent on many tasks of BU Bench V2.1 (200 tasks, `bu2-001` t
 numbers are recorded here: no task text, no rubric items, no judge evidence. The per-task lines with the judge's
 evidence stay in `../.reports/` (gitignored, local only).
 
+## 2026-12-30: gpt-6.3-astra at medium effort on the Codex subscription, tasks 40 to 80, 20 at once
+
+**Mean score 0.53** over all 41 tasks, none failed. One trial each. Agent run time 356 s per task on average. Agent cost
+**$41.23 notional**, not spent. Judge cost $1.50, spent on the OpenAI API key.
+
+### Parameters
+
+As in the extra-high run in the next section, except:
+
+| | |
+|---|---|
+| Repo commit | `11816e6` plus the `6.3-astra-medium-codex` config entry |
+| Command | `uv run --env-file .env python -m agents.wip.browser.evals.run --model 6.3-astra-medium-codex --tasks 40-80 --concurrency 20 --save agents/wip/browser/evals/.reports/2026-12-30-astra63-medium-c20-40-80.jsonl` |
+| When | 2026-12-30 06:39 to 07:23 UTC, wall time 2,635 s. No rerun needed. |
+| Agent model | `openai-codex:gpt-6.3-astra`, reasoning effort `medium` |
+
+### Results
+
+Terra is the mean of its three rounds at 20 at once.
+
+| Tasks | Run | Mean score | Agent run time, mean | Model requests | Agent cost per task (notional) | Judge cost per task |
+|---|---|---|---|---|---|---|
+| All 41 | Astra, medium | 0.53 | 356 s | 34.4 | $1.006 | $0.036 |
+| All 41 | Astra, extra high, failures as 0 | 0.56 | | | | |
+| All 41 | Terra | 0.35 | 58 s | 9.3 | $0.022 | $0.020 |
+| The 37 extra high finished | Astra, medium | 0.52 | 296 s | 29.3 | $0.823 | $0.034 |
+| The 37 extra high finished | Astra, extra high | 0.62 | 1,192 s | 79.8 | $3.071 | $0.047 |
+| The 37 extra high finished | Terra | 0.34 | 58 s | 9.5 | $0.022 | $0.020 |
+
+- **Medium minus terra, all 41:** +0.17 (95% interval +0.09 to +0.26; 22 up, 11 down, 8 within 0.005).
+- **Extra high minus medium, the 37:** +0.10 (95% interval +0.02 to +0.18; 18 up, 7 down, 12 within 0.005).
+- **Extra high minus medium, all 41, failures as 0:** +0.03 (95% interval -0.07 to +0.13).
+- Medium finished the four tasks extra high failed twice: `040` 0.10, `050` 0.86, `071` 0.54, `079` 0.92.
+- One trial per task at each Astra effort. Extra high got one rerun of its failures; medium had none.
+
+### Per-task results
+
+| Task | Medium | Extra high | Terra, mean of 3 | Agent run time | Model requests | Agent cost (notional) | Judge cost |
+|---|---|---|---|---|---|---|---|
+| `bu2-040` | 0.10 | failed | 0.10 | 705 s | 137 | $2.71 | $0.024 |
+| `bu2-041` | 0.18 | 0.18 | 0.18 | 105 s | 8 | $0.27 | $0.027 |
+| `bu2-042` | 0.75 | 1.00 | 0.83 | 876 s | 67 | $1.73 | $0.056 |
+| `bu2-043` | 1.00 | 0.82 | 0.89 | 400 s | 58 | $1.40 | $0.036 |
+| `bu2-044` | 0.00 | 0.00 | 0.02 | 119 s | 24 | $0.35 | $0.007 |
+| `bu2-045` | 0.56 | 0.71 | 0.74 | 559 s | 61 | $1.90 | $0.056 |
+| `bu2-046` | 0.36 | 0.58 | 0.37 | 261 s | 43 | $0.77 | $0.050 |
+| `bu2-047` | 0.00 | 0.28 | 0.00 | 78 s | 13 | $0.22 | $0.010 |
+| `bu2-048` | 0.20 | 0.50 | 0.39 | 654 s | 59 | $1.75 | $0.072 |
+| `bu2-049` | 0.42 | 0.42 | 0.15 | 939 s | 99 | $3.46 | $0.080 |
+| `bu2-050` | 0.86 | failed | 0.63 | 728 s | 72 | $2.83 | $0.062 |
+| `bu2-051` | 0.28 | 0.28 | 0.14 | 72 s | 5 | $0.18 | $0.025 |
+| `bu2-052` | 0.86 | 0.86 | 0.59 | 403 s | 31 | $0.97 | $0.040 |
+| `bu2-053` | 0.38 | 0.80 | 0.13 | 939 s | 72 | $2.89 | $0.087 |
+| `bu2-054` | 1.00 | 1.00 | 0.54 | 504 s | 37 | $1.46 | $0.054 |
+| `bu2-055` | 0.87 | 0.82 | 0.17 | 977 s | 102 | $3.88 | $0.062 |
+| `bu2-056` | 0.18 | 0.40 | 0.06 | 24 s | 5 | $0.07 | $0.016 |
+| `bu2-057` | 1.00 | 0.90 | 0.40 | 175 s | 21 | $0.48 | $0.031 |
+| `bu2-058` | 0.82 | 1.00 | 0.29 | 92 s | 8 | $0.24 | $0.034 |
+| `bu2-059` | 0.10 | 0.82 | 0.10 | 94 s | 24 | $0.31 | $0.011 |
+| `bu2-060` | 1.00 | 1.00 | 0.26 | 280 s | 18 | $0.76 | $0.045 |
+| `bu2-061` | 0.14 | 0.14 | 0.14 | 142 s | 9 | $0.10 | $0.003 |
+| `bu2-062` | 0.80 | 0.75 | 0.49 | 172 s | 14 | $0.25 | $0.025 |
+| `bu2-063` | 0.07 | 0.45 | 0.07 | 47 s | 12 | $0.14 | $0.009 |
+| `bu2-064` | 0.68 | 0.68 | 0.69 | 130 s | 25 | $0.40 | $0.037 |
+| `bu2-065` | 0.34 | 0.50 | 0.41 | 256 s | 23 | $0.71 | $0.044 |
+| `bu2-066` | 0.70 | 0.34 | 0.21 | 47 s | 8 | $0.20 | $0.050 |
+| `bu2-067` | 0.36 | 0.52 | 0.45 | 1513 s | 63 | $1.95 | $0.032 |
+| `bu2-068` | 1.00 | 1.00 | 0.80 | 41 s | 5 | $0.14 | $0.009 |
+| `bu2-069` | 0.16 | 0.64 | 0.24 | 149 s | 29 | $0.56 | $0.018 |
+| `bu2-070` | 0.86 | 0.26 | 0.08 | 115 s | 15 | $0.34 | $0.040 |
+| `bu2-071` | 0.54 | failed | 0.57 | 2012 s | 94 | $4.49 | $0.078 |
+| `bu2-072` | 0.58 | 0.70 | 0.62 | 102 s | 11 | $0.26 | $0.025 |
+| `bu2-073` | 0.38 | 0.90 | 0.35 | 235 s | 30 | $0.55 | $0.022 |
+| `bu2-074` | 0.12 | 0.34 | 0.11 | 21 s | 4 | $0.07 | $0.008 |
+| `bu2-075` | 1.00 | 1.00 | 1.00 | 36 s | 4 | $0.07 | $0.008 |
+| `bu2-076` | 0.44 | 0.89 | 0.06 | 240 s | 44 | $1.03 | $0.078 |
+| `bu2-077` | 0.30 | 0.40 | 0.00 | 22 s | 6 | $0.11 | $0.012 |
+| `bu2-078` | 1.00 | 0.77 | 0.08 | 115 s | 24 | $0.42 | $0.034 |
+| `bu2-079` | 0.92 | failed | 0.80 | 206 s | 25 | $0.73 | $0.068 |
+| `bu2-080` | 0.39 | 0.39 | 0.39 | 15 s | 2 | $0.04 | $0.010 |
+
+## 2026-12-29: gpt-6.3-astra at extra-high effort on the Codex subscription, tasks 40 to 80, 20 at once
+
+**Mean score 0.62** over the 37 tasks judged, **0.56** over all 41 with the four failures counted as 0. One trial each,
+after one rerun of the failures. Agent run time 1,192 s per judged task on average. Agent cost **$113.64 notional**, not
+spent. Judge cost $1.73, spent on the OpenAI API key.
+
+### Parameters
+
+As in the 2026-11-27 runs below, except:
+
+| | |
+|---|---|
+| Repo commit | `11816e6` plus the `6.3-astra-xhigh-codex` config entry |
+| Command | `uv run --env-file .env python -m agents.wip.browser.evals.run --model 6.3-astra-xhigh-codex --tasks 40-80 --concurrency 20 --save agents/wip/browser/evals/.reports/2026-12-29-astra63-xhigh-c20-40-80.jsonl`, then the same again for the failures |
+| When | 2026-12-30 02:34 to 04:02 UTC, wall time 5,258 s. Rerun: 04:02 to 05:02 UTC, wall time 3,602 s. |
+| Agent model | `openai-codex:gpt-6.3-astra`, reasoning effort `xhigh`. The terra runs used that model's default effort. |
+
+### Results
+
+Terra is the mean of the three rounds in the next section.
+
+| Tasks | Run | Mean score | Agent run time, mean | Model requests | Agent cost per task (notional) | Judge cost per task |
+|---|---|---|---|---|---|---|
+| The 37 judged | Astra, extra high | 0.62 | 1,192 s | 79.8 | $3.071 | $0.047 |
+| The 37 judged | Terra | 0.34 | 58 s | 9.5 | $0.022 | $0.020 |
+| All 41, failures as 0 | Astra, extra high | 0.56 | | | | |
+| All 41 | Terra | 0.35 | | | | |
+
+- **Astra minus terra, 37 judged tasks:** +0.29 (95% interval +0.21 to +0.37; 29 up, 4 down, 4 within 0.005).
+- **Astra minus terra, all 41, failures as 0:** +0.21 (95% interval +0.10 to +0.31).
+- **Failed twice:** `040` and `050` on the 200-request limit, `071` on the 3600-s limit, `079` on a text encoding error (an
+  unpaired surrogate). On the first pass `047`, `048` and `067` also hit the 3600-s limit and `074` got an overloaded error.
+- The time and tokens of failed attempts are not recorded, so the totals are too low.
+- Model and effort both differ from the terra runs, so this does not show how much each contributes. One trial per task.
+
+### Per-task results
+
+| Task | Astra | Terra, mean of 3 | Agent run time | Model requests | Agent cost (notional) | Judge cost |
+|---|---|---|---|---|---|---|
+| `bu2-040` | failed | 0.10 | | | | |
+| `bu2-041` | 0.18 | 0.18 | 445 s | 55 | $1.27 | $0.033 |
+| `bu2-042` | 1.00 | 0.83 | 1049 s | 87 | $3.40 | $0.059 |
+| `bu2-043` | 0.82 | 0.89 | 3344 s | 149 | $6.24 | $0.052 |
+| `bu2-044` | 0.00 | 0.02 | 335 s | 51 | $1.07 | $0.011 |
+| `bu2-045` | 0.71 | 0.74 | 1947 s | 139 | $7.65 | $0.075 |
+| `bu2-046` | 0.58 | 0.37 | 1511 s | 147 | $4.95 | $0.066 |
+| `bu2-047` | 0.28 | 0.00 | 3401 s | 174 | $5.57 | $0.053 |
+| `bu2-048` | 0.50 | 0.39 | 2884 s | 181 | $7.90 | $0.084 |
+| `bu2-049` | 0.42 | 0.15 | 1600 s | 119 | $5.58 | $0.077 |
+| `bu2-050` | failed | 0.63 | | | | |
+| `bu2-051` | 0.28 | 0.14 | 113 s | 9 | $0.28 | $0.029 |
+| `bu2-052` | 0.86 | 0.59 | 1294 s | 133 | $5.60 | $0.054 |
+| `bu2-053` | 0.80 | 0.13 | 3316 s | 91 | $4.75 | $0.084 |
+| `bu2-054` | 1.00 | 0.54 | 1183 s | 99 | $4.92 | $0.069 |
+| `bu2-055` | 0.82 | 0.17 | 1207 s | 90 | $4.96 | $0.075 |
+| `bu2-056` | 0.40 | 0.06 | 556 s | 81 | $2.46 | $0.038 |
+| `bu2-057` | 0.90 | 0.40 | 299 s | 33 | $1.06 | $0.036 |
+| `bu2-058` | 1.00 | 0.29 | 256 s | 30 | $0.72 | $0.041 |
+| `bu2-059` | 0.82 | 0.10 | 1584 s | 120 | $3.97 | $0.059 |
+| `bu2-060` | 1.00 | 0.26 | 323 s | 22 | $1.02 | $0.048 |
+| `bu2-061` | 0.14 | 0.14 | 310 s | 34 | $0.45 | $0.009 |
+| `bu2-062` | 0.75 | 0.49 | 2316 s | 35 | $1.04 | $0.040 |
+| `bu2-063` | 0.45 | 0.07 | 1508 s | 139 | $4.36 | $0.053 |
+| `bu2-064` | 0.68 | 0.69 | 352 s | 32 | $0.72 | $0.025 |
+| `bu2-065` | 0.50 | 0.41 | 2025 s | 64 | $2.12 | $0.058 |
+| `bu2-066` | 0.34 | 0.21 | 968 s | 61 | $2.63 | $0.064 |
+| `bu2-067` | 0.52 | 0.45 | 2956 s | 108 | $4.97 | $0.052 |
+| `bu2-068` | 1.00 | 0.80 | 111 s | 10 | $0.33 | $0.016 |
+| `bu2-069` | 0.64 | 0.24 | 676 s | 32 | $0.64 | $0.014 |
+| `bu2-070` | 0.26 | 0.08 | 1141 s | 98 | $2.75 | $0.053 |
+| `bu2-071` | failed | 0.57 | | | | |
+| `bu2-072` | 0.70 | 0.62 | 324 s | 18 | $0.58 | $0.024 |
+| `bu2-073` | 0.90 | 0.35 | 1144 s | 123 | $4.20 | $0.044 |
+| `bu2-074` | 0.34 | 0.11 | 923 s | 122 | $5.23 | $0.045 |
+| `bu2-075` | 1.00 | 1.00 | 33 s | 6 | $0.13 | $0.009 |
+| `bu2-076` | 0.89 | 0.06 | 1128 s | 102 | $4.62 | $0.069 |
+| `bu2-077` | 0.40 | 0.00 | 1206 s | 118 | $4.27 | $0.067 |
+| `bu2-078` | 0.77 | 0.08 | 314 s | 37 | $1.13 | $0.037 |
+| `bu2-079` | failed | 0.80 | | | | |
+| `bu2-080` | 0.39 | 0.39 | 20 s | 4 | $0.08 | $0.010 |
+
+## 2026-12-29: gpt-6.1-terra on the Codex subscription, tasks 40 to 80, three rounds, 20 at once
+
+**Mean score 0.35** over 41 tasks and three rounds (0.365, 0.350, 0.349). Agent run time 58 s per task on average.
+Agent cost **$2.72 notional**, not spent. Judge cost $2.52, spent on the OpenAI API key.
+
+### Parameters
+
+As in the 2026-11-27 runs below, except:
+
+| | |
+|---|---|
+| Repo commit | `b4fb0ec` |
+| Command | `uv run --env-file .env python -m agents.wip.browser.evals.run --model 6.1-terra-codex --tasks 40-80 --concurrency 20 --save agents/wip/browser/evals/.reports/2026-12-29-terra-c20-40-80-r1.jsonl`, then `-r2` and `-r3`, one round after another |
+| When | 2026-12-30 01:54 to 02:18 UTC. Wall time 413 s, 342 s and 343 s, plus 349 s for the rerun in round 1. |
+
+### Results
+
+| Round | Mean score | Agent run time, mean | Agent run time, median | Model requests | Agent cost, total (notional) | Judge cost, total |
+|---|---|---|---|---|---|---|
+| 1 | 0.365 | 60 s | 48 s | 9.3 | $0.95 | $0.85 |
+| 2 | 0.350 | 57 s | 45 s | 9.5 | $0.91 | $0.85 |
+| 3 | 0.349 | 56 s | 44 s | 9.1 | $0.86 | $0.82 |
+
+- **Run-to-run variation:** 16 of the 41 tasks scored the same in all three rounds. The median gap between a task's best
+  and worst round was 0.08; two tasks had a gap of 0.3 or more (`057`, `062`).
+- **Failures:** four in round 1, all judged in one rerun: model request timeouts on `048`, `075`, `076` and a judge error on
+  `053`. None in rounds 2 and 3. The time and tokens of failed attempts are not recorded.
+- **Against 40 at once the same day:** +0.06 (95% interval -0.00 to +0.12), and 58 s against 72 s per task.
+- **Against November, 5 at once:** -0.01 (95% interval -0.05 to +0.03), and 58 s against 63 s per task.
+
+### Per-task results
+
+Time, requests and costs are means over the three rounds.
+
+| Task | Round 1 | Round 2 | Round 3 | Mean score | Agent run time | Model requests | Agent cost (notional) | Judge cost |
+|---|---|---|---|---|---|---|---|---|
+| `bu2-040` | 0.10 | 0.10 | 0.10 | 0.10 | 50 s | 11.3 | $0.012 | $0.005 |
+| `bu2-041` | 0.18 | 0.18 | 0.18 | 0.18 | 16 s | 4.0 | $0.005 | $0.017 |
+| `bu2-042` | 0.86 | 0.86 | 0.78 | 0.83 | 53 s | 9.0 | $0.026 | $0.029 |
+| `bu2-043` | 0.94 | 0.94 | 0.79 | 0.89 | 93 s | 19.3 | $0.033 | $0.028 |
+| `bu2-044` | 0.05 | 0.00 | 0.00 | 0.02 | 26 s | 6.7 | $0.011 | $0.007 |
+| `bu2-045` | 0.74 | 0.74 | 0.74 | 0.74 | 110 s | 15.3 | $0.033 | $0.023 |
+| `bu2-046` | 0.38 | 0.22 | 0.50 | 0.37 | 80 s | 12.3 | $0.015 | $0.026 |
+| `bu2-047` | 0.00 | 0.00 | 0.00 | 0.00 | 30 s | 6.0 | $0.007 | $0.006 |
+| `bu2-048` | 0.48 | 0.41 | 0.29 | 0.39 | 139 s | 11.0 | $0.034 | $0.030 |
+| `bu2-049` | 0.20 | 0.04 | 0.20 | 0.15 | 95 s | 16.0 | $0.035 | $0.031 |
+| `bu2-050` | 0.68 | 0.60 | 0.62 | 0.63 | 87 s | 9.7 | $0.052 | $0.037 |
+| `bu2-051` | 0.16 | 0.10 | 0.16 | 0.14 | 12 s | 3.0 | $0.005 | $0.014 |
+| `bu2-052` | 0.54 | 0.58 | 0.66 | 0.59 | 117 s | 12.7 | $0.031 | $0.033 |
+| `bu2-053` | 0.10 | 0.10 | 0.18 | 0.13 | 41 s | 7.0 | $0.035 | $0.030 |
+| `bu2-054` | 0.64 | 0.45 | 0.52 | 0.54 | 183 s | 21.3 | $0.090 | $0.052 |
+| `bu2-055` | 0.12 | 0.20 | 0.20 | 0.17 | 52 s | 8.3 | $0.023 | $0.015 |
+| `bu2-056` | 0.06 | 0.06 | 0.06 | 0.06 | 15 s | 3.3 | $0.003 | $0.012 |
+| `bu2-057` | 0.20 | 0.50 | 0.50 | 0.40 | 46 s | 8.3 | $0.011 | $0.017 |
+| `bu2-058` | 0.26 | 0.36 | 0.26 | 0.29 | 95 s | 21.0 | $0.053 | $0.028 |
+| `bu2-059` | 0.10 | 0.10 | 0.10 | 0.10 | 40 s | 9.3 | $0.008 | $0.008 |
+| `bu2-060` | 0.32 | 0.26 | 0.20 | 0.26 | 54 s | 12.0 | $0.049 | $0.051 |
+| `bu2-061` | 0.14 | 0.14 | 0.14 | 0.14 | 79 s | 4.0 | $0.002 | $0.005 |
+| `bu2-062` | 0.34 | 0.80 | 0.34 | 0.49 | 184 s | 19.3 | $0.038 | $0.020 |
+| `bu2-063` | 0.07 | 0.07 | 0.07 | 0.07 | 18 s | 6.0 | $0.004 | $0.011 |
+| `bu2-064` | 0.68 | 0.56 | 0.82 | 0.69 | 94 s | 18.7 | $0.058 | $0.033 |
+| `bu2-065` | 0.45 | 0.40 | 0.37 | 0.41 | 58 s | 6.7 | $0.032 | $0.043 |
+| `bu2-066` | 0.40 | 0.12 | 0.12 | 0.21 | 14 s | 4.0 | $0.008 | $0.015 |
+| `bu2-067` | 0.48 | 0.48 | 0.40 | 0.45 | 68 s | 10.7 | $0.020 | $0.035 |
+| `bu2-068` | 0.80 | 0.80 | 0.80 | 0.80 | 21 s | 5.3 | $0.012 | $0.008 |
+| `bu2-069` | 0.24 | 0.24 | 0.24 | 0.24 | 20 s | 6.3 | $0.006 | $0.009 |
+| `bu2-070` | 0.24 | 0.00 | 0.00 | 0.08 | 20 s | 6.0 | $0.004 | $0.007 |
+| `bu2-071` | 0.60 | 0.50 | 0.60 | 0.57 | 42 s | 5.0 | $0.017 | $0.029 |
+| `bu2-072` | 0.58 | 0.70 | 0.58 | 0.62 | 88 s | 17.7 | $0.046 | $0.028 |
+| `bu2-073` | 0.38 | 0.30 | 0.38 | 0.35 | 61 s | 9.7 | $0.014 | $0.019 |
+| `bu2-074` | 0.12 | 0.12 | 0.09 | 0.11 | 11 s | 2.7 | $0.003 | $0.014 |
+| `bu2-075` | 1.00 | 1.00 | 1.00 | 1.00 | 53 s | 14.7 | $0.036 | $0.013 |
+| `bu2-076` | 0.06 | 0.06 | 0.06 | 0.06 | 27 s | 6.3 | $0.015 | $0.011 |
+| `bu2-077` | 0.00 | 0.00 | 0.00 | 0.00 | 3 s | 1.0 | $0.001 | $0.009 |
+| `bu2-078` | 0.08 | 0.08 | 0.08 | 0.08 | 28 s | 3.7 | $0.002 | $0.005 |
+| `bu2-079` | 0.80 | 0.80 | 0.80 | 0.80 | 24 s | 5.7 | $0.017 | $0.019 |
+| `bu2-080` | 0.39 | 0.39 | 0.39 | 0.39 | 12 s | 2.3 | $0.004 | $0.009 |
+
+## 2026-12-29: gpt-6.1-terra on the Codex subscription, tasks 1 to 80, 40 at once
+
+**Mean score 0.34** over 80 tasks (median 0.29), one trial each, every task judged after one rerun of nine failures.
+Agent run time 94 s per task on average. Agent cost **$2.03 notional**, not spent. Judge cost $1.81, spent on the
+OpenAI API key.
+
+### Parameters
+
+As in the 2026-11-27 runs below, except:
+
+| | |
+|---|---|
+| Repo commit | `b4fb0ec` |
+| Command | `uv run --env-file .env python -m agents.wip.browser.evals.run --model 6.1-terra-codex --tasks 1-80 --concurrency 40 --save agents/wip/browser/evals/.reports/2026-12-29-terra-c40-1-80.jsonl`, then the same with `--concurrency 9` for the failures |
+| When | 2026-12-30 01:39 to 01:48 UTC, wall time 500 s. Rerun: 01:48 to 01:52 UTC, wall time 263 s. |
+
+### Results
+
+| Same tasks | Tasks | Mean score | Agent run time | Model requests | Agent cost, total (notional) | Judge cost, total |
+|---|---|---|---|---|---|---|
+| This run, 40 at once | 1 to 80 | 0.34 | 94 s | 10.4 | $2.03 | $1.81 |
+| 2026-11-27, 5 at once | 1 to 80 | 0.38 | 72 s | 11.7 | $3.28 | $2.03 |
+| This run, 40 at once | 41 to 80 | 0.30 | 71 s | 8.8 | $0.80 | $0.77 |
+| Earlier on 2026-12-29, mostly 20 at once | 41 to 80 | 0.32 | 61 s | 9.4 | $0.91 | $0.84 |
+
+- **Against November:** -0.04 (95% interval -0.09 to -0.00; 21 up, 29 down, 30 tied).
+- **Against the run earlier the same day:** -0.02 (95% interval -0.07 to +0.03; 9 up, 8 down, 23 tied).
+- **Failures at 40 at once:** nine of 80. Eight were model request timeouts (`045`, `055`, `062`, `063`, `064`, `069`,
+  `072`, `073`) and one was a judge error (`036`). All nine were judged in the rerun at 9 at once.
+- **The Mac:** free memory fell to 31% at the lowest, and the browsers used up to 11.6 GB.
+- The runs differ in date as well as in concurrency, so they do not show what 40 at once does to the score.
+
+### Per-task results
+
+| Task | Score | Agent run time | Model requests | Agent cost (notional) | Judge cost |
+|---|---|---|---|---|---|
+| `bu2-001` | 0.00 | 80 s | 7 | $0.013 | $0.006 |
+| `bu2-002` | 0.20 | 52 s | 6 | $0.010 | $0.024 |
+| `bu2-003` | 0.54 | 122 s | 12 | $0.034 | $0.028 |
+| `bu2-004` | 0.30 | 109 s | 12 | $0.014 | $0.028 |
+| `bu2-005` | 0.16 | 72 s | 11 | $0.018 | $0.038 |
+| `bu2-006` | 0.18 | 20 s | 4 | $0.006 | $0.020 |
+| `bu2-007` | 0.00 | 71 s | 7 | $0.011 | $0.006 |
+| `bu2-008` | 0.18 | 242 s | 30 | $0.091 | $0.034 |
+| `bu2-009` | 0.34 | 146 s | 9 | $0.029 | $0.025 |
+| `bu2-010` | 0.32 | 26 s | 3 | $0.008 | $0.018 |
+| `bu2-011` | 0.71 | 127 s | 6 | $0.048 | $0.051 |
+| `bu2-012` | 0.42 | 44 s | 9 | $0.024 | $0.018 |
+| `bu2-013` | 0.12 | 14 s | 3 | $0.006 | $0.006 |
+| `bu2-014` | 0.56 | 111 s | 8 | $0.030 | $0.033 |
+| `bu2-015` | 0.68 | 203 s | 28 | $0.047 | $0.036 |
+| `bu2-016` | 0.58 | 104 s | 15 | $0.042 | $0.039 |
+| `bu2-017` | 0.74 | 103 s | 13 | $0.041 | $0.030 |
+| `bu2-018` | 0.04 | 5 s | 1 | $0.004 | $0.004 |
+| `bu2-019` | 0.50 | 308 s | 38 | $0.086 | $0.034 |
+| `bu2-020` | 0.44 | 142 s | 13 | $0.052 | $0.043 |
+| `bu2-021` | 0.32 | 211 s | 28 | $0.087 | $0.042 |
+| `bu2-022` | 0.26 | 254 s | 10 | $0.048 | $0.042 |
+| `bu2-023` | 0.18 | 16 s | 3 | $0.004 | $0.007 |
+| `bu2-024` | 0.54 | 263 s | 28 | $0.052 | $0.047 |
+| `bu2-025` | 0.08 | 19 s | 4 | $0.007 | $0.010 |
+| `bu2-026` | 0.37 | 234 s | 23 | $0.050 | $0.022 |
+| `bu2-027` | 0.62 | 18 s | 3 | $0.005 | $0.041 |
+| `bu2-028` | 0.86 | 123 s | 8 | $0.032 | $0.024 |
+| `bu2-029` | 0.28 | 91 s | 9 | $0.029 | $0.033 |
+| `bu2-030` | 0.17 | 80 s | 7 | $0.011 | $0.017 |
+| `bu2-031` | 0.70 | 157 s | 12 | $0.037 | $0.020 |
+| `bu2-032` | 0.28 | 52 s | 13 | $0.028 | $0.031 |
+| `bu2-033` | 0.78 | 186 s | 16 | $0.059 | $0.030 |
+| `bu2-034` | 0.52 | 266 s | 21 | $0.061 | $0.043 |
+| `bu2-035` | 0.18 | 41 s | 7 | $0.011 | $0.029 |
+| `bu2-036` | 0.14 | 21 s | 5 | $0.007 | $0.010 |
+| `bu2-037` | 0.70 | 142 s | 16 | $0.042 | $0.027 |
+| `bu2-038` | 0.26 | 16 s | 2 | $0.007 | $0.008 |
+| `bu2-039` | 0.43 | 294 s | 18 | $0.032 | $0.025 |
+| `bu2-040` | 0.10 | 108 s | 11 | $0.010 | $0.004 |
+| `bu2-041` | 0.18 | 11 s | 3 | $0.004 | $0.010 |
+| `bu2-042` | 0.37 | 56 s | 9 | $0.019 | $0.034 |
+| `bu2-043` | 0.94 | 237 s | 20 | $0.044 | $0.023 |
+| `bu2-044` | 0.00 | 35 s | 7 | $0.008 | $0.005 |
+| `bu2-045` | 0.74 | 80 s | 18 | $0.031 | $0.024 |
+| `bu2-046` | 0.50 | 86 s | 12 | $0.015 | $0.025 |
+| `bu2-047` | 0.00 | 44 s | 6 | $0.008 | $0.005 |
+| `bu2-048` | 0.53 | 205 s | 9 | $0.028 | $0.033 |
+| `bu2-049` | 0.20 | 74 s | 10 | $0.022 | $0.036 |
+| `bu2-050` | 0.60 | 133 s | 10 | $0.050 | $0.039 |
+| `bu2-051` | 0.16 | 11 s | 3 | $0.004 | $0.011 |
+| `bu2-052` | 0.66 | 151 s | 13 | $0.032 | $0.026 |
+| `bu2-053` | 0.30 | 46 s | 6 | $0.032 | $0.031 |
+| `bu2-054` | 0.37 | 192 s | 13 | $0.053 | $0.043 |
+| `bu2-055` | 0.12 | 35 s | 7 | $0.018 | $0.016 |
+| `bu2-056` | 0.06 | 13 s | 3 | $0.003 | $0.013 |
+| `bu2-057` | 0.44 | 73 s | 8 | $0.014 | $0.017 |
+| `bu2-058` | 0.26 | 101 s | 23 | $0.051 | $0.030 |
+| `bu2-059` | 0.10 | 82 s | 9 | $0.008 | $0.005 |
+| `bu2-060` | 0.32 | 147 s | 24 | $0.083 | $0.063 |
+| `bu2-061` | 0.14 | 90 s | 4 | $0.003 | $0.008 |
+| `bu2-062` | 0.34 | 182 s | 19 | $0.038 | $0.023 |
+| `bu2-063` | 0.07 | 21 s | 7 | $0.004 | $0.010 |
+| `bu2-064` | 1.00 | 84 s | 22 | $0.063 | $0.028 |
+| `bu2-065` | 0.34 | 61 s | 3 | $0.025 | $0.055 |
+| `bu2-066` | 0.12 | 45 s | 6 | $0.011 | $0.014 |
+| `bu2-067` | 0.20 | 66 s | 6 | $0.010 | $0.025 |
+| `bu2-068` | 0.80 | 26 s | 5 | $0.012 | $0.009 |
+| `bu2-069` | 0.24 | 20 s | 7 | $0.006 | $0.005 |
+| `bu2-070` | 0.00 | 46 s | 7 | $0.005 | $0.005 |
+| `bu2-071` | 0.06 | 52 s | 3 | $0.003 | $0.014 |
+| `bu2-072` | 0.70 | 117 s | 19 | $0.052 | $0.022 |
+| `bu2-073` | 0.38 | 60 s | 7 | $0.017 | $0.017 |
+| `bu2-074` | 0.09 | 13 s | 3 | $0.002 | $0.009 |
+| `bu2-075` | 0.12 | 23 s | 5 | $0.004 | $0.006 |
+| `bu2-076` | 0.06 | 35 s | 4 | $0.003 | $0.006 |
+| `bu2-077` | 0.00 | 20 s | 1 | $0.001 | $0.007 |
+| `bu2-078` | 0.08 | 24 s | 3 | $0.002 | $0.004 |
+| `bu2-079` | 0.20 | 23 s | 3 | $0.003 | $0.006 |
+| `bu2-080` | 0.39 | 26 s | 3 | $0.003 | $0.011 |
+
 ## 2026-11-27: gpt-6.1-terra on the Codex subscription, all 200 tasks
 
 **Mean score 0.38** over 200 tasks (median 0.32), one trial each, every task run and judged. Agent run time

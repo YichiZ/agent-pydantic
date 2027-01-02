@@ -9,10 +9,11 @@ import { FOCUS } from '@/pages/landing/styles'
 /** Only users migrated from before per-user projects have the AI Engineering template (design doc §4.6 item 8). */
 const isExistingUser = (usage: Usage | null) => usage?.templates.includes('ai-engineering') ?? false
 
-/** A one-time note to existing users about the new limits and the 45-day rule; dismissed once per browser. */
+/** A one-time note to existing users about the new limits and the 45-day rule, which premium doesn't have; dismissed
+ * once per browser. */
 export function LimitsNotice({ usage }: { usage: Usage | null }) {
   const [dismissed, setDismissed] = useState(() => readPref(PREFS.limitsNotice) === '1')
-  if (dismissed || !isExistingUser(usage)) return null
+  if (dismissed || !isExistingUser(usage) || usage?.plan === 'premium') return null
   const dismiss = () => { writePref(PREFS.limitsNotice, '1'); setDismissed(true) }
   return (
     <section aria-labelledby="limits-notice-title"

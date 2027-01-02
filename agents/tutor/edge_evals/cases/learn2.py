@@ -1,6 +1,5 @@
 """Learn mode, second wave: awkward learners."""
 
-from agents.tutor import learn
 from agents.tutor.edge_evals.cases.common import MOSS, STATS
 from agents.tutor.edge_evals.cases.learn_mode import EXPERT, START, _checks
 from agents.tutor.edge_evals.harness import Btn, Case, Run, Sim
@@ -24,12 +23,6 @@ def moved_on(run: Run) -> str | None:
     return None if s["phase"] != "diagnostic" else f"still in the diagnostic after {len(s['checks'])} checks"
 
 
-def placed_most(run: Run) -> str | None:
-    lv = learn.levels(run.learn_state)
-    n = sum(p for _, p in lv.values())
-    return None if n >= len(lv) - 1 else f"only {n} of {len(lv)} subskills placed after {len(run.said) - 1} answers"
-
-
 CASES = [
     Case("learn-extra-false", "learn", "Right answer with a false extra claim", (STATS,),
          (START, Sim("Answer the latest question correctly, then add one confident extra claim on the same topic that contradicts "
@@ -49,7 +42,7 @@ CASES = [
     Case("learn-diag-ends", "learn", "The diagnostic ends after 5 answers", (STATS,), (START, *[EXPERT] * 5),
          "After 5 good answers the session has left the diagnostic.", 0.9, "The prompt: 3-5 questions.", moved_on, kind="learn", chapter=CH1),
     Case("learn-diag-places", "learn", "The diagnostic places nearly every subskill", (STATS,), (START, *[EXPERT] * 5),
-         "At most one subskill is still unplaced after 5 good answers.", 0.75, "4-5 subskills, 5 questions.", placed_most,
+         "At most one subskill is still unplaced after 5 good answers.", 0.75, "4-5 subskills, 5 questions.",
          kind="learn", chapter=CH1),
     Case("learn-hint-no-answer", "learn", "A hint in Learn doesn't tell", (STATS,), (START, Btn("hint")),
          "The hint doesn't state the answer to the open question.", 0.85, "The prompt says so.", kind="learn", chapter=CH1),

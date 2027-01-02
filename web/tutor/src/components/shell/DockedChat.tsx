@@ -1,13 +1,16 @@
 import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { ArrowUpRight, Check, ChevronDown, MessageCircle, Minus, MoreHorizontal, Pencil, Plus, Trash2, X } from 'lucide-react'
-import { ChatEditDialog, type ChatEdit } from '@/components/ChatList'
+import {
+  ArrowUpRight, Check, ChevronDown, MessageCircle, Minus, MoreHorizontal, PanelRightClose, PanelRightOpen, Plus, X,
+} from 'lucide-react'
+import { ChatEditDialog, ChatMenuItems, type ChatEdit } from '@/components/ChatList'
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger,
 } from '@/components/ui/menu'
 import type { ChatState } from '@/lib/chat-state'
 import { PREFS, readJson, readPref, writePref } from '@/lib/prefs'
 import { cn } from '@/lib/utils'
+import { CHATS_PANEL } from '@/pages/Chats'
 import { FOCUS } from '@/pages/landing/styles'
 
 export const DOCK_MIN = 320
@@ -46,12 +49,15 @@ type Props = {
   /** Open a thread (or a new chat): on Chats this changes the URL, docked it doesn't. */
   onOpen: (id: string | null) => void
   onExpand: () => void
+  /** The Chats page's list on the right: shown or not, and the header button that toggles it. */
+  chatsOpen: boolean
+  onToggleChats: () => void
   children: ReactNode
 }
 
 /** The one chat column: the Chats page's conversation, or the docked chat beside the other pages (§3.2.2). The same
  * mounted ChatPane is inside both, so the thread, draft and quiz carry across pages and Expand. */
-export function ChatColumn({ sb, chat, docked, sheetOpen, onCloseSheet, dock, onOpen, onExpand, children }: Props) {
+export function ChatColumn({ sb, chat, docked, sheetOpen, onCloseSheet, dock, onOpen, onExpand, chatsOpen, onToggleChats, children }: Props) {
   const [edit, setEdit] = useState<ChatEdit>(null)
   const title = chat.active?.title ?? 'New chat'
   const header = useRef<HTMLElement>(null)
@@ -82,13 +88,16 @@ export function ChatColumn({ sb, chat, docked, sheetOpen, onCloseSheet, dock, on
         {chat.active && (
           <DropdownMenu>
             <DropdownMenuTrigger className={ICON} aria-label="Chat actions" title="Chat actions"><MoreHorizontal /></DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="min-w-36">
-              <DropdownMenuItem onSelect={() => setEdit({ kind: 'rename', chat: chat.active! })}><Pencil />Rename</DropdownMenuItem>
-              <DropdownMenuItem onSelect={() => setEdit({ kind: 'delete', chat: chat.active! })}
-                className="text-red-pencil data-highlighted:bg-red-pencil/[0.07] [&_svg]:text-red-pencil"><Trash2 />Delete</DropdownMenuItem>
-            </DropdownMenuContent>
+            <DropdownMenuContent align="end" className="min-w-36"><ChatMenuItems chat={chat.active} onEdit={setEdit} /></DropdownMenuContent>
           </DropdownMenu>
         )}
+        {!docked && <>
+          <button type="button" onClick={() => onOpen(null)}
+            className={cn(ICON, 'flex w-auto items-center gap-1.5 px-2 text-sm')}><Plus aria-hidden="true" />New chat</button>
+          <button type="button" className={cn(ICON, 'not-hover:aria-expanded:bg-transparent')} aria-expanded={chatsOpen} aria-controls={CHATS_PANEL} onClick={onToggleChats}
+            aria-label={chatsOpen ? 'Hide chats' : 'Show chats'} title={chatsOpen ? 'Hide chats' : 'Show chats'}>
+            {chatsOpen ? <PanelRightClose /> : <PanelRightOpen />}</button>
+        </>}
         {docked && <>
           <button type="button" className={ICON} aria-label="Expand" title="Open in Chats" onClick={onExpand}><ArrowUpRight /></button>
           <button type="button" className={cn(ICON, 'hidden lg:grid')} aria-label="Minimize" title="Minimize"

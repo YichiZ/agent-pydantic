@@ -4,7 +4,9 @@
 
 Each entry has what the student said, what should happen, what happened and why. Quotes are from recorded runs and wording varies between trials. “Failed” counts valid trials only, leaving out those broken by test overload. No fix had been made when they ran.
 
-**These results are for the code of 2026-12-22**, and links to the tutor's code open that version. The chat tutor's instructions ([#99](https://github.com/YichiZ/agent-pydantic/pull/99)) and Learn ([#100](https://github.com/YichiZ/agent-pydantic/pull/100)) have changed since, so re-run a case before acting on it, above all in groups 5, 6 and 8.
+**These results are for the code of 2026-12-22**, and links to the tutor's code open that version. The chat tutor's instructions ([#99](https://github.com/YichiZ/agent-pydantic/pull/99)) have changed since, and an empty search no longer fails the turn ([#114](https://github.com/YichiZ/agent-pydantic/pull/114)), so re-run a case before acting on it, above all in groups 3, 6 and 8.
+
+**Learn was replaced on 2027-01-01** ([#114](https://github.com/YichiZ/agent-pydantic/pull/114)): it now gets the chapter's whole text and keeps no grades or levels in the app. `pdf-learn-pages` and `socr-forgets` can't run on it and are skipped ([retired.txt](retired.txt)), so their entries describe the old Learn. `socr-told-wrong` still runs.
 
 ## Groups
 

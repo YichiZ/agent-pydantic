@@ -61,14 +61,13 @@ class Chat:
 
 @dataclass(frozen=True)
 class LearnContext:
-    """A Learn chat's chapter and saved session state (learn.py's State)."""
+    """A Learn chat's chapter."""
     source_id: uuid.UUID
     source: str
     source_kind: Literal["pdf", "web"]
-    chapter: str | None  # a PDF's top-level chapter; None: the whole (web) source
-    state: dict[str, Any]
+    chapter: str | None  # a PDF's chapter (see ingest); None: the whole (web) source
     outline: list[str]  # the chapter's section paths, in reading order
-    words: int
+    passages: list[Hit] | None  # its whole text in reading order; None when too long to load (functions.sql)
 
 
 @dataclass(frozen=True)
@@ -191,23 +190,18 @@ class Store:
                                             "messages": messages, "state": turn_state or {}}, True)
 
     def learn_context(self, chat_id: uuid.UUID, user_id: uuid.UUID) -> LearnContext | None:
-        """The user's Learn chat's chapter and state; None if it isn't one."""
+        """The user's Learn chat's chapter; None if it isn't one."""
         r = self._rpc("learn_context", {"chat": chat_id, "uid": user_id}, True)
         if r is None:
             return None
-        return LearnContext(_uuid(r["source_id"]), r["source"], r["source_kind"], r["chapter"], r["learn"],
-                            r["outline"], int(r["words"]))
+        # .get: a database not migrated yet returns no passages, and the tutor then reads the chapter by searching
+        found = r.get("passages")
+        passages = None if found is None else [Hit(**p, source=r["source"]) for p in found]
+        return LearnContext(_uuid(r["source_id"]), r["source"], r["source_kind"], r["chapter"], r["outline"], passages)
 
-    def save_learn_turn(self, chat_id: uuid.UUID, user_id: uuid.UUID, expected_len: int,
-                        new_messages: list[ModelMessage], turn_state: dict[str, Any], learn: dict[str, Any]) -> bool:
-        """append_history for a Learn chat, saving its new session state with the turn."""
-        messages = json.loads(ModelMessagesTypeAdapter.dump_json(new_messages))
-        return self._rpc("save_learn_turn", {"chat": chat_id, "uid": user_id, "expected_len": expected_len,
-                                             "messages": messages, "state": turn_state, "learn_state": learn}, True)
-
-    def restart_learn(self, chat_id: uuid.UUID, user_id: uuid.UUID, learn: dict[str, Any]) -> bool:
-        """Start over: empties the Learn chat, saves the fresh state and lets go of the chat."""
-        return self._rpc("restart_learn", {"chat": chat_id, "uid": user_id, "learn_state": learn}, True)
+    def restart_learn(self, chat_id: uuid.UUID, user_id: uuid.UUID, chapter: str | None) -> bool:
+        """Start over: empties the Learn chat, which keeps only its chapter, and lets go of the chat."""
+        return self._rpc("restart_learn", {"chat": chat_id, "uid": user_id, "learn_state": {"chapter": chapter}}, True)
 
     def begin_turn(self, user_id: uuid.UUID, chat_id: uuid.UUID | None, meta: dict[str, Any],
                    counts: bool = False) -> tuple[int, int] | dict[str, Any]:

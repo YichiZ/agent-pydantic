@@ -22,6 +22,7 @@ from agents.tutor.edge_evals.harness import Case, trial
 
 OUT = Path(__file__).parents[1] / "data" / "edge-runs"
 LEDGER = OUT / "predictions.jsonl"
+RETIRED = {line for line in (Path(__file__).parent / "retired.txt").read_text().splitlines() if line[:1] not in ("", "#")}
 
 
 def load() -> list[Case]:
@@ -51,6 +52,9 @@ def predict(cases: list[Case]) -> None:
 
 async def main(only: list[str], trials: int, concurrency: int) -> int:
     cases = [c for c in load() if not only or any(c.id.startswith(o) for o in only)]
+    if skipped := [c.id for c in cases if c.id in RETIRED]:
+        print(f"skipping {len(skipped)} retired: {' '.join(skipped)}")
+    cases = [c for c in cases if c.id not in RETIRED]
     predict(cases)
     sem = asyncio.Semaphore(concurrency)
     path = OUT / f"{datetime.now():%Y%m%d-%H%M%S}.json"

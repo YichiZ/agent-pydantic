@@ -35,8 +35,8 @@ for every trial, **accuracy**, **time** and **cost**, and the logs record the mi
   links you add, indexed in the background (a Supabase Edge Function fetches each link).
 - Answers only from those sources, with citation chips naming the section and page and follow-up chips after each
   reply. Quiz mode asks one question at a time, favouring the sections you know least, with I don't know, Hint and
-  End quiz buttons. Learn (Beta) teaches one chapter Socratically: a diagnostic, a skill map of levels 0–5 per
-  subskill, and a teach-back at the end.
+  End quiz buttons. Learn (Beta) is a Socratic tutoring session on one chapter: a diagnostic, a skill map of
+  levels 0–5 kept in the conversation, and a final assessment.
 - Shipped as a product: a React app with Supabase Auth, Storage and Edge Functions, and the agent server in a Daytona
   sandbox. The agent's database role may run a fixed set of Postgres functions and nothing else. Free-plan limits
   (100 messages and 2 new projects a month, 25 MB of knowledge base and 25 MB of files) and a daily clean-up job that

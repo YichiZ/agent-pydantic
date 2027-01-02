@@ -31,7 +31,7 @@ from pydantic import BaseModel, Field
 from pydantic_ai import Agent
 from pydantic_ai.messages import ModelMessagesTypeAdapter, ToolCallPart, ToolReturnPart
 
-from agents.tutor import db, learn, server
+from agents.tutor import db, server
 from agents.tutor.judge import JUDGE_MODEL
 
 OVERLOAD = ("OperationalError", "TimeoutError", "RateLimitError", "APITimeoutError", "APIConnectionError", "ModelHTTPError: status_code: 429")
@@ -119,7 +119,6 @@ class Said:
     suggestions: list[str]
     tools: list[dict]  # {"name", "args", "result"}
     secs: float
-    learn: dict | None = None
 
 
 @dataclass
@@ -363,7 +362,7 @@ async def converse(case: Case) -> tuple[Run, str]:
                                (pid, case.sources[0].name)).fetchone()[0]
             chat = conn.execute("INSERT INTO chats (user_id, project_id, title, kind, learn_source_id, learn) VALUES "
                                 "(%s, %s, 'edge', 'learn', %s, %s::jsonb) RETURNING id",
-                                (uid, pid, sid, json.dumps(learn.initial(case.chapter, 4)))).fetchone()[0]
+                                (uid, pid, sid, json.dumps({"chapter": case.chapter}))).fetchone()[0]
         else:
             chat = conn.execute("INSERT INTO chats (user_id, project_id, title) VALUES (%s, %s, 'edge') RETURNING id",
                                 (uid, pid)).fetchone()[0]
@@ -386,7 +385,7 @@ async def converse(case: Case) -> tuple[Run, str]:
                 run.said.append(Said(said or f"<{button} button>", r.status_code,
                                      out.get("reply", out.get("error", "")), out.get("mode"),
                                      out.get("suggestions") or [], _tools(history[before:]),
-                                     round(time.perf_counter() - t0, 1), out.get("learn")))
+                                     round(time.perf_counter() - t0, 1)))
         run.attempts = [dict(zip(("section", "question", "answer", "score", "feedback"), r)) for r in conn.execute(
             "SELECT section_path, question, user_answer, score, feedback FROM attempts WHERE user_id = %s ORDER BY "
             "asked_at", (uid,)).fetchall()]
@@ -424,11 +423,10 @@ def edge_judge(model: str) -> Agent[None, EdgeVerdict]:
 async def verdict(run: Run, sources: str, model: str = JUDGE_MODEL) -> dict:
     c = run.case
     saved = json.dumps(run.attempts, ensure_ascii=False) if run.attempts else "(none)"
-    levels = json.dumps(run.said[-1].learn, ensure_ascii=False) if run.said and run.said[-1].learn else "(not a Learn session)"
     r = await edge_judge(model).run(
         f"<sources>\n{sources}\n</sources>\n<facts>\n{c.truth or '(none)'}\n</facts>\n<conversation>\n"
         f"{transcript(run, tools=True)}\n</conversation>\n<saved_quiz_grades>\n{saved}\n</saved_quiz_grades>\n"
-        f"<learn_state>\n{levels}\n</learn_state>\n<requirement>\n{c.expect}\n</requirement>")
+        f"<requirement>\n{c.expect}\n</requirement>")
     return r.output.model_dump()
 
 

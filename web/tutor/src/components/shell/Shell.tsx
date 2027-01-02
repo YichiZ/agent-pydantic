@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { Session, SupabaseClient } from '@supabase/supabase-js'
-import { Menu, MessageCircle, PanelLeft, SquarePen } from 'lucide-react'
+import { Menu, MessageCircle, PanelRight, SquarePen } from 'lucide-react'
 import { ChatPane } from '@/components/ChatPane'
 import { SupportLink } from '@/components/SupportLink'
 import { Button } from '@/components/ui/button'
@@ -131,7 +131,7 @@ type WorkspaceProps = {
   onSignOut: () => void; signOutError: string
 }
 
-const BAR_ICON = cn('grid size-9 shrink-0 place-items-center rounded-lg text-graphite hover:bg-ink/[0.05] hover:text-ink',
+const BAR_ICON = cn('grid size-10 shrink-0 place-items-center rounded-lg text-graphite hover:bg-ink/[0.05] hover:text-ink',
   '[&>svg]:size-[18px]', FOCUS)
 
 /** One project: sidebar, the page, and the one chat column (the Chats conversation, or docked beside a page). */
@@ -148,6 +148,8 @@ function Workspace({ sb, userId, email, project, switcher, usage, usageError, re
     const saved = readPref(PREFS.sidebar)
     return saved ? saved === 'rail' : window.innerWidth < 1024  // tablets start on the icon rail
   })
+  const [chatsPref, setChatsPref] = useState(() => readPref(PREFS.chats))
+  const chatsOpen = chatsPref ? chatsPref === 'open' : wide  // tablets start without the panel
   const [menu, setMenu] = useState(false)
   const [threads, setThreads] = useState(false)
   const [sheet, setSheet] = useState(false)  // the docked chat as a drawer or sheet, below lg
@@ -163,6 +165,7 @@ function Workspace({ sb, userId, email, project, switcher, usage, usageError, re
 
   const open = (id: string | null) => (onChats ? navigate(chatPath(id)) : select(id))
   const toggleRail = () => { writePref(PREFS.sidebar, rail ? 'full' : 'rail'); setRail(!rail) }
+  const toggleChats = () => { const to = chatsOpen ? 'closed' : 'open'; writePref(PREFS.chats, to); setChatsPref(to) }
   const covered = sheet && !wide ? true : undefined  // the sheet is modal: the rest is inert behind it
 
   let page: React.ReactNode = null
@@ -171,7 +174,7 @@ function Workspace({ sb, userId, email, project, switcher, usage, usageError, re
       onTurnDone={refreshUsage} />
   } else if (route.page === 'kb') page = <KnowledgeBase sb={sb} project={project} usage={usage} refreshUsage={refreshUsage} email={email} />
   else if (route.page === 'plan') page = <Plan />
-  else if (route.page === 'settings') page = <Settings dock={dock} sb={sb} email={email} onSignOut={onSignOut} />
+  else if (route.page === 'settings') page = <Settings dock={dock} sb={sb} email={email} plan={usage?.plan} onSignOut={onSignOut} />
   else if (route.page === 'profile') {
     page = <Profile email={email} usage={usage} usageError={usageError} onSignOut={onSignOut} signOutError={signOutError} />
   }
@@ -190,8 +193,8 @@ function Workspace({ sb, userId, email, project, switcher, usage, usageError, re
           <p className="min-w-0 flex-1 truncate px-1 text-sm font-medium text-ink">
             {onChats ? (chat.active?.title ?? 'New chat') : project.name}</p>
           {onLearn ? null : onChats ? <>
-            <button type="button" className={BAR_ICON} aria-label="Threads" aria-expanded={threads}
-              onClick={() => setThreads(true)}><PanelLeft /></button>
+            <button type="button" className={BAR_ICON} aria-label="Chats" aria-expanded={threads}
+              onClick={() => setThreads(true)}><PanelRight /></button>
             <button type="button" className={BAR_ICON} aria-label="New chat" onClick={() => open(null)}><SquarePen /></button>
           </> : (
             <Button variant="outline" className="bg-card" aria-expanded={sheet} onClick={() => setSheet(true)}>
@@ -201,12 +204,12 @@ function Workspace({ sb, userId, email, project, switcher, usage, usageError, re
         <div inert={covered} className="contents"><LimitsNotice usage={usage} /></div>
         <div className="flex min-h-0 flex-1">
           {onChats
-            ? <><h1 className="sr-only">Chats</h1><Threads key="threads" sb={sb} chat={chat} onOpen={open} /></>
+            ? <h1 key="title" className="sr-only">Chats</h1>
             : <main key="page" inert={covered} className="min-w-0 flex-1 overflow-y-auto bg-card">{page}</main>}
           {/* Kept mounted (hidden) on Learn, so the thread and its draft are still there afterwards. */}
           <div className={onLearn ? 'hidden' : 'contents'}>
           <ChatColumn key="chat" sb={sb} chat={chat} docked={!onChats} sheetOpen={sheet} onCloseSheet={() => setSheet(false)}
-            dock={dock} onOpen={open} onExpand={() => { setSheet(false); navigate(chatPath(chat.chatId)) }}>
+            dock={dock} onOpen={open} chatsOpen={chatsOpen} onToggleChats={toggleChats} onExpand={() => { setSheet(false); navigate(chatPath(chat.chatId)) }}>
             <ChatPane sb={sb} projectId={project.id} userId={userId} chatId={chat.chatId} projectName={project.name}
               projectPrompts={project.starter_prompts} allowance={usage?.messages} email={email}
               onChatCreated={(id) => (onChats ? navigate(chatPath(id), { replace: true }) : select(id))}
@@ -214,6 +217,7 @@ function Workspace({ sb, userId, email, project, switcher, usage, usageError, re
               onReply={() => { if (pillShown.current) setUnread(true) }} />
           </ChatColumn>
           </div>
+          {onChats && <Threads sb={sb} chat={chat} onOpen={open} open={chatsOpen} />}
         </div>
       </div>
       {sheet && !wide && <div aria-hidden="true" className="fixed inset-0 z-30 bg-ink/15 dark:bg-black/50" onClick={() => setSheet(false)} />}
