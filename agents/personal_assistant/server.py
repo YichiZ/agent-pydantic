@@ -3,6 +3,7 @@
 import asyncio
 import json
 from collections import defaultdict
+from datetime import datetime
 from uuid import UUID
 
 import anthropic
@@ -12,6 +13,8 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
 from agents.personal_assistant.db import get_or_create_user, load_transcript, save_task
+from agents.personal_assistant.memory import load_memory, update_memory
+from agents.personal_assistant.tools import TOOLS, run_tool
 
 load_dotenv()  # ANTHROPIC_API_KEY
 client = anthropic.AsyncAnthropic()
@@ -29,24 +32,46 @@ class Message(BaseModel):
 async def run_loop(message: Message) -> None:
     queue = queues[message.user]
     user_id = get_or_create_user(message.user)
-    transcript = [*load_transcript(message.task_id), {'role': 'user', 'content': message.text}]
+    transcript = load_transcript(message.task_id)
+    content = [{'type': 'text', 'text': message.text}]
+    if not transcript:
+        # Not in the system prompt: Claude rejects its saved thinking if the prompt or tools change.
+        context = f'It is now {datetime.now():%A %Y-%m-%d %H:%M}, local time.'
+        if memory := load_memory(message.user):
+            context += f'\nWhat you remember about the user: {memory}'
+        content = [{'type': 'text', 'text': context}, *content]
+    transcript = [*transcript, {'role': 'user', 'content': content}]
     save_task(message.task_id, user_id, transcript, 'running')
     print(f'task {message.task_id} [running]: {message.text}')
 
     status = 'running'
     while status == 'running':
-        reply = ''
-        async with client.messages.stream(model='claude-sonnet-5-6', max_tokens=16_000, messages=transcript) as stream:
+        async with client.messages.stream(
+            model='claude-sonnet-5-6',
+            max_tokens=16_000,
+            system='You are a personal assistant.',
+            tools=TOOLS,
+            messages=transcript,
+        ) as stream:
             async for text in stream.text_stream:
                 queue.put_nowait({'text': text})
-                reply += text
-            stop_reason = (await stream.get_final_message()).stop_reason
+            reply = await stream.get_final_message()
+        queue.put_nowait({'text': '\n'})
 
-        transcript = [*transcript, {'role': 'assistant', 'content': reply}]
-        status = 'running' if stop_reason == 'tool_use' else 'done'  # no tools yet, so one pass for now
+        content = [block.to_dict() for block in reply.content]
+        transcript = [*transcript, {'role': 'assistant', 'content': content}]
+        # pause_turn: a long web search stopped halfway, and calling again continues it
+        status = 'running' if reply.stop_reason in ('tool_use', 'pause_turn') else 'done'
         save_task(message.task_id, user_id, transcript, status)
-        print(f'task {message.task_id} [{status}]: {reply}')
+        print(f'task {message.task_id} [{status}]: {content}')
+
+        if reply.stop_reason == 'tool_use':
+            results = [await run_tool(block, user_id) for block in reply.content if block.type == 'tool_use']
+            transcript = [*transcript, {'role': 'user', 'content': results}]
+            save_task(message.task_id, user_id, transcript, status)
+            print(f'task {message.task_id} [{status}]: {results}')
     queue.put_nowait({'status': 'done'})
+    await update_memory(client, message.user, transcript)
 
 
 @app.post('/messages', status_code=202)
