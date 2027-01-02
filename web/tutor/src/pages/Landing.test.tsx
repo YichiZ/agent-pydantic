@@ -29,7 +29,7 @@ describe('Landing', () => {
 
   it('shows Learn with a skill map, and the free plan limits', () => {
     render(<Landing />)
-    expect(screen.getByRole('region', { name: 'Skill map' })).toBeTruthy()
+    expect(screen.getByRole('img', { name: /^Skill map/ })).toBeTruthy()
     for (const limit of ['100 messages a month', '2 new projects a month', '25 MB knowledge base', '25 MB of files']) {
       expect(screen.getByText(limit)).toBeTruthy()
     }

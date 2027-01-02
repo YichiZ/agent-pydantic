@@ -1,4 +1,4 @@
-/** A worked example the Learn tutor writes in a ```example block (learn_agent.py, "Show me first"). */
+/** A worked example the Learn tutor used to write in a ```example block; older sessions still hold them. */
 export type Example = { title: string; situation: string; steps: { who: string; what: string }[]; takeaway: string }
 
 /** The block's parts; null when it isn't in the agreed shape (it then shows as plain text). */

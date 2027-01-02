@@ -1,19 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { Check, ChevronLeft, History } from 'lucide-react'
-import { AnswerHistory } from '@/components/AnswerHistory'
+import { ChevronLeft } from 'lucide-react'
 import { ChatPane } from '@/components/ChatPane'
-import { LearnActions, Mastered } from '@/components/LearnActions'
-import { RoundBar } from '@/components/RoundBar'
-import { RoundReview } from '@/components/RoundReview'
+import { StartOver } from '@/components/StartOver'
 import { COLUMN } from '@/components/TurnActions'
 import { PageTitle } from '@/components/shell/Page'
-import { SkillMap } from '@/components/SkillMap'
 import { Button } from '@/components/ui/button'
 import type { Project } from '@/lib/chats'
 import {
-  chapterKey, chapterTitle, getLearnChat, groupChapters, isMastered, listChapters, nextChapter, percent, phaseLabel,
-  progress, round, ROUND, START_TEXT, startLearn, suggestChapter, type Chapter, type Goal, type LearnChat,
+  chapterKey, chapterTitle, getLearnChat, groupChapters, listChapters, START_TEXT, startLearn, suggestChapter,
+  type Chapter, type LearnChat,
 } from '@/lib/learn'
 import type { Usage } from '@/lib/limits'
 import { learnPath, navigate } from '@/lib/route'
@@ -29,8 +25,8 @@ type Props = {
   onTurnDone: () => void
 }
 
-/** Learn (design doc §3.7): the project's chapters with progress, and one chapter's session beside them. Below lg,
- * one at a time: the list, or the session with a way back. */
+/** Learn: the project's chapters, and one chapter's tutoring session beside them. Below lg, one at a time: the list,
+ * or the session with a way back. */
 export function Learn({ sb, project, userId, email, usage, chatId, onTurnDone }: Props) {
   const [chapters, setChapters] = useState<Chapter[] | null>(null)
   const [listError, setListError] = useState('')
@@ -39,11 +35,6 @@ export function Learn({ sb, project, userId, email, usage, chatId, onTurnDone }:
   const [chatError, setChatError] = useState('')
   const [starting, setStarting] = useState(false)
   const [startError, setStartError] = useState('')
-  const [opened, setOpened] = useState<{ chat: string; round: number } | null>(null)  // a review picked by hand
-  const [historyOf, setHistoryOf] = useState<string | null>(null)  // the session whose answers are shown
-  const [closed, setClosed] = useState('')  // the just-finished round whose review was closed, as `${chat}:${round}`
-  const [reviewError, setReviewError] = useState('')
-  const writing = useRef('')  // the review asked for, so it is asked for once
   const route = useRef(chatId)
   useEffect(() => { route.current = chatId }, [chatId])
 
@@ -69,7 +60,7 @@ export function Learn({ sb, project, userId, email, usage, chatId, onTurnDone }:
   useEffect(() => { if (chatId) void loadChat(chatId) }, [chatId, loadChat])
 
   const current = chatId ? chapters?.find((c) => c.session?.chat_id === chatId) ?? null : picked
-  const open = chatId ? (chat?.id === chatId ? chat : null) : null
+  const open = chatId && chat?.id === chatId ? chat : null
   const selected = chatId !== null || picked !== null
 
   function openChapter(c: Chapter | null) {
@@ -78,7 +69,7 @@ export function Learn({ sb, project, userId, email, usage, chatId, onTurnDone }:
     navigate(learnPath(c?.session?.chat_id ?? null))
   }
 
-  async function start(goal: Goal) {
+  async function start() {
     if (starting) return
     setStarting(true)
     setStartError('')
@@ -86,10 +77,9 @@ export function Learn({ sb, project, userId, email, usage, chatId, onTurnDone }:
     try {
       if (!id) {
         if (!current) throw new Error('no chapter is picked')
-        id = await startLearn(sb, current.source_id, current.chapter, goal)
+        id = await startLearn(sb, current.source_id, current.chapter)
       }
-      const out = await sendMessage({ chatId: id, projectId: project.id, userId, text: START_TEXT, via: 'starter' }, { sb })
-      if (out.learn) setChat({ id, title: chat?.title ?? '', view: out.learn, answers: [] })
+      await sendMessage({ chatId: id, projectId: project.id, userId, text: START_TEXT, via: 'starter' }, { sb })
     } catch (e) {
       setStartError(`The tutor didn't start: ${(e as Error).message}`)
     }
@@ -102,66 +92,27 @@ export function Learn({ sb, project, userId, email, usage, chatId, onTurnDone }:
     onTurnDone()
   }
 
-  const view = open?.view ?? null
-  const finished = view ? view.rounds.length - 1 : 0
-  const showing = !view || !finished ? null
-    : opened?.chat === chatId ? opened.round
-      : round(view).justFinished && closed !== `${chatId}:${finished}` ? finished : null
-  const unwritten = showing !== null && showing === finished && !view?.reviews.some((r) => r.round === showing)
-
-  const writeReview = useCallback(async (id: string, key: string) => {
-    if (writing.current === key) return
-    writing.current = key
-    setReviewError('')
-    try {
-      await sendMessage({ chatId: id, projectId: project.id, userId, button: 'round_review', via: 'button' }, { sb })
-      await loadChat(id)
-      void loadChapters()
-    } catch (e) {
-      writing.current = ''
-      if (route.current === id) setReviewError((e as Error).message)
-    }
-  }, [sb, project.id, userId, loadChat, loadChapters])
-  useEffect(() => {
-    if (chatId && unwritten && !reviewError) void writeReview(chatId, `${chatId}:${finished}`)
-  }, [chatId, unwritten, finished, reviewError, writeReview])
-
-  function closeReview() {
-    setOpened(null)
-    setReviewError('')
-    setClosed(`${chatId}:${finished}`)
+  async function startOver(id: string) {
+    await sendMessage({ chatId: id, projectId: project.id, userId, button: 'start_over', via: 'button' }, { sb })
+    await loadChat(id)
   }
 
-  const history = !!open?.answers.length && historyOf === chatId
   const title = current ? chapterTitle(current) : open?.title ?? ''
-  const next = current && chapters ? nextChapter(chapters, current) : null
+  const running = open?.isLearn === true && open.started
   let body: React.ReactNode
   let startShown = false  // the Start panel has its own big title: the bar is only for Back, below lg
   if (!selected) body = <Suggestion chapters={chapters} onOpen={openChapter} />
   else if (chatId && chatError) body = <p role="alert" className="p-6 text-sm text-destructive">{chatError}</p>
   else if (chatId && !open) body = <p className="p-6 text-sm text-graphite">Loading…</p>
-  else if (chatId && !view) body = <p className="p-6 text-sm text-graphite">This chat isn't a Learn session.</p>
-  else if (!view || view.next_action === 'start') {
+  else if (open && !open.isLearn) body = <p className="p-6 text-sm text-graphite">This chat isn't a Learn session.</p>
+  else if (!running) {
     startShown = true
-    body = <Start title={title} source={current?.chapter ? current.source : null} goal={view?.goal_level ?? null}
-      busy={starting} error={startError} onStart={(g) => void start(g)} />
+    body = <Start title={title} source={current?.chapter ? current.source : null} busy={starting} error={startError}
+      onStart={() => void start()} />
   } else {
-    const over = history ? <AnswerHistory rounds={open!.answers} onClose={() => setHistoryOf(null)} />
-      : chatId && showing !== null ? <RoundReview view={view} number={showing} error={reviewError}
-        onRetry={() => setReviewError('')} onPick={(n) => setOpened({ chat: chatId, round: n })} onClose={closeReview} />
-        : null
-    // The conversation stays mounted under them: a half-typed answer or a reply on its way isn't lost.
-    body = <>{over}<div className={cn('flex min-h-0 flex-1 flex-col', over && 'hidden')}>
-      <RoundBar view={view} onReview={(n) => { if (chatId) setOpened({ chat: chatId, round: n }) }} />
-      <SkillMap view={view} className="hidden border-b md:block" />
-      <ChatPane key={chatId} sb={sb} projectId={project.id} userId={userId} chatId={chatId} email={email}
-        allowance={usage?.messages} placeholder="Type your answer…"
-        onChatCreated={() => {}} onTurnDone={() => { if (chatId) void loadChat(chatId); void loadChapters(); onTurnDone() }}
-        actions={(send) => <LearnActions view={view} onSend={send} />}
-        instead={(send) => view.next_action === 'review'
-          ? <Mastered onSend={send} next={next ? () => openChapter(next) : null} /> : null}
-        aboveInput={<SkillMap view={view} open={false} className="mb-3 border-y md:hidden" />} />
-    </div></>
+    body = <ChatPane key={chatId} sb={sb} projectId={project.id} userId={userId} chatId={chatId} email={email}
+      allowance={usage?.messages} placeholder="Type your answer…" onChatCreated={() => {}}
+      onTurnDone={() => { void loadChapters(); onTurnDone() }} />
   }
 
   return (
@@ -177,11 +128,7 @@ export function Learn({ sb, project, userId, email, usage, chatId, onTurnDone }:
               className={cn('-ml-2.5 grid size-10 shrink-0 place-items-center rounded-lg text-graphite hover:bg-ink/[0.05] hover:text-ink lg:hidden', FOCUS)}>
               <ChevronLeft className="size-[18px]" /></button>
             <h2 className="min-w-0 flex-1 truncate px-1 font-serif text-[1.15rem] font-medium text-ink lg:px-0" title={title}>{title}</h2>
-            {!!open?.answers.length && !history && (
-              <button type="button" onClick={() => setHistoryOf(chatId)}
-                className={cn('flex h-9 shrink-0 items-center gap-1.5 rounded-lg px-2 text-sm text-graphite hover:bg-ink/[0.05] hover:text-ink pointer-coarse:h-10 -mr-2', FOCUS)}>
-                <History aria-hidden="true" className="size-4" />Your answers</button>
-            )}
+            {running && chatId && <StartOver onConfirm={() => startOver(chatId)} />}
             </div>
           </header>
         )}
@@ -199,7 +146,7 @@ function ChapterList({ chapters, error, selected, onOpen }: {
     <div className="px-4 pt-7 pb-12 sm:px-8 sm:pt-12 lg:px-5">
       <PageTitle tag="Beta">Learn</PageTitle>
       <p className="mt-2 text-sm leading-relaxed text-graphite">
-        Pick a chapter. The tutor asks questions until every part of it is solid.</p>
+        Pick a chapter. The tutor reads it, then teaches it by asking you questions.</p>
       {error && <p role="alert" className="mt-4 text-sm text-destructive">{error}</p>}
       {chapters === null && !error && <p className="mt-8 text-sm text-graphite">Loading…</p>}
       {chapters?.length === 0 && <p className="mt-8 text-sm text-graphite">No chapters yet. Add a PDF or a link in the Knowledge Base.</p>}
@@ -225,69 +172,31 @@ function ChapterList({ chapters, error, selected, onOpen }: {
 }
 
 function ChapterRow({ chapter: c, current, onOpen }: { chapter: Chapter; current: boolean; onOpen: () => void }) {
-  const s = c.session
-  const p = s ? progress(s.subskills, s.goal_level) : 0
-  const status = !s ? 'not started' : isMastered(c) ? 'mastered' : `${percent(p)} to goal`
   return (
-    <button type="button" onClick={onOpen} aria-current={current || undefined} aria-label={`${chapterTitle(c)}, ${status}`}
-      title={chapterTitle(c)}
+    <button type="button" onClick={onOpen} aria-current={current || undefined}
+      aria-label={`${chapterTitle(c)}, ${c.session ? 'started' : 'not started'}`} title={chapterTitle(c)}
       className={cn('-mx-2 flex w-[calc(100%+1rem)] items-start gap-3 rounded-lg px-2 py-2 pointer-coarse:py-2.5',
         'text-left transition-colors hover:bg-ink/[0.035] aria-current:bg-pine/[0.07]', FOCUS)}>
       <span className={cn('line-clamp-2 min-w-0 flex-1 text-sm leading-5 text-ink', current && 'font-medium')}>{chapterTitle(c)}</span>
-      {s && (
-        <span aria-hidden="true" className="shrink-0 text-right text-xs leading-4 text-graphite tabular-nums">
-          {isMastered(c) ? <span className="flex h-5 items-center gap-1 text-pine"><Check className="size-3.5" />{s.goal_level}/5</span> : <>
-            {percent(p)}
-            <span className="block h-1 w-8 overflow-hidden rounded-full bg-ink/[0.09]">
-              <span className="block h-full rounded-full bg-pine" style={{ width: percent(p) }} />
-            </span>
-          </>}
-        </span>
-      )}
+      {c.session && <span aria-hidden="true" className="shrink-0 text-xs leading-5 text-pine">Started</span>}
     </button>
   )
 }
 
-const GOALS: { level: Goal; name: string; detail: string }[] = [
-  { level: 4, name: 'Solid', detail: 'You can do each part on your own (4/5).' },
-  { level: 5, name: 'Full mastery', detail: 'You can teach each part, edge cases included (5/5).' },
-]
-
-/** A chapter's first open: pick a goal, then Start. `goal` set: the session exists (started over), its goal is kept. */
-function Start({ title, source, goal, busy, error, onStart }: {
-  title: string; source: string | null; goal: Goal | null; busy: boolean; error: string; onStart: (goal: Goal) => void
+/** A session with no messages yet: what will happen, then Start. */
+function Start({ title, source, busy, error, onStart }: {
+  title: string; source: string | null; busy: boolean; error: string; onStart: () => void
 }) {
-  const [pick, setPick] = useState<Goal>(goal ?? 4)
   return (
     <div className="flex-1 overflow-y-auto">
       <div className="mx-auto flex w-full max-w-xl flex-col px-4 py-10 sm:px-8 sm:py-16">
         {source && <p className="text-sm text-graphite">{source}</p>}
         <h3 className="font-serif text-[1.75rem] leading-tight font-medium text-ink sm:text-[2rem]">{title}</h3>
         <p className="mt-3 text-[15px] leading-relaxed text-graphite">
-          Rounds of {ROUND} questions, one at a time. The first round finds your gaps; the next ones close them. Miss a
-          question and you get a second, easier try. After each round you see your score and the real answers.</p>
-        {goal === null ? (
-          <fieldset className="mt-8">
-            <legend className="text-sm font-medium text-ink">Your goal</legend>
-            <div className="mt-3 grid gap-2.5 sm:grid-cols-2">
-              {GOALS.map((g) => (
-                <label key={g.level} className={cn('flex cursor-pointer gap-3 rounded-xl border bg-card p-3.5 transition-colors',
-                  'has-checked:border-pine has-checked:bg-pine/[0.04] has-focus-visible:ring-2 has-focus-visible:ring-ring',
-                  'hover:border-pine/40')}>
-                  <input type="radio" name="goal" value={g.level} checked={pick === g.level} onChange={() => setPick(g.level)}
-                    className="mt-1 accent-pine" />
-                  <span>
-                    <span className="block text-sm font-medium text-ink">{g.name}</span>
-                    <span className="mt-0.5 block text-[13px] leading-snug text-graphite">{g.detail}</span>
-                  </span>
-                </label>
-              ))}
-            </div>
-          </fieldset>
-        ) : <p className="mt-6 text-sm text-graphite">
-          Goal: <span className="text-ink">{GOALS.find((g) => g.level === goal)?.name} ({goal}/5)</span></p>}
+          The tutor asks a few questions to see what you know, draws a skill map, then teaches the rest by asking. Say
+          “show progress”, “harder”, “easier” or “just tell me” whenever you like.</p>
         <div className="mt-8 flex flex-wrap items-center gap-3">
-          <Button type="button" size="lg" className="px-5" disabled={busy} onClick={() => onStart(goal ?? pick)}>
+          <Button type="button" size="lg" className="px-5" disabled={busy} onClick={onStart}>
             {busy ? 'Starting…' : 'Start'}</Button>
           {busy && <span aria-live="polite" className="text-sm text-graphite">The first question can take up to a minute.</span>}
         </div>
@@ -301,27 +210,14 @@ function Start({ title, source, goal, busy, error, onStart }: {
 function Suggestion({ chapters, onOpen }: { chapters: Chapter[] | null; onOpen: (c: Chapter) => void }) {
   if (!chapters) return null  // loading, or an error the list already shows
   const c = suggestChapter(chapters)
-  const s = c?.session
-  const done = s ? percent(progress(s.subskills, s.goal_level)) : ''
   return (
     <div className="flex-1 overflow-y-auto">
       <div className="mx-auto w-full max-w-xl px-8 py-16">
-        {!c ? <p className="text-sm text-graphite">
-          {chapters.length ? 'Every chapter is mastered. Pick one to review it.' : 'Chapters you add will open here.'}</p> : <>
-          <p className="text-sm text-graphite">{s ? 'Pick up where you stopped' : 'A good place to start'}</p>
+        {!c ? <p className="text-sm text-graphite">Chapters you add will open here.</p> : <>
+          <p className="text-sm text-graphite">{c.session ? 'Pick up where you stopped' : 'A good place to start'}</p>
           <h2 className="mt-1 font-serif text-[2rem] leading-tight font-medium text-balance text-ink">{chapterTitle(c)}</h2>
           {c.chapter && <p className="mt-2 text-sm text-graphite">{c.source}</p>}
-          {s ? (
-            <div className="mt-7 max-w-sm">
-              <p className="flex items-baseline justify-between gap-4 text-sm text-graphite">
-                {phaseLabel(s.phase)}<span className="tabular-nums">{done} to goal</span></p>
-              <span aria-hidden="true" className="mt-2 block h-1.5 overflow-hidden rounded-full bg-ink/[0.09]">
-                <span className="block h-full rounded-full bg-pine" style={{ width: done }} />
-              </span>
-            </div>
-          ) : <p className="mt-3 text-[15px] leading-relaxed text-graphite">
-            {ROUND} questions find your gaps, then the next rounds close them.</p>}
-          <Button type="button" size="lg" className="mt-8 px-5" onClick={() => onOpen(c)}>{s ? 'Continue' : 'Start chapter'}</Button>
+          <Button type="button" size="lg" className="mt-8 px-5" onClick={() => onOpen(c)}>{c.session ? 'Continue' : 'Start chapter'}</Button>
         </>}
       </div>
     </div>

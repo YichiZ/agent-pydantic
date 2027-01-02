@@ -118,9 +118,14 @@ def _resolve_chapter(chapters: list[str], name: str) -> list[str]:
             or [c for c in chapters if s in c.lower()])
 
 
+EMPTY_QUERY = "Empty query: search for a topic or a question, a few words long."  # the embeddings API rejects ""
+
+
 async def search_sources(ctx: RunContext[Deps], query: str, source: str | None = None,
                          chapter: str | None = None) -> str:
     """Search the project's sources for passages about `query`, optionally only one source and one chapter."""
+    if not query.strip():
+        return EMPTY_QUERY
     store, pid = ctx.deps.store, ctx.deps.project_id
     sids = None
     # Off the event loop: a store call blocks (up to the REST timeout) and would stall every other turn.

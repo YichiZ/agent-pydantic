@@ -319,6 +319,12 @@ While a quiz question is open (`turn_state.mode = 'quiz_question'`, §5.8):
 
 ### 3.7 Learn Mode: Socratic Mastery of One Chapter (L13)
 
+> **Replaced on 2027-01-01.** Learn is now a plain tutoring session: the `socratic-tutor` skill word for word, the
+> chapter's whole text (an outline plus search when it is over 120,000 characters) and one tool, `search_sources`. The
+> tutor draws the skill map in the conversation and judges the levels itself. Gone: the app's skill map, round bar,
+> round reviews, *Your answers*, goals, phases, second tries, the server's level rules, the Learn tools and every Learn
+> button but the free **Start over**. `chats.learn` keeps only `chapter` in use. The text below is the earlier design.
+
 Based on the `socratic-tutor` skill: the tutor teaches mainly by asking questions that make the learner reason,
 predict and explain, and keeps going until every part of the chapter is mastered.
 
@@ -972,6 +978,8 @@ invalid ones become `[]` and never fail the turn. When `mode = quiz_question`, s
 
 ### 5.9 Learn Mode Agent (L13)
 
+> Replaced on 2027-01-01: see the note in §3.7.
+
 - **Starting a session:** `start_learn_session(source_id, chapter, goal_level)` creates a chat with `kind = 'learn'`,
   `learn_source_id` and `learn` set, or returns the user's existing one for that chapter (under the per-user lock, so two clicks can't
   create two). Chapters are keyed by `learn_source_id` plus `learn.chapter` (the PDF chapter title, or `null` for a
@@ -1098,6 +1106,8 @@ committed. Chat, simulated learner and judge run on the Codex subscription, not 
   blocked.
 
 #### New: Socratic tutor (Learn mode)
+
+> Retired on 2027-01-01 with the grades and levels it measured: see the note in §3.7.
 
 **Chapters under test**
 
