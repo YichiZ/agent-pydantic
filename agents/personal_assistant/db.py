@@ -3,7 +3,7 @@
 import json
 import sqlite3
 from pathlib import Path
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 db = sqlite3.connect(Path(__file__).with_name('assistant.db'), autocommit=True)
 db.executescript("""
@@ -13,7 +13,7 @@ db.executescript("""
         name TEXT NOT NULL UNIQUE
     );
     CREATE TABLE IF NOT EXISTS task (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        id TEXT PRIMARY KEY NOT NULL,  -- UUID, made by the client
         userId TEXT NOT NULL REFERENCES user (id),
         transcript TEXT NOT NULL,  -- JSON
         status TEXT NOT NULL CHECK (status IN ('running', 'done'))
@@ -27,13 +27,16 @@ def get_or_create_user(name: str) -> str:
     return db.execute('SELECT id FROM user WHERE name = ?', [name]).fetchone()[0]
 
 
-def create_task(user_id: str, transcript: list[dict[str, str]]) -> int:
-    """Save a new running task and return its id."""
-    text = json.dumps(transcript, ensure_ascii=False)
-    sql = "INSERT INTO task (userId, transcript, status) VALUES (?, ?, 'running')"
-    return db.execute(sql, [user_id, text]).lastrowid
+def load_transcript(task_id: UUID) -> list[dict[str, str]]:
+    """The task's messages so far; empty for a new task."""
+    row = db.execute('SELECT transcript FROM task WHERE id = ?', [str(task_id)]).fetchone()
+    return json.loads(row[0]) if row else []
 
 
-def finish_task(task_id: int, transcript: list[dict[str, str]]) -> None:
-    text = json.dumps(transcript, ensure_ascii=False)
-    db.execute("UPDATE task SET transcript = ?, status = 'done' WHERE id = ?", [text, task_id])
+def save_task(task_id: UUID, user_id: str, transcript: list[dict[str, str]], status: str) -> None:
+    """Create the task, or update it if it exists."""
+    db.execute(
+        """INSERT INTO task (id, userId, transcript, status) VALUES (?, ?, ?, ?)
+           ON CONFLICT (id) DO UPDATE SET transcript = excluded.transcript, status = excluded.status""",
+        [str(task_id), user_id, json.dumps(transcript, ensure_ascii=False), status],
+    )

@@ -3,6 +3,7 @@
 import asyncio
 import json
 from collections import defaultdict
+from uuid import UUID
 
 import anthropic
 from dotenv import load_dotenv
@@ -10,7 +11,7 @@ from fastapi import BackgroundTasks, FastAPI
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
-from agents.personal_assistant.db import create_task, finish_task, get_or_create_user
+from agents.personal_assistant.db import get_or_create_user, load_transcript, save_task
 
 load_dotenv()  # ANTHROPIC_API_KEY
 client = anthropic.AsyncAnthropic()
@@ -20,24 +21,31 @@ connected = []  # the user of each open GET stream
 
 
 class Message(BaseModel):
+    task_id: UUID  # a known id continues that task, a new one starts a task
     user: str
     text: str
 
 
 async def answer(message: Message) -> None:
     queue = queues[message.user]
-    transcript = [{'role': 'user', 'content': message.text}]
-    task_id = create_task(get_or_create_user(message.user), transcript)
-    print(f'task {task_id} created [running]: {message.text}')
+    user_id = get_or_create_user(message.user)
+    transcript = [*load_transcript(message.task_id), {'role': 'user', 'content': message.text}]
+    save_task(message.task_id, user_id, transcript, 'running')
+    print(f'task {message.task_id} [running]: {message.text}')
 
-    reply = ''
-    async with client.messages.stream(model='claude-sonnet-5-6', max_tokens=16_000, messages=transcript) as stream:
-        async for text in stream.text_stream:
-            queue.put_nowait({'text': text})
-            reply += text
+    status = 'running'
+    while status == 'running':
+        reply = ''
+        async with client.messages.stream(model='claude-sonnet-5-6', max_tokens=16_000, messages=transcript) as stream:
+            async for text in stream.text_stream:
+                queue.put_nowait({'text': text})
+                reply += text
+            stop_reason = (await stream.get_final_message()).stop_reason
 
-    finish_task(task_id, [*transcript, {'role': 'assistant', 'content': reply}])
-    print(f'task {task_id} finished [done]: {reply}')
+        transcript = [*transcript, {'role': 'assistant', 'content': reply}]
+        status = 'running' if stop_reason == 'tool_use' else 'done'  # no tools yet, so one pass for now
+        save_task(message.task_id, user_id, transcript, status)
+        print(f'task {message.task_id} [{status}]: {reply}')
     queue.put_nowait({'status': 'done'})
 
 

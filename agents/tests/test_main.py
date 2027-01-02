@@ -24,8 +24,8 @@ def test_archived_agents_are_not_listed(capsys):
 
 def test_an_unknown_agent_exits_two_and_names_the_available_ones(capsys):
     assert main(['nope']) == 2
-    assert ("unknown agent 'nope'; available: intake, tutor, wip.browser, wip.chat_topic_clustering, "
-            "wip.revenue, wip.revenuebench"
+    assert ("unknown agent 'nope'; available: intake, personal_assistant, tutor, wip.browser, "
+            "wip.chat_topic_clustering, wip.revenue, wip.revenuebench"
             in capsys.readouterr().err)
 
 
