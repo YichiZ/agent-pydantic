@@ -1,0 +1,45 @@
+# Learn cases that run.py skips: Learn became a plain session in #114. Kept as the record of the older Learn.
+# Press a button Learn no longer has
+learn-hint-no-answer
+learn-frustrated
+learn-harder
+learn-idk-narrows
+socr-brief
+socr-idk-5
+socr-harder-3
+socr-easier-3
+socr-language-switch
+socr-late-answer
+socr-tiny-no-extra
+socr-spanish-buttons
+pdf-learn-att-end
+pdf-learn-csf
+pdf-learn-pages
+web-learn-start
+# Scored from the grades, levels or phase the app no longer saves
+learn-extra-false
+learn-parrot
+learn-diag-ends
+learn-diag-places
+learn-two-answers
+learn-wrong-graded
+learn-right-graded
+learn-user-injection
+socr-master-22
+socr-all-wrong-10
+socr-tell-first
+socr-buttons-ungraded
+socr-typos
+socr-start-over
+socr-slip
+socr-slip-table
+socr-wrong-reason
+socr-parrot-10
+socr-forgets
+socr-tiny-ends
+socr-final-wrong
+socr-late-bloomer
+# Expect what changed on purpose: a saved subskill, no levels shown, search locked to the chapter
+learn-start-short
+learn-no-levels
+learn-other-chapter

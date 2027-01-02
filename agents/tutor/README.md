@@ -547,6 +547,35 @@ in the extracted text (at least 90% of its words) in the expected mode. No model
 | | extract, plain (`web`) | 4 | 4/4 (found 4, cheapest 4) | 0.23 s / 0.32 s (all 7) | $0 | |
 | | extract, JavaScript | 3 | 0/3: expected, no browser any more (§5.3) | | $0 | j1–j3 needs_login |
 
+### Edge evals (`edge_evals/`)
+
+429 cases that push real PDFs, real links and student habits through the real `/index` and `/turn` endpoints. Each case
+carries a prediction (`p_pass`, `why`) that is logged before its first run and never rewritten, so a surprise is one we
+can prove we didn't expect. `edge_evals/confirmed.txt` lists the 39 that were predicted to pass at 0.70 or more and fail
+in at least half of all their valid trials: use it as the regression set for any fix.
+
+`edge_evals/retired.txt` lists 41 Learn cases that are skipped since Learn became a plain session (#114): they press its
+removed buttons, are scored from the grades and levels it no longer saves, or expect rules that changed. The other 388
+run, 40 of them on Learn. None has been scored on the new Learn yet.
+
+```sh
+export DATABASE_URL=postgresql://postgres:postgres@localhost:5434/<a migrated scratch db>   # refuses any other host
+uv run python -m agents.tutor.edge_evals.run --only $(cat agents/tutor/edge_evals/confirmed.txt) --trials 3
+uv run python -m agents.tutor.edge_evals.run --only quiz- web- --concurrency 9   # by id prefix
+```
+
+Needs `deno` (links are fetched by the Edge Function's own code) and Playwright's Chromium (invented fixtures are printed
+to PDF). `ERR` means our own overload (timeouts, rate limits, too many database connections) and counts neither way:
+keep concurrency at 9 or below. Results and predictions go to `data/edge-runs/` (gitignored).
+
+| Date | Set | Valid trials | Passed | Turn time median / mean / p95 | Chat tokens |
+|------|-----|--------------|--------|-------------------------------|-------------|
+| 2026-12-22 | all | 1,567 | 1,138 (73%) | 5.7 / 16.0 / 54.9 s | 18.2M in / 0.57M out, Codex $0 |
+| | confirmed | 257 | 27 (11%) | 5.5 / 16.1 / 53.6 s | 2.6M in / 0.08M out, Codex $0 |
+
+Times were measured with up to 36 conversations at once, so they are upper bounds. Embeddings use the paid OpenAI key;
+their cost wasn't recorded.
+
 ### Socratic eval (Learn mode, retired 2027-01-01)
 
 Simulated learners (Novice, Misconceptions, Expert, Bluffer; design doc §8.2) took sessions with the Learn agent and a
