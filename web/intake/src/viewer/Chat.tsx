@@ -18,7 +18,7 @@ type Props = {
   /** The citation marked on the page now. */
   active: unknown
   box: RefObject<HTMLTextAreaElement | null>
-  onAsk: (body: Question, signal: AbortSignal) => Promise<{ chat_id: string; answer: Answer }>
+  onAsk: (body: Question, signal: AbortSignal) => Promise<{ chat_id: string | null; answer: Answer }>
   onCite: (hash: string, citation: Citation | null) => void
 }
 
@@ -51,7 +51,7 @@ export function Chat({ open, active, box, onAsk, onCite }: Props) {
   const request = useRef<AbortController>(null)
   const log = useRef<HTMLDivElement>(null)
   const waking = useWaking(asking !== null)
-  const [refused, setRefused] = useState(false)
+  const [refused, setRefused] = useState<'empty' | 'long' | null>(null)
   const { length } = [...question.trim()] // as the server counts, not as two halves of an emoji
   const tooLong = length > MAX_QUESTION
   useLeaveWarning(length > 0)
@@ -66,8 +66,9 @@ export function Chat({ open, active, box, onAsk, onCite }: Props) {
 
   const ask = async () => {
     const text = question.trim()
-    if (!text || asking !== null) return
-    setRefused(tooLong)
+    if (asking !== null) return
+    setRefused(!text ? 'empty' : tooLong ? 'long' : null)
+    if (!text) return box.current?.focus()
     if (tooLong) return
     const controller = new AbortController()
     request.current = controller
@@ -78,7 +79,7 @@ export function Chat({ open, active, box, onAsk, onCite }: Props) {
       const body = { chat_id: chatId.current, question: text, run_id: open?.id }
       const { chat_id, answer } = await onAsk(body, controller.signal)
       turn = { question: text, paragraphs: paragraphsOf(answer, open?.isRun ? open.id : null) }
-      if (!controller.signal.aborted) chatId.current = chat_id
+      if (!controller.signal.aborted) chatId.current = chat_id ?? undefined // null: this answer couldn't be saved
     } catch (error) {
       const message = error instanceof RequestError ? error.message : "The server's answer couldn't be read."
       turn = { question: text, error: message }
@@ -95,6 +96,7 @@ export function Chat({ open, active, box, onAsk, onCite }: Props) {
     chatId.current = undefined
     setTurns([])
     setAsking(null)
+    setRefused(null)
     box.current?.focus()
   }
 
@@ -122,7 +124,12 @@ export function Chat({ open, active, box, onAsk, onCite }: Props) {
         }}
       >
         <label htmlFor="question">Your question</label>
-        {refused && tooLong && (
+        {refused === 'empty' && (
+          <p className="alert" role="alert">
+            Write a question first.
+          </p>
+        )}
+        {refused === 'long' && tooLong && (
           <p className="alert" role="alert">
             Shorten the question to {MAX_QUESTION} characters. It has {length}.
           </p>
@@ -133,7 +140,10 @@ export function Chat({ open, active, box, onAsk, onCite }: Props) {
           rows={2}
           aria-describedby="question-length"
           value={question}
-          onChange={(event) => setQuestion(event.target.value)}
+          onChange={(event) => {
+            setQuestion(event.target.value)
+            if (refused === 'empty') setRefused(null)
+          }}
           onKeyDown={onKeyDown}
         />
         <p className="note" id="question-length">

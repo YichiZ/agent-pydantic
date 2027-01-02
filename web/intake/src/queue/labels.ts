@@ -1,9 +1,9 @@
 import type { Person } from '../api.ts'
-import { lasting, receivedAt } from '../labels.ts'
+import { lasting, receivedAt, unlessThisYear } from '../labels.ts'
 import type { AgentAnswer, Decision, Mistake, Review, Task } from './api.ts'
 
 export const DECISIONS: Record<Decision, { button: string; done: string; means: string }> = {
-  approved: { button: 'Approve', done: 'Approved', means: 'The problem is settled; the referral can go ahead.' },
+  approved: { button: 'Approve', done: 'Approved', means: "The problem is settled. This isn't the insurer's approval: if one is needed, that request is still yours to send." },
   ask_office: {
     button: "Ask the doctor's office",
     done: "Marked to ask the doctor's office",
@@ -44,17 +44,20 @@ export const tabOf = (task: Task, me: Person): Tab => (task.state === 'taken' ? 
 export const isDue = (task: Task): boolean => task.state === 'todo' && task.review?.decision === 'ask_office'
 
 /** "Mon, Dec 28" for "2026-12-28", in every time zone. */
-export const dayOf = (plain: string): string =>
-  new Date(`${plain}T00:00:00Z`).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' })
+export function dayOf(plain: string): string {
+  const date = new Date(`${plain}T00:00:00Z`)
+  const year = unlessThisYear(date.getUTCFullYear())
+  return date.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year, timeZone: 'UTC' })
+}
 
 export function heldFor(takenAt: string): string {
   return lasting((Date.now() - Date.parse(takenAt)) / 1000)
 }
 
 /** "Approved by Ben, Dec 25, 1:20 PM", or null while nothing is decided. */
-export function decidedLine({ decision, decided_at, by }: Review, me: Person): string | null {
+export function decidedLine({ decision, decided_at, by }: Review, me?: Person): string | null {
   if (!decision) return null
-  return `${DECISIONS[decision].done} by ${by.id === me.id ? 'you' : by.name}${decided_at ? `, ${receivedAt(decided_at)}` : ''}`
+  return `${DECISIONS[decision].done} by ${by.id === me?.id ? 'you' : by.name}${decided_at ? `, ${receivedAt(decided_at)}` : ''}`
 }
 
 /** What the employee said about the agent, or null for a review without an answer. */

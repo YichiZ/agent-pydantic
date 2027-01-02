@@ -194,7 +194,7 @@ def main(argv: list[str] | None = None, transport: httpx.BaseTransport | None = 
     except psycopg.errors.UndefinedObject:
         print(f'The login {store.APP_ROLE} does not exist yet: create it first, as the README says.', file=sys.stderr)
         return 1
-    except (NotReady, SettingsError, jobs.Unavailable) as e:
+    except (NotReady, SettingsError, jobs.Unavailable, store.MissingColumns) as e:
         print(e, file=sys.stderr)
         return 1
     except psycopg.Error as e:  # its message can name the server

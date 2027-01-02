@@ -78,5 +78,6 @@ For page development: `serve` in one terminal, `cd web/intake && npm run dev` in
 | `MEDPLUM_BASE_URL` | none | The Medplum server, from `.env`. |
 | `MEDPLUM_CLIENT_ID` | none | Client credentials, from `.env`. |
 | `MEDPLUM_CLIENT_SECRET` | none | Client credentials, from `.env`. |
+| `GOOGLE_FHIR_STORE` | none | The full URL of a Google Cloud Healthcare API store, ending in `/fhir`. If set, the agent reads patients and coverage there instead of from Medplum. It signs in as the Google Cloud service account it runs as, so this does not work on your own machine. |
 | `DATABASE_URL` | none | Supabase Postgres, from `.env`. Optional for `run`, needed by the viewer. |
 | `LOGFIRE_TOKEN` | none | Send traces to Pydantic Logfire. Read from the repo's `.env` like the Medplum values, so worktree runs are traced too. A `.logfire/` folder from `logfire auth` works as well. Without either, nothing is sent. |

@@ -28,6 +28,8 @@ USED_UP = ("Today's budget for this page is used up. Try again after midnight UT
            "You have used your share of today's budget. Try again after midnight UTC.")
 BUSY = ('The page is busy. Try again in a minute.', 'You have too much in progress. Try again in a minute.')
 
+NOT_STARTED = 'The run could not be started. Try again.'
+
 ACTIVE = ('pending', 'in_progress')
 # After this long nothing should be working on the run: its task was lost, or its workflow's 12 minutes are over.
 LOST = {'pending': (timedelta(minutes=5), 'created_at', 'The run did not start. Try again.'),
@@ -141,10 +143,32 @@ class Busy(LimitReached):
     """Only what is in progress stands in the way, so there may be room again in a minute."""
 
 
+class MissingColumns(Exception):
+    """A table is from an older version. The message names the columns, and is safe to print."""
+
+
+def _missing_columns(conn: psycopg.Connection) -> list[str]:
+    """The columns that SCHEMA has and the live tables lack: `IF NOT EXISTS` skips a whole table. To compare, SCHEMA is
+    also created under another name, and rolled back. A table that doesn't exist yet lacks nothing."""
+    with conn.transaction(force_rollback=True):
+        conn.execute(SCHEMA.replace('intake_public', 'intake_public_expected'))
+        return [row[0] for row in conn.execute("""
+            SELECT table_name || '.' || column_name FROM information_schema.columns e
+            WHERE table_schema = 'intake_public_expected' AND to_regclass('intake_public.' || table_name) IS NOT NULL
+              AND NOT EXISTS (SELECT FROM information_schema.columns c
+              WHERE c.table_schema = 'intake_public' AND (c.table_name, c.column_name) = (e.table_name, e.column_name))
+            ORDER BY table_name, ordinal_position""")]
+
+
 def init(conn: psycopg.Connection) -> None:
-    """Create what is missing and give the server's login its rights; rows are kept. The role must exist already."""
+    """Create what is missing and give the server's login its rights; rows are kept. The role must exist already. Adds
+    no column to a table that exists: if one is missing, nothing changes and `MissingColumns` names it."""
     with conn.transaction():
         conn.execute("SELECT pg_advisory_xact_lock(hashtext('intake_public.init'))")
+        if missing := _missing_columns(conn):  # first, because SCHEMA's indexes would fail on them
+            raise MissingColumns(f'Nothing changed. These columns are missing in schema intake_public: '
+                                 f'{", ".join(missing)}. Add them with ALTER TABLE, as SCHEMA in store.py has them, '
+                                 'then run this again.')
         conn.execute(SCHEMA + RIGHTS)
 
 
@@ -189,15 +213,16 @@ def _check_budget(conn: psycopg.Connection, day: date, visitor: str, usd: float)
 
 
 def create_run(conn: psycopg.Connection, event_id: str, pdf_path: str, pdf_sha256: str, visitor: str) -> UUID:
-    """A visitor's new job, pending, which counts as one of their runs today unless the page turns out to be too busy
-    for it. Its money is reserved later, by each attempt of the agent. Also deletes what is too old to keep."""
+    """A visitor's new job, pending, which counts as one of their runs today unless it can't be started or the page
+    turns out to be too busy for it. Its money is reserved later, by each attempt of the agent. Also deletes what is
+    too old to keep."""
     if not visitor:
         raise ValueError('a run needs a visitor: a job without one is a published result')
     with conn.transaction():
         day = _lock_today(conn)
         runs = conn.execute("""SELECT count(*) FROM intake_public.jobs
             WHERE visitor = %s AND (created_at AT TIME ZONE 'utc')::date = %s
-              AND NOT coalesce(error = ANY(%s), false)""", (visitor, day, list(BUSY))).fetchone()[0]
+              AND NOT coalesce(error = ANY(%s), false)""", (visitor, day, [*BUSY, NOT_STARTED])).fetchone()[0]
         if runs >= RUNS_PER_DAY:
             raise LimitReached(f'You have used your {RUNS_PER_DAY} runs for today. Try again after midnight UTC.')
         with suppress(Busy):  # there may be room by the time it reserves
@@ -247,7 +272,12 @@ def finish(conn: psycopg.Connection, job_id: UUID, output: dict) -> bool:
 
 
 def fail(conn: psycopg.Connection, job_id: UUID, message: str) -> bool:
-    """Fail the job, with a message the visitor will see. False if the job had already ended."""
+    """Fail the job, with a message the visitor will see. If the agent's answer was saved, which is all that counts,
+    finish the job with it instead. False if the job had already ended."""
+    answer = conn.execute("""SELECT output FROM intake_public.job_steps
+        WHERE job_id = %s AND step = 'agent' AND output IS NOT NULL""", (job_id,)).fetchone()
+    if answer:
+        return finish(conn, job_id, answer[0])
     return conn.execute("""UPDATE intake_public.jobs SET status = 'failed', error = %s, completed_at = now()
         WHERE id = %s AND status IN ('pending', 'in_progress')""", (message, job_id)).rowcount == 1
 

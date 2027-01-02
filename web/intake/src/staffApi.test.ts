@@ -1,4 +1,5 @@
-import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest'
+import { getJson } from './api.ts'
 import { ANA, BEN, fakeFetch, fakeSupabase, session, type Call } from './fixtures.ts'
 import { staffApi } from './staffApi.ts'
 
@@ -86,4 +87,18 @@ test('nothing is repeated after a sign-out or for another user', async () => {
   await expect(load(other.api)).rejects.toThrow(/has ended/)
   expect(other.on.onSession).toHaveBeenCalledOnce()
   expect(tokens()).toEqual([OLD, OLD])
+})
+
+test('a cancelled request is cancelled in a browser without AbortSignal.any too', () => {
+  const any = AbortSignal.any
+  onTestFinished(() => void (AbortSignal.any = any))
+  Object.assign(AbortSignal, { any: undefined })
+  const fetch = vi.fn((_url: string, _init: RequestInit) => new Promise<Response>(() => {}))
+  vi.stubGlobal('fetch', fetch)
+  const page = new AbortController()
+  void getJson('/x', { signal: page.signal })
+  const { signal } = fetch.mock.calls[0][1]
+  expect(signal?.aborted).toBe(false)
+  page.abort()
+  expect(signal?.aborted).toBe(true)
 })

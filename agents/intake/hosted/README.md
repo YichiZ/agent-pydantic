@@ -23,6 +23,7 @@ page ── POST /api/chat ─► the chat agent, read-only
 | `views.py` | A run, a fax page's image, and a chat answer with its citations named, as the page gets them |
 | `tasks.py` | Queues a run in Cloud Tasks |
 | `run.py`, `workflow.py`, `activities.py` | One run, as a Temporal workflow |
+| `records.py` | Asks the patient records again when they don't answer, and ends the run if they stay away |
 | `store.py` | The tables, and the limits on runs, questions and money |
 | `queue_routes.py`, `reviews.py` | The work queue's routes and its rules |
 | `dashboard.py` | The dashboard's numbers |
@@ -35,13 +36,13 @@ page ── POST /api/chat ─► the chat agent, read-only
 | `GET /api/runs/{id}` | A run or a published result, with its steps; 404 |
 | `GET /api/runs/{id}/pages/{n}.png` | A page's image; 404 |
 | `GET /api/dashboard` | What needs someone now, the last 7 days and, for a manager, the team |
-| `GET /api/referrals`, `/{id}`, `/{id}/pages/{n}.png` | The published referrals; one of them; a page's image; 404 |
+| `GET /api/referrals`, `/{id}`, `/{id}/pages/{n}.png` | The published referrals; one of them, with `queue_state` and `review` (null if it isn't in the queue); a page's image; 404 |
 | `/api/queue...` | The work queue, below |
-| `POST /api/chat` `{question, chat_id?, run_id?}` | `{chat_id, answer}`; 404 no such chat or referral; 409 the last question is still being answered, or the open fax is still being read; 422 the question's length; 429 a limit; 503 paused or no answer |
+| `POST /api/chat` `{question, chat_id?, run_id?}` | `{chat_id, answer}`, with `chat_id` null if a new chat couldn't be saved; 404 no such chat or referral; 409 the last question is still being answered, or the open fax is still being read; 422 the question's length; 429 a limit; 503 paused or no answer |
 | `POST /internal/work` `{job_id}` | For Cloud Tasks only. 200 when the run has ended, or was shown as failed before it could start; 403 wrong secret; 5xx to be called again |
 | `GET /health` | 200 |
 
-Any of them answers 408 if the request's body takes more than 10 seconds to arrive, and tells the browser to keep no
+Any of them answers 408 if the request's body takes more than 5 seconds to arrive, and tells the browser to keep no
 copy of the answer. All but the last two need
 `Authorization: Bearer <Supabase access token>` of a member of staff: 401 without one or when the session has ended, 403
 if the account is not on the staff list, 503 if Supabase can't be asked. A test goes through every route and fails if a
@@ -83,9 +84,17 @@ else has taken or decided the task since, they get a 409 and nothing changes.
 
 ## The work queue
 
-The routes start with `/api/queue`; [its plan](../docs/review-queue-plan.md) lists them, and
-[the staff app's plan](../docs/staff-app-plan.md) what changed since. `INTAKE_PAUSED` doesn't stop the
-queue.
+| Route | What it does |
+|---|---|
+| `GET /api/queue` | Every task, in the order to work on them |
+| `GET /api/queue/{job_id}` | One task, with its referral and its history |
+| `GET /api/queue/{job_id}/pages/{n}.png` | A page's image |
+| `POST /api/queue/{job_id}/take` | Take a task |
+| `POST /api/queue/{job_id}/decide` | Record the decision on a task you have taken |
+| `POST /api/queue/{job_id}/release` | Give a task back |
+| `POST /api/queue/{job_id}/reopen` | Put a decided task back in To do |
+
+What each `POST` expects is in [queue_routes.py](queue_routes.py). `INTAKE_PAUSED` doesn't stop the queue.
 
 | Table | What | The server's login may |
 |---|---|---|
@@ -112,7 +121,7 @@ Run these yourself, as the database's owner. The secret key must not be on the s
 ```bash
 export DATABASE_URL="$OWNER_URL" SUPABASE_URL=https://PROJECT.supabase.co
 read -rs SUPABASE_SECRET_KEY && export SUPABASE_SECRET_KEY      # paste it, then Enter
-uv run python -m agents.intake.hosted.setup init                # once, for the two tables; safe to repeat
+uv run python -m agents.intake.hosted.setup init                # safe to repeat; stops if a column is missing
 uv run python -m agents.intake.hosted.setup staff add ana@example.com "Ana"              # an employee
 uv run python -m agents.intake.hosted.setup staff add mia@example.com "Mia" --manager
 uv run python -m agents.intake.hosted.setup staff off ana@example.com
@@ -133,7 +142,8 @@ uv run python -m agents.intake.hosted.setup staff list
 ## Running it on your machine
 
 Free: the model runs on the Codex login. It needs Postgres, Medplum (`providers/medplum/`), Tesseract and the `temporal`
-command.
+command. The Postgres on port 5434 is the tutor's test database. From the repo's root, start it with
+`docker compose -f agents/tutor/docker-compose.yml up -d db`.
 
 ```bash
 temporal server start-dev --headless
@@ -201,8 +211,11 @@ docker build --platform linux/amd64 -f agents/intake/hosted/Dockerfile -t $IMAGE
 gcloud run deploy SERVICE --image=$IMAGE --region=us-central1 --service-account=$SA --no-invoker-iam-check \
   --min-instances=0 --max-instances=1 --concurrency=80 --cpu=1 --memory=1Gi --timeout=900 \
   --set-secrets=DATABASE_URL=DATABASE_URL:latest,OPENAI_API_KEY=OPENAI_API_KEY:latest,LOGFIRE_TOKEN=LOGFIRE_TOKEN:latest,TEMPORAL_API_KEY=TEMPORAL_API_KEY:latest,INTAKE_SECRET=INTAKE_SECRET:latest \
-  --set-env-vars=TEMPORAL_ADDRESS=ADDRESS:7233,TEMPORAL_NAMESPACE=NAMESPACE,GOOGLE_FHIR_STORE=https://healthcare.googleapis.com/v1/projects/PROJECT/locations/us-central1/datasets/DATASET/fhirStores/STORE/fhir,TASKS_QUEUE=projects/PROJECT/locations/us-central1/queues/QUEUE,PUBLIC_URL=https://SERVICE-PROJECT_NUMBER.us-central1.run.app,ALLOWED_ORIGIN=https://priorclear.lifeopsapp.com,SUPABASE_URL=https://PROJECT.supabase.co,SUPABASE_PUBLISHABLE_KEY=sb_publishable_...
+  --update-env-vars=TEMPORAL_ADDRESS=ADDRESS:7233,TEMPORAL_NAMESPACE=NAMESPACE,GOOGLE_FHIR_STORE=https://healthcare.googleapis.com/v1/projects/PROJECT/locations/us-central1/datasets/DATASET/fhirStores/STORE/fhir,TASKS_QUEUE=projects/PROJECT/locations/us-central1/queues/QUEUE,PUBLIC_URL=https://SERVICE-PROJECT_NUMBER.us-central1.run.app,ALLOWED_ORIGIN=https://priorclear.lifeopsapp.com,SUPABASE_URL=https://PROJECT.supabase.co,SUPABASE_PUBLISHABLE_KEY=sb_publishable_...
 ```
+
+`--update-env-vars` leaves the other variables alone, so a paused server stays paused; `--set-env-vars` would remove
+`INTAKE_PAUSED` and start paid runs again.
 
 The first time with the staff list: run `setup init` again and add yourself with `staff add ... --manager` before you
 deploy. Without the two `SUPABASE_` settings the server doesn't start.
@@ -247,26 +260,66 @@ keep working. To stop all cost, delete the service; then nothing works any more:
 
 ## Going back to an earlier version
 
+Deploy the old image again:
+
 ```bash
 gcloud run revisions list --service=SERVICE --region=us-central1
-gcloud run services update-traffic SERVICE --region=us-central1 --to-revisions=REVISION=100
+gcloud run revisions describe REVISION --region=us-central1      # shows its image
+gcloud run services update SERVICE --region=us-central1 --image=OLD_IMAGE
 ```
 
-Later deployments don't get traffic until `--to-latest`. **Never go back to a version from before the staff list:** it
-answers anyone. The page needs this server.
+Don't move the traffic to an old revision instead. That pins it there: later changes, such as pausing, make a new revision
+that gets no visitors. If the traffic is already pinned, this undoes it:
 
-## Costs
+```bash
+gcloud run services update-traffic SERVICE --region=us-central1 --to-latest
+```
+
+**Never go back to a version from before the staff list:** it answers anyone. The page needs this server.
+
+## Backup
+
+The staff's names and roles, and every decision, are only in schema `intake_public`. Nothing can rebuild them. Save the schema as
+the database's owner, with a `pg_dump` at least as new as the server:
+
+```bash
+umask 077      # only you can read the file
+pg_dump "$OWNER_URL" --schema=intake_public --format=custom --file="$HOME/intake_public-$(date +%F).dump"
+```
+
+**Keep the file private and out of the repo.** It holds staff names, their notes, the referrals and the questions asked.
+
+To restore it into a database without this schema, create the login first, because the file doesn't hold it:
+
+```bash
+psql "$OWNER_URL" -c "CREATE ROLE intake_public_app LOGIN PASSWORD '...'"      # only if it is missing
+pg_restore --dbname="$OWNER_URL" --no-owner --single-transaction FILE
+```
+
+If the schema is still there, the restore stops and changes nothing. Move the old one aside first:
+`ALTER SCHEMA intake_public RENAME TO intake_public_old`. The sign-in accounts are in Supabase, not in this file.
+
+Tested on Postgres 17, not on Supabase.
+
+## Limits and costs
 
 | What | Cost | Limit |
 |---|---|---|
-| OpenAI | About $0.01 a run | $5 a UTC day for everyone together, reserved before each call; $1.50, 100 runs and 30 questions a person |
+| OpenAI | About $0.01 a run | $5 a UTC day for everyone together, reserved before each call; $1.50, 100 runs and 30 questions a person. Runs that could not be started don't count |
 | Cloud Run | About $0 when idle | None: one instance kept busy all month is about $65. A budget email goes out at $5 |
 | Cloud Tasks, Healthcare API, Secret Manager, image storage | Within the free amounts at this size | None |
 | Temporal Cloud, Supabase, Logfire | The plans already in use | |
 
-A failed run or question keeps its whole reservation, because OpenAI may have billed it. So a bad day at OpenAI can use
-up the $5 with little spent. For the first 5 minutes such a reservation counts as in progress, and the page says that it
-is busy; after that, that the budget is used up.
+The $5 is our own count, so a mistake in it would go unnoticed. Set a hard monthly limit in OpenAI's own settings too.
+
+**Nobody is told yet when runs start to fail.** Look at the page or Logfire now and then, above all before the Temporal key
+expires on 2027-03-23 ([how to replace it](#replacing-the-temporal-key)).
+
+A failed run or question keeps its whole reservation, unless it is clear what it cost: OpenAI may have billed it. Requests
+that OpenAI refuses are not charged. Timeouts and lost connections keep the reservation, and a run tries up to three times,
+so a day of those can use up the $5 with little spent. One run that times out three times holds $1.13 of that person's $1.50,
+which can end their runs until midnight UTC. For the first 5 minutes such a reservation counts as in progress, and the page
+says that it is busy; after that, that the budget is used up.
 
 Questions stay in Logfire as long as its plan keeps them (30 days on Personal and Team), and in the database until the
 first new run after 30 days. The page says "at least 30 days": change that line if either gets shorter.

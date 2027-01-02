@@ -12,7 +12,8 @@ import logging
 import os
 import sys
 from collections.abc import AsyncIterator, Iterator
-from contextlib import asynccontextmanager, contextmanager
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import asynccontextmanager, contextmanager, suppress
 from typing import Annotated
 from uuid import UUID
 
@@ -23,6 +24,7 @@ import uvicorn
 from anyio import CapacityLimiter, to_thread
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from pydantic import BaseModel, StringConstraints
+from pydantic_ai import Agent, capture_run_messages
 from pydantic_ai.messages import ModelMessage, ModelMessagesTypeAdapter
 from pydantic_ai.models import Model
 from starlette.concurrency import run_in_threadpool
@@ -33,8 +35,8 @@ from temporalio.client import Client
 
 from agents.intake import jobs
 from agents.intake.chat import CHAT_RESERVE_USD, MAX_QUESTION, ChatDeps, ask
-from agents.intake.hosted import store
-from agents.intake.hosted.activities import Activities
+from agents.intake.hosted import reviews, store
+from agents.intake.hosted.activities import Activities, known_cost
 from agents.intake.hosted.dashboard import dashboard
 from agents.intake.hosted.errors import NO_REFERRAL, NO_RUN, NoStore, PlainErrors, add_error_handlers, log_error
 from agents.intake.hosted.queue_routes import add_queue_routes
@@ -50,9 +52,12 @@ from agents.intake.server import detailed, error, listed
 
 QUESTIONS_PER_CHAT = 20
 MAX_BODY = 10_000  # bytes. A question of 500 characters, each of them escaped, fits.
-# Each thread can hold a database connection, and so can each of 3 runs; Supabase's pooler gives a login 15 by default.
+# Each thread can hold a database connection, and so can each of 3 runs. That makes 15, which is what Supabase's pooler
+# gives a login by default.
 THREADS = 8
-DRAWING = 2  # apart from those: drawing waits while a run reads its fax, and must not hold up everything else
+DRAWING = 2  # apart from those: only one page is drawn at a time, and the wait must not hold up everything else
+LOOKUPS = 2  # of the chat's tools, also apart: slow patient records must not hold up signing in
+SAVE_PAUSES_S = (1, 2, 3)  # between tries to save an answer
 SHUTDOWN_S = 5  # Cloud Run kills the process 10 s after asking it to stop
 PAUSED = 'New runs and questions are paused. The published results still work.'
 NO_ANSWER = 'The question could not be answered. Try again.'
@@ -95,6 +100,7 @@ class Service:
         self.samples = {pdf.stem: (str(pdf), sha256(pdf)) for pdf in EVENTS.glob('*.pdf')}
         self.running: set[asyncio.Task] = set()
         self.answering: set[tuple[str, UUID]] = set()  # who asked, and in which chat
+        self.lookups = ThreadPoolExecutor(LOOKUPS, thread_name_prefix='chat-lookup')
         self._temporal: Client | None = None
 
     async def work(self, job_id: UUID) -> None:
@@ -124,6 +130,7 @@ class Service:
         for task in self.running:
             task.cancel()
         await asyncio.gather(*self.running, return_exceptions=True)
+        self.lookups.shutdown(wait=False, cancel_futures=True)
 
     def begin_question(self, body: ChatRequest, visitor: str) -> tuple[list[ModelMessage], int]:
         """The chat so far, and the reservation for this question. Everything that can refuse it comes first."""
@@ -137,7 +144,8 @@ class Service:
                 run = store.get_run(conn, body.run_id)
                 if run is None:
                     raise HTTPException(404, 'The open referral no longer exists.')
-                if run['event'] is None and run['status'] in store.ACTIVE:  # "not found" would be wrong
+                # A lost one is failed here, as the page shows it. For one still being read "not found" would be wrong.
+                if run['event'] is None and store.get_active(conn, body.run_id):
                     raise HTTPException(409, 'The open fax is still being read. Ask again when its pages appear.')
             history = ModelMessagesTypeAdapter.validate_python(saved)
             return history, store.reserve(conn, visitor, 'chat', CHAT_RESERVE_USD)
@@ -145,15 +153,35 @@ class Service:
     async def answer(self, body: ChatRequest, visitor: str) -> dict:
         history, reservation = await run_in_threadpool(self.begin_question, body, visitor)
         sources = Sources(database, self.ehr)
-        try:
-            answer, turn, cost = await ask(body.question, history, ChatDeps(
-                ehr=sources, find=sources.find, get=sources.get, run_id=body.run_id), self.model)
-        except Exception as e:  # the reservation stands: OpenAI may have billed it
-            log_error('A question failed', e)
-            raise HTTPException(503, NO_ANSWER) from None
+        with capture_run_messages() as messages, Agent.using_thread_executor(self.lookups):
+            try:
+                answer, turn, cost = await ask(body.question, history, ChatDeps(
+                    ehr=sources, find=sources.find, get=sources.get, run_id=body.run_id), self.model)
+            except Exception as e:
+                log_error('A question failed', e)
+                await run_in_threadpool(settle_failed, reservation, known_cost(e, messages))
+                raise HTTPException(503, NO_ANSWER) from None
         shown = await run_in_threadpool(sources.answer_json, answer)
-        return {'chat_id': await run_in_threadpool(save_turn, body.chat_id, visitor, reservation, turn, shown, cost),
-                'answer': shown}
+        return {'chat_id': await self.save(body.chat_id, visitor, reservation, turn, shown, cost), 'answer': shown}
+
+    async def save(self, chat_id: UUID | None, *turn) -> UUID | None:
+        """The chat's id. Tries again while the database is away: the answer is paid for. If that doesn't help, the
+        person still gets it, but the chat goes on without it, and a new chat has no id: the next question starts one."""
+        for pause in (*SAVE_PAUSES_S, None):
+            try:
+                return await run_in_threadpool(save_turn, chat_id, *turn)
+            except jobs.Unavailable as e:
+                if pause is None:
+                    log_error('An answer was not saved', e)
+                    return chat_id
+            await asyncio.sleep(pause)
+
+
+def settle_failed(reservation: int, cost: float | None) -> None:
+    """Without a known cost the reservation stands: OpenAI may have billed it. So it does if the database is away."""
+    if cost is not None:
+        with suppress(jobs.Unavailable), database() as conn:
+            store.settle(conn, reservation, cost)
 
 
 def save_turn(chat_id: UUID | None, visitor: str, reservation: int, turn: list[ModelMessage], answer: dict,
@@ -173,7 +201,7 @@ def create_run(event_id: str, pdf: tuple[str, str], visitor: str) -> UUID:
 
 def fail(job_id: UUID) -> None:
     with database() as conn:
-        store.fail(conn, job_id, 'The run could not be started. Try again.')
+        store.fail(conn, job_id, store.NOT_STARTED)
 
 
 def find_run(job_id: UUID) -> dict:
@@ -253,7 +281,11 @@ def add_referral_routes(app: FastAPI, staff: Staff, drawing: CapacityLimiter) ->
 
     @app.get('/api/referrals/{job_id}')
     def get_referral(job_id: UUID) -> dict:
-        return detailed(find_referral(job_id), '/api/referrals')
+        """With what people decided: its task's state and review in the queue, or null."""
+        job = find_referral(job_id)
+        with database() as conn:
+            task = next(iter(reviews.list_tasks(conn, job_id)), {})
+        return detailed(job, '/api/referrals') | {'queue_state': task.get('state'), 'review': task.get('review')}
 
     @app.get('/api/referrals/{job_id}/pages/{number}.png')
     async def referral_page_image(job_id: UUID, number: int) -> Response:
@@ -277,7 +309,7 @@ def add_routes(app: FastAPI, service: Service, staff: Staff, drawing: CapacityLi
         except Exception as e:
             log_error('A run could not be queued', e)
             await run_in_threadpool(fail, job_id)
-            raise HTTPException(503, 'The run could not be started. Try again.') from None
+            raise HTTPException(503, store.NOT_STARTED) from None
         return {'id': job_id}
 
     @app.get('/api/runs/{job_id}')

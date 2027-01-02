@@ -123,8 +123,9 @@ failed check fails the test. Without `checks`, a case is scored on outcome, pati
 
 **Some model requests get no answer.** The service accepts the request and stays silent. Over all live runs of the new
 agent, `fax-2132` got no answer in 6 of 20 runs, and all other faxes together in 1 of 204; we don't know why. Every
-`fax-2132` run that finished was right, but its target of 3 right runs out of 3 is not met. The agent has no time limit
-of its own yet, so such a run can wait 15 minutes before it ends in an error.
+`fax-2132` run that finished was right, but its target of 3 right runs out of 3 is not met. A run on your own
+machine (`python -m agents.intake run`) has no time limit yet, so it can wait 15 minutes before it ends in an error. The staff
+app waits at most 2 minutes for each answer from the model.
 
 The gap cases were chosen for failing: 17 candidates were tried and the six that failed every time were kept; `fax-2119`, a
 spine version of `fax-2027`, was added after. Of the other candidates, a pacemaker, a positive pregnancy test, an

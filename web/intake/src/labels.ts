@@ -29,11 +29,16 @@ export const capitalized = (text: string): string => text.charAt(0).toUpperCase(
 
 export const sourceOf = (job: Pick<Job, 'source'>): string => (job.source === 'fax' ? 'Fax' : 'Email')
 
+/** A year is only written when it isn't the current one. */
+export const unlessThisYear = (year: number) => (year === new Date().getFullYear() ? undefined : 'numeric')
+
 /** The clinic's own clock time, so it matches the time printed on the fax. A UTC time is shown in local time. */
 export function receivedAt(iso: string): string {
   const clinicOffset = /[+-](?!00:?00$)\d\d:?\d\d$/.test(iso)
   const date = new Date(clinicOffset ? `${iso.slice(0, 19)}Z` : iso)
+  const year = clinicOffset ? date.getUTCFullYear() : date.getFullYear()
   return date.toLocaleString('en-US', {
+    year: unlessThisYear(year),
     month: 'short',
     day: 'numeric',
     hour: 'numeric',

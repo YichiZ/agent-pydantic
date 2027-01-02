@@ -1,5 +1,5 @@
 import type { Session, SupabaseClient } from '@supabase/supabase-js'
-import { callApi, NO_API, RequestError } from './api.ts'
+import { callApi, fetchInTime, NO_API, RequestError, type TO_ANSWER } from './api.ts'
 import { apiUrl } from './site.ts'
 
 const NO_ACCESS = 'This account has no access to this site.'
@@ -69,20 +69,18 @@ export function staffApi(sb: SupabaseClient, userId: string, { onEnded, onDenied
     }
   }
 
-  const fetchImage = async (path: string, init: RequestInit): Promise<Blob> => {
-    const response = await fetch(`${apiUrl()}${path}`, init).catch(() => {
-      throw new RequestError(NO_API)
+  const fetchImage = (path: string, init: RequestInit): Promise<Blob> =>
+    fetchInTime(`${apiUrl()}${path}`, init, async (response) => {
+      if (!response.ok) throw new RequestError(NO_ACCESS, response.status) // only a 403's text is ever shown
+      return response.blob()
     })
-    if (!response.ok) throw new RequestError(NO_ACCESS, response.status) // only a 403's text is ever shown
-    return response.blob()
-  }
 
   return {
     load: <T>(path: string, init: RequestInit) => send((signed) => callApi<T>(path, signed), init),
     loadImage: (path: string, signal: AbortSignal) => send((signed) => fetchImage(path, signed), { signal }),
-    post: <T>(path: string, body: object, { signal }: { signal?: AbortSignal } = {}) =>
+    post: <T>(path: string, body: object, { signal, limit }: { signal?: AbortSignal; limit?: typeof TO_ANSWER } = {}) =>
       send(
-        (signed) => callApi<T>(path, signed),
+        (signed) => callApi<T>(path, signed, limit),
         { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal },
       ),
   }

@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { ANA, detail, fakeFetch, fakeSupabase, job, newRun, published, run, session, type Call, type Reply } from '../fixtures.ts'
+import { ANA, BEN, detail, fakeFetch, fakeSupabase, fakeTimeLimits, job, newRun, published, run, session, type Call, type Reply } from '../fixtures.ts'
+import { SITE_NAME } from '../name.ts'
+import { review } from '../queue/fixtures.ts'
 import { SignedIn } from '../SignedIn.tsx'
 import { Viewer } from './Viewer.tsx'
 
@@ -73,7 +75,7 @@ test('running a sample again opens the run at its own address and shows its step
   replies[START] = { status: 202, body: { id: 'r1' } }
   replies[RUN] = { body: newRun() }
   await show()
-  expect(screen.getByText(/real agent.*about 45 seconds.*asleep/)).toBeTruthy()
+  expect(screen.getByText(/real agent.*about 45 seconds.*asleep.*list and the work queue stay the same/)).toBeTruthy()
   fireEvent.click(runButton())
   await pass(10)
   expect(calls.find(({ method }) => method === 'POST')?.body).toEqual({ event_id: 'fax-a' })
@@ -99,13 +101,13 @@ test('running a sample again opens the run at its own address and shows its step
   await pass(10)
   expect(screen.getByRole('img', { name: 'Page 1' }).getAttribute('src')).toBe('blob:x')
   expect(calls.find(({ url }) => url === `${API}/api/runs/r1/pages/1.png`)?.token).toBe('Bearer token-Ana')
-  expect(screen.queryByRole('link', { name: 'See the published result' })).toBeNull()
+  expect(screen.queryByRole('link', { name: 'See the result in the list' })).toBeNull()
 
   replies[RUN] = { body: run() }
   await pass(1500)
   expect(steps()).toEqual(['✓Read the fax done 3 s', '✓Check the referral done 14 s', '✓Save the result done under 1 s'])
   expect(screen.getByRole('region', { name: 'Outcome' }).textContent).toContain('Ready')
-  expect(screen.getByRole('link', { name: 'See the published result' }).getAttribute('href')).toBe('#job-a')
+  expect(screen.getByRole('link', { name: 'See the result in the list' }).getAttribute('href')).toBe('#job-a')
   const asked = polls()
   await pass(10_000)
   expect(polls()).toBe(asked)
@@ -250,7 +252,7 @@ test('a failed run tells what is true of a run, and can be run again', async () 
   replies[RUN] = { body: run({ status: 'failed', decision: null, markdown: null, citations: [], error: 'Out of time.' }) }
   await show('run-r1')
   const outcome = screen.getByRole('region', { name: 'Outcome' })
-  expect(outcome.textContent).toMatch(/This run failed.*published result hasn't changed/)
+  expect(outcome.textContent).toMatch(/This run failed.*result in the list hasn't changed/)
   expect(outcome.textContent).not.toMatch(/could not be read|by hand/)
   replies[START] = { status: 202, body: { id: 'r2' } }
   replies[`GET ${API}/api/runs/r2`] = { body: newRun({ id: 'r2' }) }
@@ -280,4 +282,67 @@ test('one main part on every view', async () => {
   await go('job-a')
   expect(screen.getByRole('main').contains(screen.getByRole('region', { name: 'Referral' }))).toBe(true)
   expect(screen.getByRole('heading', { level: 1, name: 'Referral' })).toBeTruthy() // the list and its heading are hidden then
+})
+
+test('the end of a run is announced with its outcome', async () => {
+  replies[RUN] = { body: newRun() }
+  await show('run-r1')
+  expect(screen.queryByText(/The run has ended/)).toBeNull()
+  replies[RUN] = { body: run({ decision: 'needs_review' }) }
+  await pass(1500)
+  expect(screen.getByText('The run has ended: Needs review.').getAttribute('role')).toBe('status')
+})
+
+const decided = { decision: 'approved', note: 'ok', decided_at: '2026-12-22T17:00:00Z' } as const
+test.each([
+  ['todo', null, 'Nobody has taken this yet.'],
+  ['taken', review({ by: BEN }), 'Ben has taken this.'],
+  ['taken', review(), 'You have taken this.'],
+  ['done', review({ by: BEN, ...decided }), 'Approved by Ben, Dec 22'],
+  ['waiting', review({ ...decided, decision: 'ask_office' }), "Marked to ask the doctor's office by you, Dec 22"],
+] as const)('a referral in the work queue (%s) says who has it and links there', async (queue_state, by, line) => {
+  replies[`GET ${API}/api/referrals/job-a`] = { body: published({ decision: 'needs_review', queue_state, review: by }) }
+  await show()
+  const link = screen.getByRole('link', { name: 'Open in the work queue' })
+  expect(link.getAttribute('href')).toBe('/queue/#job-a')
+  expect(link.parentElement!.textContent).toContain(line)
+})
+
+test('a referral outside the work queue has no link to it, also when the server says nothing about it', async () => {
+  await show()
+  expect(screen.queryByRole('link', { name: 'Open in the work queue' })).toBeNull()
+  replies[`GET ${API}/api/referrals/job-a`] = { body: published({ queue_state: null, review: null }) }
+  fireEvent.click(screen.getAllByRole('button', { name: 'Refresh' })[0])
+  await pass(10)
+  expect(screen.queryByRole('link', { name: 'Open in the work queue' })).toBeNull()
+})
+
+test('the tab is named after the open referral, and not after signing out', async () => {
+  await show()
+  expect(document.title).toBe(`Ann Able, MRI knee - Viewer - ${SITE_NAME}`)
+  await go('')
+  expect(document.title).toBe(`Viewer - ${SITE_NAME}`)
+  await go('job-a')
+  fireEvent.click(screen.getByRole('button', { name: 'Sign out' }))
+  await pass(10)
+  expect(document.title).toBe(`Viewer - ${SITE_NAME}`)
+})
+
+test('the list is loaded again when the tab is shown again', async () => {
+  await show('')
+  replies[`GET ${API}/api/referrals`] = { body: { me: ANA, referrals: [job(), job({ id: 'job-b', title: 'Bo Best, CT' })] } }
+  await act(async () => void document.dispatchEvent(new Event('visibilitychange')))
+  await pass(10)
+  expect(screen.getByRole('link', { name: /Bo Best/ })).toBeTruthy()
+})
+
+test('a run that never starts can be tried again after the time limit', async () => {
+  const limits = fakeTimeLimits()
+  replies[START] = new Promise(() => {})
+  await show()
+  fireEvent.click(runButton())
+  await pass(30_010)
+  expect(screen.getByRole('alert').textContent).toMatch(/took too long.*refresh/)
+  expect(runButton().getAttribute('aria-disabled')).toBe('false')
+  limits.mockRestore()
 })

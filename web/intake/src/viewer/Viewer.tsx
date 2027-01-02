@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { flushSync } from 'react-dom'
-import { getJson, useJson, useRun, useWaking, type Citation, type Job, type JobDetail, type Me, type Shown } from '../api.ts'
+import { getJson, useJson, TO_ANSWER, useRun, useWaking, type Citation, type Job, type JobDetail, type Me, type Shown } from '../api.ts'
 import { Chat } from './Chat.tsx'
-import { onAddressChange, selectedId } from '../hash.ts'
-import { WAKING } from '../labels.ts'
+import { focusRow, onAddressChange, selectedId } from '../hash.ts'
+import { nameOf, WAKING } from '../labels.ts'
 import { Menu } from '../Menu.tsx'
+import { SITE_NAME } from '../name.ts'
+import { decidedLine } from '../queue/labels.ts'
 import { Referral } from '../Referral.tsx'
 import { useSession } from '../session.ts'
 import { ReferralList } from './ReferralList.tsx'
@@ -20,6 +22,8 @@ const isPhone = () => window.matchMedia?.(PHONE).matches ?? false
 
 /** What the reader chose to see, for the referral it was chosen on: `run` is that referral's start time, if known. */
 type Choice = { id: string; run?: string | null; shown: Shown | null }
+
+const TITLE = `Viewer - ${SITE_NAME}`
 
 type Listed = { me?: Me; referrals: Job[] }
 
@@ -41,6 +45,13 @@ export function Viewer() {
   const run = useRun(runId, reloads, api?.load)
   const waking = useWaking(run.loading)
   const refresh = () => setReloads((count) => count + 1)
+  useEffect(() => {
+    const ask = () => {
+      if (document.visibilityState === 'visible') setReloads((count) => count + 1)
+    }
+    document.addEventListener('visibilitychange', ask)
+    return () => document.removeEventListener('visibilitychange', ask)
+  }, [])
   const pane = useRef<HTMLElement>(null)
   const heading = useRef<HTMLHeadingElement>(null)
 
@@ -63,9 +74,7 @@ export function Viewer() {
       if (!runId) opened.current = id // a run has no row, so it leads back to the referral it was started from
       return pane.current?.focus()
     }
-    const row = opened.current && document.querySelector<HTMLElement>(`.jobs a[href="#${opened.current}"]`)
-    if (row) row.focus()
-    else if (api) heading.current?.focus() // the sign-in form had it and is gone
+    if (!focusRow(opened.current) && api) heading.current?.focus() // the sign-in form had it and is gone
   }, [id, runId, api])
 
   const { error, loading } = runId ? run : published
@@ -73,6 +82,14 @@ export function Viewer() {
   const sibling = runId ? jobs?.find(({ event_id }) => event_id === run.data?.event_id) : undefined
   const job = runId ? run.data && { ...run.data, title: run.data.title ?? sibling?.title ?? null } : published.data
   const current = choice && job && (choice.run === undefined || choice.run === job.started_at) ? choice.shown : null
+
+  const name = job && nameOf(job)
+  useEffect(() => {
+    document.title = name ? `${name} - ${TITLE}` : TITLE
+    return () => {
+      document.title = TITLE // signing out must not leave a patient's name in the tab
+    }
+  }, [name])
 
   const openCitation = (hash: string, citation: Citation | null) => {
     location.hash = hash
@@ -133,6 +150,7 @@ export function Viewer() {
                 loadImage={api?.loadImage}
                 onShow={(shown) => setChoice({ id, run: job.started_at, shown })}
               >
+                {!runId && published.data && <InQueue job={published.data} me={list.data?.me} />}
                 {runId && run.data && (
                   <RunSteps run={run.data} reconnecting={run.reconnecting} publishedId={sibling?.id} />
                 )}
@@ -189,7 +207,7 @@ export function Viewer() {
                 open={id && !(error && !job) ? { id: runId ?? id, isRun: runId !== null } : null}
                 active={current?.cite}
                 box={question}
-                onAsk={(body, signal) => api.post('/api/chat', body, { signal })}
+                onAsk={(body, signal) => api.post('/api/chat', body, { signal, limit: TO_ANSWER })}
                 onCite={openCitation}
               />
             </aside>
@@ -197,5 +215,19 @@ export function Viewer() {
         )}
       </div>
     </>
+  )
+}
+
+/** What people have done with the referral. The outcome above it is the agent's and stays as it was. */
+function InQueue({ job: { id, review, queue_state }, me }: { job: JobDetail; me?: Me }) {
+  if (!queue_state) return null
+  const holder = review?.by.id === me?.id ? 'You have' : `${review?.by.name} has`
+  const line = !review ? 'Nobody has taken this yet.' : (decidedLine(review, me) ?? `${holder} taken this`).concat('.')
+  return (
+    <p className="run">
+      <span>
+        {line} <a href={`/queue/#${id}`}>Open in the work queue</a>
+      </span>
+    </p>
   )
 }

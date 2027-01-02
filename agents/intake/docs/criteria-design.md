@@ -191,8 +191,13 @@ that is not on its page, a date that is not in its quote, a changed answer after
 
 ## Known limits
 
-- **eviCore reviews imaging for Aetna** and may use other criteria. We have not found its guidelines for Aetna. "Met"
-  means "meets Aetna's published policy", not "will be approved", and the summary says so.
+- **eviCore reviews imaging for Aetna** and publishes its own guidelines, for the
+  [spine](https://www.evicore.com/sites/default/files/clinical-guidelines/2026-04/EviCore_Spine%20Imaging_V2.0.2026_Eff09.01.2026_Pub04.14.2026.pdf)
+  and for [joints and muscles](https://www.evicore.com/sites/default/files/clinical-guidelines/2026-04/EviCore_MSK%20Imaging_V2.0.2026_Eff09.01.2026_pub04.17.2026.pdf).
+  They usually ask for 6 weeks of treatment that failed and then a new contact with the doctor's office, and for the knee also
+  X-rays. We accept less: 4 weeks for a degenerative spine, 3 for a knee that was not injured, and no check of the contact or
+  the X-rays. We found no source that says which text wins for an Aetna member. "Met" means "meets Aetna's published policy",
+  not "will be approved", and the summary says so.
 - **The model can still misread a fact** and quote a real line for it. Code proves that the quote exists, not that it
   means what the model says. The policy word can even sit in a denial, such as "no fracture or spondylolisthesis".
 - **A missed warning sign is not caught by code.** An empty list needs no quote.

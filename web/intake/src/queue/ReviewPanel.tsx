@@ -14,6 +14,7 @@ const DONE = {
   reopen: 'Reopened. Anyone can take it now.',
   decide: 'Your decision is recorded.',
 }
+const ASKED = 'Recorded. Now call or fax the office yourself.'
 
 /** A field's name, or where an error that is about no field belongs. */
 type Place = 'note' | 'agent' | 'wrong' | 'follow-up' | 'buttons' | 'panel'
@@ -38,7 +39,7 @@ export function ReviewPanel({ task, me, history, draft, onDraft, sending, waking
   const isManager = me.role === 'manager'
   const { review } = task
   const { note } = draft
-  const [said, setSaid] = useState('')
+  const [said, setSaid] = useState<{ text: string; about?: string } | null>(null)
   const [error, setError] = useState<{ at: Place; text: string; about?: string } | null>(null)
   const [target, setTarget] = useState<{ on: Place } | null>(null)
   const panel = useRef<HTMLElement>(null)
@@ -46,24 +47,31 @@ export function ReviewPanel({ task, me, history, draft, onDraft, sending, waking
   const dates = followUpDates()
   const followUp = draft.followUp ?? dates.suggested
 
-  // An error goes when the state it is about does. A conflict is about the state that is still being loaded.
+  // What was said, or an error, goes when the state it is about does. A conflict is about the state that is still being loaded.
   const state = [task.run, task.state, review?.by.id, review?.taken_at].join(' ')
   if (error && ((loading && byHand) || (error.about && error.about !== state))) setError(null)
   else if (error && !error.about && !loading) setError({ ...error, about: state })
+  if (said?.about && said.about !== state) setSaid(null)
+  else if (said && !said.about && !loading) setSaid({ ...said, about: state })
 
   // After an action the button that was pressed may be gone, so the focus goes where the work continues.
   useEffect(() => {
     if (!target) return
     const field = panel.current?.querySelector<HTMLElement>(`[name="${target.on}"]`)
     ;(field ?? panel.current)?.focus()
+    field?.scrollIntoView?.({ block: 'nearest' }) // the focus alone only shows the cursor of a text field
   }, [target])
+  // This one leaves the focus on the button, and can be above the screen.
+  useEffect(() => {
+    if (error?.at === 'buttons') panel.current?.querySelector('.alert')?.scrollIntoView?.({ block: 'nearest' })
+  }, [error])
 
   // The claim can also end without this page: after 30 minutes, or because the referral was run again.
   const held = useRef(mine)
   const givingUp = useRef(false)
   useEffect(() => {
     if (held.current && !mine) {
-      if (!givingUp.current) setSaid('You no longer hold this referral.')
+      if (!givingUp.current) setSaid({ text: 'You no longer hold this referral.' })
       if (document.activeElement === document.body) panel.current?.focus()
     }
     held.current = mine
@@ -78,7 +86,7 @@ export function ReviewPanel({ task, me, history, draft, onDraft, sending, waking
   const run = async (action: Action) => {
     if (sending) return
     setError(null)
-    setSaid('')
+    setSaid(null)
     givingUp.current = action.verb !== 'take'
     const outcome = await onAct(action)
     if (!outcome) return
@@ -89,7 +97,7 @@ export function ReviewPanel({ task, me, history, draft, onDraft, sending, waking
       return
     }
     if (action.verb === 'decide') onDraft(NO_DRAFT)
-    setSaid(DONE[action.verb])
+    setSaid({ text: action.verb === 'decide' && action.decision === 'ask_office' ? ASKED : DONE[action.verb] })
     setTarget({ on: action.verb === 'take' ? 'note' : 'panel' })
   }
 
@@ -246,7 +254,7 @@ export function ReviewPanel({ task, me, history, draft, onDraft, sending, waking
           </>
         )}
         <p className="note" role="status">
-          {sending ? (waking ? WAKING : 'Saving') : said}
+          {sending ? (waking ? WAKING : 'Saving') : said?.text}
         </p>
       </section>
       {before.length > 0 && (

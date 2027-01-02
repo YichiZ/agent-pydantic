@@ -47,7 +47,8 @@ for every trial, **accuracy**, **time** and **cost**, and the logs record the mi
 
 ### 🏥 Intake: imaging referrals checked against the EHR
 
-[README](agents/intake/README.md) · [Design](agents/intake/docs/design.md)
+[Live app](https://priorclear.lifeopsapp.com) (sign-in for staff only) · [README](agents/intake/README.md) ·
+[How it works](agents/intake/docs/how-it-works.md) · [Design](agents/intake/docs/design.md)
 
 ```
 referral (fax or email PDF) ─► intake agent ─► summary for the intake coordinator
@@ -63,7 +64,8 @@ referral (fax or email PDF) ─► intake agent ─► summary for the intake co
 - Writes a Markdown summary that ends in `READY`, `NEEDS REVIEW` or `MISSING DOCUMENTS` with the next action, and
   quotes the referral page for every value it used.
 - Every event is one Logfire trace: model calls, tool calls, FHIR requests, tokens and cost.
-- A read-only viewer shows the summary next to the fax; clicking a quote highlights it on the page.
+- A staff app with a dashboard, a work queue and a viewer. The viewer shows the summary next to the fax; clicking a quote
+  highlights it on the page. In the queue a person takes a referral and records the decision.
 - For Aetna's lumbar spine and knee MRI, the model reads the facts with quotes and code compares them with the insurer's
   published criteria. Code refuses `READY` unless they are met. That is not a promise of approval.
 - Evals: 42 synthetic referrals. On 38 of them, three runs each, the criteria check cut wrong `READY`s from 27 to 12 of 84
@@ -79,6 +81,7 @@ You need [uv](https://docs.astral.sh/uv/) and Python 3.13.
 ```bash
 git clone https://github.com/YichiZ/agent-pydantic && cd agent-pydantic
 uv sync
+uv run playwright install chromium # a browser for the tutor's tests
 uv run pytest                      # 1,000+ offline tests; no API key, no model calls
 uv run python -m agents            # list the agents
 ```
@@ -137,7 +140,7 @@ agents/
     docs/              # design notes and plans
 providers/medplum/     # local FHIR EHR with Synthea patients, for the intake agent
 web/tutor/             # React web app for the tutor
-web/intake/            # React page for checking intake summaries against the fax
+web/intake/            # React staff app for intake: dashboard, work queue and viewer
 supabase/functions/    # Edge Functions for the tutor web app
 ```
 

@@ -4,10 +4,14 @@ import asyncio
 import shutil
 import threading
 import time
-from dataclasses import asdict
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import asdict, replace
+from datetime import timedelta
+from functools import partial
 from pathlib import Path
 from uuid import UUID
 
+import httpx
 import psycopg
 import pytest
 from google.protobuf.json_format import MessageToJson
@@ -23,17 +27,18 @@ from pydantic_ai.models.function import FunctionModel
 from temporalio.api.common.v1 import Payload
 from temporalio.client import WorkflowHistory
 from temporalio.testing import WorkflowEnvironment
-from temporalio.worker import Replayer
+from temporalio.worker import Replayer, UnsandboxedWorkflowRunner
 
 from agents.intake import jobs, pdf
 from agents.intake.agent import Result, run_event
 from agents.intake.hosted import activities as steps
-from agents.intake.hosted import store
+from agents.intake.hosted import records, run, store
 from agents.intake.hosted.activities import RUN_RESERVE_USD, Activities
 from agents.intake.hosted.run import work
-from agents.intake.hosted.workflow import STEPS, ReferralWorkflow
+from agents.intake.hosted.workflow import OPTIONS, STEPS, ReferralWorkflow
+from agents.intake.medplum import MedplumError
 from agents.intake.ready import Deps
-from agents.intake.tests.fakes import FakeEhr, scripted_model
+from agents.intake.tests.fakes import FakeEhr, price_of_one, priced_model, scripted_model
 from agents.intake.tests.test_agent import COVERAGE, EVENT, LOOKUPS, PATIENT, READY, REVIEW
 
 HISTORIES = ('history_completed.json', 'history_failed.json')
@@ -67,7 +72,7 @@ class Counted:
                 raise self._errors[self.requests - 1]
             return inner.function(messages, info)
 
-        self.model = FunctionModel(respond)
+        self.model = FunctionModel(respond, model_name=inner.model_name)
 
 
 class Hosted:
@@ -102,6 +107,13 @@ class Hosted:
             return real(*args, **kwargs)
 
         self.monkeypatch.setattr(owner, name, flaky)
+
+    def hurry(self) -> None:
+        """No pauses between the agent's tries. Temporal's sandbox would import the real ones again."""
+        agent = OPTIONS['agent']
+        quick = replace(agent['retry_policy'], initial_interval=timedelta(milliseconds=50))
+        self.monkeypatch.setitem(OPTIONS, 'agent', agent | {'retry_policy': quick})
+        self.monkeypatch.setattr(run, 'Worker', partial(run.Worker, workflow_runner=UnsandboxedWorkflowRunner()))
 
     def work(self) -> dict:
         self.run(work(self.client, self.activities, self.job_id))
@@ -160,8 +172,32 @@ def test_the_agent_gets_the_limits(hosted):
         'fax-1', 'NEEDS REVIEW', REVIEW, 9.0, None, 3))
     hosted.work()
     settings, limits = seen
-    assert settings == {'request_timeout': 120, 'timeout': 120, 'max_retries': 0, 'max_tokens': 4_000}
+    assert settings(None) == {'request_timeout': 120, 'timeout': 120, 'max_retries': 0, 'max_tokens': 4_000}
     assert (limits.request_limit, limits.per_request_input_tokens_limit) == (8, 20_000)
+
+
+def test_requests_share_one_deadline():
+    def left(seconds: float) -> float:
+        return steps._until(time.monotonic() + seconds, steps.SETTINGS)(None)['request_timeout']
+
+    assert left(150) == 120
+    assert left(30) == pytest.approx(30, abs=1)
+    assert left(-5) == 0
+
+
+def test_the_time_for_all_requests_ends_the_agent(hosted):
+    """Each request is short enough, but there is one deadline for all."""
+    hosted.hurry()
+    hosted.monkeypatch.setattr(steps, 'AGENT_SECONDS', 1.5)
+    inner = scripted_model(LOOKUPS, REVIEW)
+
+    async def slow(messages, info):
+        await asyncio.sleep(1)
+        return inner.function(messages, info)
+
+    hosted.model.model = FunctionModel(slow)
+    assert hosted.work()['error'] == 'The referral could not be checked.'
+    assert hosted.spent() == [(RUN_RESERVE_USD, None)] * 3
 
 
 def test_the_codex_login_gets_no_max_tokens():
@@ -187,12 +223,58 @@ def test_fail_is_tried_again(hosted):
     assert hosted.attempts() == {'read': 3}
 
 
-def test_an_agent_that_fails_twice_fails_the_job(hosted):
-    hosted.model = Counted(scripted_model([], REVIEW), *[ModelHTTPError(503, 'm', LEAK)] * 2)
+def test_two_brief_errors_do_not_end_a_run(hosted):
+    hosted.hurry()
+    hosted.model = Counted(scripted_model([], REVIEW), *[ModelHTTPError(503, 'm')] * 2)
+    assert hosted.work()['status'] == 'completed'
+    assert hosted.attempts() == {'read': 1, 'agent': 3, 'finish': 1}
+
+
+def test_the_agents_tries_are_well_apart():
+    policy = OPTIONS['agent']['retry_policy']
+    pauses = [policy.initial_interval.total_seconds() * policy.backoff_coefficient ** n
+              for n in range(policy.maximum_attempts - 1)]
+    assert pauses == [10, 30]
+
+
+def test_the_agents_requests_end_in_time_to_save():
+    whole = OPTIONS['agent']['start_to_close_timeout'].total_seconds()
+    assert steps.AGENT_SECONDS + steps.WAIT_S < whole == 240
+    assert store.IN_PROGRESS.total_seconds() > whole
+
+
+@pytest.mark.parametrize(('error', 'cost'), [(ModelHTTPError(503, 'm', LEAK), 0), (ModelRequestTimeout('m', 9), None)])
+def test_an_agent_that_fails_each_time_fails_the_job(hosted, error, cost):
+    hosted.hurry()
+    hosted.model = Counted(scripted_model([], REVIEW), *[error] * 3)
     job = hosted.work()
     assert (job['status'], job['error']) == ('failed', 'The referral could not be checked.')
-    assert (hosted.model.requests, hosted.attempts()) == (2, {'read': 1, 'agent': 2})
-    assert hosted.spent() == [(RUN_RESERVE_USD, None)] * 2  # each may have been billed
+    assert (hosted.model.requests, hosted.attempts()) == (3, {'read': 1, 'agent': 3})
+    assert hosted.spent() == [(RUN_RESERVE_USD, cost)] * 3  # after a timeout, each may have been billed
+
+
+@pytest.mark.parametrize('error', [MedplumError('503 down'), httpx.ConnectError('refused')])
+def test_a_run_that_can_look_nothing_up_fails_and_says_why(hosted, monkeypatch, error):
+    monkeypatch.setattr(records, 'PAUSES_S', (0, 0))
+    hosted.model, hosted.ehr.error = Counted(priced_model(LOOKUPS, REVIEW)), error
+    job = hosted.work()
+    assert (job['status'], job['decision'], job['error']) == ('failed', None, records.DOWN)
+    assert (hosted.model.requests, hosted.attempts()['agent'], len(hosted.ehr.calls)) == (1, 1, 3)
+    [(_, spent)] = hosted.spent()
+    assert float(spent) == pytest.approx(price_of_one())  # the request that asked for the lookup
+
+
+def test_a_refused_lookup_is_still_an_answer(hosted):
+    hosted.model, hosted.ehr.error = Counted(scripted_model(LOOKUPS[:1], REVIEW)), MedplumError('400 Invalid date')
+    assert hosted.work()['decision'] == 'needs_review'
+    assert len(hosted.ehr.calls) == 1
+
+
+def test_an_answer_that_could_not_be_published_is_not_a_failure(hosted):
+    hosted.fail_first(store, 'finish', psycopg.OperationalError('away'), times=5)  # every try of the step
+    job = hosted.work()
+    assert (job['status'], job['output_md'], job['error']) == ('completed', REVIEW, None)
+    assert hosted.model.requests == 1
 
 
 def test_a_bad_request_is_not_tried_again(hosted):
@@ -230,6 +312,19 @@ def test_a_reached_limit_says_so_and_is_not_tried_again(hosted):
     assert job['status'] == 'failed'
     assert job['error'].startswith("Today's budget")
     assert (hosted.model.requests, hosted.attempts()['agent']) == (0, 1)
+
+
+def test_reading_a_fax_holds_up_no_page_image(hosted):
+    free = []
+
+    def load(path):
+        with ThreadPoolExecutor() as pool:  # another thread: this one could take its own lock again
+            free.append(pool.submit(lambda: pdf.PDFIUM.acquire(blocking=False) and not pdf.PDFIUM.release()).result())
+        return hosted._load(path)
+
+    hosted.monkeypatch.setattr(pdf, 'load_event', load)
+    assert hosted.work()['status'] == 'completed'
+    assert free == [True]
 
 
 def test_a_changed_pdf_is_refused(hosted):
@@ -371,12 +466,15 @@ def test_nothing_of_the_patient_reaches_temporal(hosted, failing):
     error.__cause__ = ValueError(LEAK)
     owner, name = {'read': (pdf, 'load_event'), 'agent': (steps, 'run_event'), 'finish': (store, 'finish'),
                    'fail': (pdf, 'load_event'), None: (store, 'finish')}[failing]
-    hosted.fail_first(owner, name, error, times=9 if failing else 0)
+    if failing == 'agent':
+        hosted.hurry()
+    hosted.fail_first(owner, name, error, times={None: 0, 'finish': 5}.get(failing, 9))
     if failing == 'fail':
         hosted.fail_first(store, 'fail', error, times=5)  # all its attempts; then `work` itself fails the job
     job = hosted.work()
 
-    assert job['status'] == ('failed' if failing else 'completed')
+    # An answer that is saved is published by `fail`, if not by `finish`.
+    assert job['status'] == ('completed' if failing in (None, 'finish') else 'failed')
     text = everything(hosted.history())
     assert hosted.job_id in text  # the search does look inside payloads
     assert ('RuntimeError' in text) is bool(failing)

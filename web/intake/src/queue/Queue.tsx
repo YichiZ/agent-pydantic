@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { RequestError, useJson, useWaking, type Shown } from '../api.ts'
-import { onAddressChange, replaceAddress, selectedId } from '../hash.ts'
+import { focusRow, onAddressChange, replaceAddress, selectedId } from '../hash.ts'
 import { nameOf, WAKING } from '../labels.ts'
 import { useLeaveWarning } from '../leave.ts'
 import { Menu } from '../Menu.tsx'
@@ -109,11 +109,16 @@ export function Queue({ allDrafts, onDrafts }: Props) {
 
   useLeaveWarning(unsaved)
 
-  // The list and one referral are two pages, and the focus moves with them.
+  // The list and one referral are two pages, and the focus moves with them, back to the row that was open.
   const visits = useRef(0)
+  const opened = useRef<string>(undefined)
   useEffect(() => {
     visits.current += 1
-    ;(id ? pane : heading).current?.focus()
+    if (id) {
+      opened.current = id
+      return pane.current?.focus()
+    }
+    if (!focusRow(opened.current)) heading.current?.focus() // the row may be in another list by now
   }, [id])
   const name = detail.data && nameOf(detail.data.task)
   useEffect(() => {
@@ -123,14 +128,18 @@ export function Queue({ allDrafts, onDrafts }: Props) {
     }
   }, [name])
 
-  const busy = useRef(false)
-  const [sending, setSending] = useState(false)
+  // The referrals with an action on its way. The ref is for a second click before the next render.
+  const busy = useRef<ReadonlySet<string>>(new Set())
+  const [sending, setSending] = useState<ReadonlySet<string>>(new Set())
+  const markSending = (ids: string[]) => {
+    busy.current = new Set(ids)
+    setSending(busy.current)
+  }
   const act = async (task: Task, action: Action): Promise<Outcome> => {
-    if (busy.current) return null
-    busy.current = true
+    if (busy.current.has(task.id)) return null
+    markSending([...busy.current, task.id])
     const visit = visits.current
     setProblem(null)
-    setSending(true)
     try {
       const { task: next } = await sendAction(api, task, action)
       list.patch(({ me, tasks }) => ({ me, tasks: tasks.map((each) => (each.id === next.id ? next : each)) }))
@@ -148,8 +157,7 @@ export function Queue({ allDrafts, onDrafts }: Props) {
       setProblem({ at: selectedId(), text: `${nameOf(task)}: ${text}` })
       return null
     } finally {
-      busy.current = false
-      setSending(false)
+      markSending([...busy.current].filter((each) => each !== task.id))
     }
   }
 
@@ -176,7 +184,7 @@ export function Queue({ allDrafts, onDrafts }: Props) {
   const leftNotes = Object.entries(drafts).flatMap(([task, { note, name }]) =>
     note.trim() && hasLeft(task) ? [{ id: task, name: name ?? task }] : [],
   )
-  const waking = useWaking((list.loading && !list.data) || sending)
+  const waking = useWaking((list.loading && !list.data) || sending.size > 0)
   const gone = Boolean(id && hasLeft(id) && detail.error) // what was loaded before may still be there
   const open = id && list.data && detail.data && !gone ? { ...detail.data, me: list.data.me } : null
   const shown = open && choice?.id === id && choice.run === open.task.run ? choice.shown : null
@@ -196,7 +204,7 @@ export function Queue({ allDrafts, onDrafts }: Props) {
           problem={id ? null : problemHere}
           leftNotes={leftNotes}
           unsaved={(task) => (drafts[task.id]?.note.trim() ? 'Unsaved note' : hasAnswers(task) ? 'Unsaved answers' : null)}
-          sending={sending}
+          isSending={(task) => sending.has(task.id)}
           onTake={takeFromList}
           onRefresh={() => refresh(true)}
         />
@@ -246,7 +254,7 @@ export function Queue({ allDrafts, onDrafts }: Props) {
                 history={open.history}
                 draft={draftFor(drafts[id], open.task.run)}
                 onDraft={(draft) => setDraft(draft, open.task.run, nameOf(open.task))}
-                sending={sending}
+                sending={sending.has(open.task.id)}
                 waking={waking}
                 loading={detail.loading}
                 byHand={asked.byHand}

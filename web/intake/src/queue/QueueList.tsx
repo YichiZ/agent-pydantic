@@ -28,13 +28,13 @@ type Props = {
   leftNotes: { id: string; name: string }[]
   /** What was entered but not saved, as a tag. */
   unsaved: (task: Task) => string | null
-  sending: boolean
+  isSending: (task: Task) => boolean
   onTake: (task: Task) => Promise<void>
   onRefresh: () => void
 }
 
 export function QueueList(props: Props) {
-  const { heading, list, error, loading, waking, said, tab, onTab, problem, leftNotes, unsaved, sending, onTake, onRefresh } = props
+  const { heading, list, error, loading, waking, said, tab, onTab, problem, leftNotes, unsaved, isSending, onTake, onRefresh } = props
   const alert = useRef<HTMLParagraphElement>(null)
   useEffect(() => {
     if (problem) alert.current?.focus() // the button that was pressed may be gone
@@ -106,7 +106,7 @@ export function QueueList(props: Props) {
                     type="button"
                     className="plain"
                     aria-label={`Take ${nameOf(task)}`}
-                    aria-disabled={sending}
+                    aria-disabled={isSending(task)}
                     onClick={(event) => event.detail < 2 && void onTake(task)}
                   >
                     Take
@@ -155,7 +155,7 @@ function Row({ task, me, unsaved }: { task: Task; me: Person; unsaved: string | 
       )}
       {task.state === 'waiting' && review?.follow_up_on && (
         <span className="meta held">
-          Follow up {dayOf(review.follow_up_on)}, asked by {review.by.id === me.id ? 'you' : review.by.name}
+          Follow up {dayOf(review.follow_up_on)}, marked by {review.by.id === me.id ? 'you' : review.by.name}
         </span>
       )}
       {task.state === 'done' && review && <span className="meta held">{decidedLine(review, me)}</span>}

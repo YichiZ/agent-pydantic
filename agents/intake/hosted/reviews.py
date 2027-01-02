@@ -18,6 +18,7 @@ Verdict = Literal['right', 'wrong', 'unsure']  # was the agent right?
 Wrong = Literal['patient', 'exam', 'insurance', 'documents', 'urgency', 'not_needed', 'other']
 IDLE = timedelta(minutes=30)  # after this without activity anyone may take the task
 URGENT = r'\y(stat|urgent|urgently|emergency|emergent|asap)\y'  # \y is Postgres's word boundary
+TITLE = r"substring(j.output_md FROM '(?n)^# .*')"  # the line that `split_title` reads: the title and the action
 TODAY = "(now() AT TIME ZONE 'America/New_York')::date"  # the clinic's calendar
 MAX_FOLLOW_UP = 90  # days ahead
 BAD_DATE = f'Choose a follow-up date from tomorrow to {MAX_FOLLOW_UP} days ahead.'
@@ -33,7 +34,7 @@ TASKS = f"""
     SELECT j.id, j.event_id, j.started_at, j.output_md, j.event->>'source' AS source,
       j.event->>'received_at' AS received_at, {REVIEW},
       EXISTS (SELECT FROM jsonb_array_elements(j.event->'pages') page WHERE page->>'text' ~* %(urgent)s)
-        AS maybe_urgent,
+        OR coalesce({TITLE} ~* %(urgent)s, false) AS maybe_urgent,
       coalesce(r.follow_up_on <= {TODAY}, false) AS due
     FROM intake_public.jobs j
       LEFT JOIN intake_public.reviews r ON r.job_id = j.id AND r.run_started_at = j.started_at AND r.closed_at IS NULL

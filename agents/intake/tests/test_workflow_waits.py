@@ -98,10 +98,11 @@ def test_a_paid_answer_outlives_a_database_outage(hosted, owner, name, error):
 
 
 def test_an_answer_is_given_up_after_the_wait(hosted):
+    hosted.hurry()
     hosted.monkeypatch.setattr(steps, 'WAIT_S', 1)
     hosted.monkeypatch.setattr(store, 'end_step', real_until_agent(store.end_step))
     job = hosted.work()
-    assert (job['status'], hosted.attempts()['agent']) == ('failed', 2)
+    assert (job['status'], hosted.attempts()['agent']) == ('failed', 3)
 
 
 def real_until_agent(real):

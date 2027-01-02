@@ -124,6 +124,13 @@ def test_publish_all_or_nothing(owner, capsys, change):
     assert owner.execute('SELECT count(*) FROM intake_public.jobs').fetchone() == (0,)
 
 
+def test_init_says_which_column_is_missing(owner, capsys):
+    owner.execute('ALTER TABLE intake_public.reviews DROP COLUMN closed_by')
+    assert main(['init']) == 1
+    out = capsys.readouterr()
+    assert 'reviews.closed_by' in out.err and 'ready' not in out.out
+
+
 def test_init_without_the_login(database, monkeypatch, capsys):
     monkeypatch.setenv('DATABASE_URL', DATABASE_URL_TEST)
     database.execute(f'DROP SCHEMA IF EXISTS intake_public CASCADE; DROP ROLE IF EXISTS {store.APP_ROLE}')

@@ -55,8 +55,8 @@ def test_one_visitor_cannot_use_up_everyones_money(public_database):
     store.reserve(public_database, 'bob', 'run', RUN_RESERVE_USD)
 
 
-def test_a_run_refused_because_the_page_was_busy_is_not_counted(public_database):
-    for message in (*store.BUSY, 'The fax could not be read.'):
+def test_a_run_that_was_refused_or_never_started_is_not_counted(public_database):
+    for message in (*store.BUSY, store.NOT_STARTED, 'The fax could not be read.'):
         for _ in range(2):
             store.fail(public_database, new_run(public_database), message)
     for _ in range(store.RUNS_PER_DAY - 2):

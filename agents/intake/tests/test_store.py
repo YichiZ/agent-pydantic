@@ -109,6 +109,16 @@ def test_init_adds_the_queues_tables_to_an_older_schema(database, public_databas
     assert store.get_run(public_database, job_id)
 
 
+@pytest.mark.parametrize(('table', 'column'), [
+    ('reviews', 'closed_by'), ('staff', 'role'), ('jobs', 'visitor'), ('reviews', 'closed_at')])
+def test_init_names_a_missing_column_and_changes_nothing(database, public_database, table, column):
+    database.execute(f'ALTER TABLE intake_public.{table} DROP COLUMN {column}; DROP TABLE intake_public.chat_messages')
+    with pytest.raises(store.MissingColumns, match=rf'missing in schema intake_public: {table}\.{column}\. Add'):
+        store.init(database)
+    assert database.execute("""SELECT to_regclass('intake_public.chat_messages'),
+        to_regnamespace('intake_public_expected')""").fetchone() == (None, None)
+
+
 # Published results
 
 def test_publish_keeps_the_job_and_replaces_it_by_event(database, public_database):
@@ -191,6 +201,16 @@ def test_a_run_from_start_to_finish(public_database):
     assert [(s['step'], s['attempts'], s['cost_usd']) for s in run['steps']] == [
         ('read', 1, None), ('agent', 1, 0.0048)]
     assert all(s['finished_at'] for s in run['steps'])
+
+
+def test_a_saved_answer_is_never_failed(public_database):
+    job_id = new_run(public_database)
+    store.begin_step(public_database, job_id, 'agent')
+    store.end_step(public_database, job_id, 'agent', OUTPUT, 0.0048)
+    assert store.fail(public_database, job_id, 'The run could not be finished.') is True
+    run = store.get_run(public_database, job_id)
+    assert (run['status'], run['output_md'], run['error']) == ('completed', READY, None)
+    assert store.fail(public_database, job_id, 'Again.') is False
 
 
 def test_a_step_started_twice_counts_attempts_until_it_is_saved(public_database):
