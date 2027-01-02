@@ -60,3 +60,6 @@ agents/intake/events/*.md
 # Medplum provider: Synthea jar and generated patients, local Medplum credentials
 providers/medplum/.synthea/
 providers/medplum/.env.medplum
+
+# Personal assistant: the local database (your chats)
+agents/personal_assistant/assistant.db*
